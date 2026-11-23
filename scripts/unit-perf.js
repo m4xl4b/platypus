@@ -36,6 +36,9 @@ function run(ok) {
   const runOf = v => ({ ok: true, phases: [{ name: 'busy', wsMB: { total: v }, cpuPct: { total: v / 10 }, fps: 60 }], firstPaint: { fromLaunchMs: v } });
   const agg = aggregate([runOf(300), runOf(100), runOf(200), { ok: false, error: 'boom' }]);
   ok(agg.ok === 3 && agg.failed === 1 && agg.phases[0].median.wsMB.total === 200 && agg.firstPaintMs === 200, 'tre giri: la mediana, il giro fallito contato a parte');
+  const bad = runOf(900); bad.phases[0].invalid = true; bad.phases[0].warning = 'not minimised';
+  const agg2 = aggregate([runOf(300), runOf(100), bad]);
+  ok(agg2.ok === 2 && agg2.invalid === 1 && agg2.phases[0].median.wsMB.total === 200 && /left out/.test(agg2.warnings[0]), 'un giro non valido (finestra non ridotta) resta fuori dalle mediane');
   const md = markdown({ stamp: 'x', opts: { runs: 3, seed: 1 }, machine: { cpu: 'cpu', cores: 1, memGB: 1, os: 'os', node: '24' }, runs: { busy: [runOf(300), { ok: false, error: 'boom' }] }, scenarios: { busy: agg } });
   ok(/\| busy \/ busy \| 200\.0 \|/.test(md) && /busy-2: boom/.test(md), 'il rapporto in markdown ha le mediane e i giri falliti');
   ok(parseArgs(['all']).names.length === Object.keys(SCENARIOS).length && parseArgs(['--engine-only']).engineOnly && parseArgs([]).names[0] === 'busy', 'argomenti: all, --engine-only, busy predefinito');

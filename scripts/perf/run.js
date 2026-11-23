@@ -165,8 +165,10 @@ function unflatten(flat) {
   for (const [k, v] of Object.entries(flat)) { const parts = k.split('.'); let c = o; while (parts.length > 1) { const p = parts.shift(); c = c[p] = c[p] || {}; } c[parts[0]] = v; }
   return o;
 }
+// un giro che non misura lo stato dello scenario (es. finestra non ridotta a icona) resta nel rapporto ma non nelle mediane
+const invalid = r => r.phases && r.phases.some(p => p.invalid);
 function aggregate(runs) {
-  const ok = runs.filter(r => r.ok);
+  const ok = runs.filter(r => r.ok && !invalid(r));
   const phases = [];
   const names = ok.length ? ok[0].phases.map(p => p.name) : [];
   for (const n of names) {
@@ -182,10 +184,10 @@ function aggregate(runs) {
   }
   const m = k => { const v = ok.map(r => k(r)).filter(x => typeof x === 'number'); return v.length ? round(median(v), 1) : null; };
   return {
-    ok: ok.length, failed: runs.length - ok.length, phases,
+    ok: ok.length, failed: runs.filter(r => !r.ok).length, invalid: runs.filter(r => r.ok && invalid(r)).length, phases,
     firstPaintMs: m(r => r.firstPaint && r.firstPaint.fromLaunchMs), readyMs: m(r => r.readyMs), stateKB: m(r => r.stateKB),
     probeLate: ok.some(r => r.probeLate), scaleFactor: ok[0] && ok[0].window ? ok[0].window.scaleFactor : null, refreshHz: ok[0] && ok[0].window ? ok[0].window.refreshHz : null,
-    warnings: ok.flatMap((r, i) => r.phases.filter(p => p.warning).map(p => `run ${i + 1} / ${p.name}: ${p.warning}`)),
+    warnings: runs.flatMap((r, i) => (r.ok ? r.phases : []).filter(p => p.warning).map(p => `run ${i + 1} / ${p.name}: ${p.warning}${p.invalid ? ' (left out of the medians)' : ''}`)),
   };
 }
 

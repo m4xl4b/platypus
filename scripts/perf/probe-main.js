@@ -133,7 +133,11 @@ exports.attach = function attach() {
 
   async function runPhase(ph) {
     if (ph.page) ph.ok = await page(ph.page);
-    if (ph.win === 'minimize') win.minimize();
+    if (ph.win === 'minimize') {
+      // in primo piano la richiesta a volte non passa: si riprova, e alla fine si controlla
+      win.setAlwaysOnTop(false);
+      for (let k = 0; k < 5 && !win.isMinimized(); k++) { win.minimize(); await sleep(400); }
+    }
     await sleep((ph.settle ?? cfg.settle ?? 5) * 1000);
     // da qui si conta: contatori della pagina azzerati, istogramma dell'event loop e tempo CPU di partenza
     const base = { last: (await page('window.__perf.take()')).now, procs: app.getAppMetrics().map(p => ({ pid: p.pid, cpuCum: p.cpu.cumulativeCPUUsage ?? null })) };
@@ -154,7 +158,8 @@ exports.attach = function attach() {
     if (ph.page) sum.actionOk = ph.ok;
     // finestra visibile ma meno fotogrammi dello schermo: coperta da un'altra (Chromium smette di disegnare) o fotogrammi lenti
     const hz = result.window && result.window.refreshHz;
-    if (ph.win !== 'minimize' && hz && sum.fps < 0.9 * hz) sum.warning = `fps ${sum.fps} below 90% of the ${hz} Hz display: covered window or slow frames`;
+    if (ph.win === 'minimize' && !win.isMinimized()) { sum.warning = 'the window was not minimised: the run does not measure the hidden state'; sum.invalid = true; }
+    else if (ph.win !== 'minimize' && hz && sum.fps < 0.9 * hz) sum.warning = `fps ${sum.fps} below 90% of the ${hz} Hz display: covered window or slow frames`;
     result.phases.push(sum);
     result.series[ph.name] = compact(samples);
   }
