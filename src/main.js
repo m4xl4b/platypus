@@ -24,6 +24,8 @@ const { tr, trn } = require('./i18n');
 // blocco "una sola istanza", che dipende da questa cartella: così non si scontra con il Platypus già aperto.
 if (process.env.PLATYPUS_DATA_DIR) { try { app.setPath('userData', path.join(require('./paths').dataDir(), 'electron')); } catch {} }
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+// harness di prestazioni (scripts/perf, piano 2.16): le sonde si caricano solo se le chiede lui, altrimenti niente
+if (process.env.PLATYPUS_PERF) { try { require('../scripts/perf/probe-main').attach(); } catch (e) { console.error('[perf] ' + e.message); } } // nell'app impacchettata scripts/ non c'è
 app.setAppUserModelId('com.platypus.desktop');
 // Windows: un CLSID fisso per le notifiche, scritto anche nel collegamento del menu Start (ensureStartMenuShortcut).
 // Senza, Electron ne inventa uno a ogni avvio e crea un suo collegamento "Electron.lnk" con lo stesso ID e
@@ -291,7 +293,9 @@ function canNotify() { return !process.env.PLATYPUS_SNAPSHOT && Notification.isS
 // Su Windows i toast di un'app non installata compaiono solo se esiste un collegamento
 // nel menu Start con lo stesso AppUserModelID: lo creiamo una volta (comodo anche per avviarla).
 function ensureStartMenuShortcut() {
-  if (process.platform !== 'win32') return;
+  // con PLATYPUS_DATA_DIR (prove, loop, harness) mai: su Windows app.getPath('appData') non legge %APPDATA%,
+  // quindi anche con una casa temporanea si riscriverebbe il collegamento vero (che resta valido per le notifiche)
+  if (process.platform !== 'win32' || process.env.PLATYPUS_DATA_DIR) return;
   try {
     const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
     const lnk = path.join(programs, 'Platypus.lnk');

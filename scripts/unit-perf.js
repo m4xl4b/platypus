@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+'use strict';
+// Prove del harness di prestazioni (scripts/perf, P1 di docs/plans/2.16-performance.md), senza avviare niente:
+// i conti delle fasi, le mediane tra i giri, il seme della sonda della pagina, e che le sonde restino spente
+// nell'uso normale. Le richiama smoke-test.js; si possono lanciare anche da sole.
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const ROOT = path.join(__dirname, '..');
+
+function run(ok) {
+  console.log('harness di prestazioni');
+  const { summarizePhase } = require('./perf/summarize');
+  const { aggregate, markdown, parseArgs } = require('./perf/run');
+  const { source } = require('./perf/probe-page');
+  const { SCENARIOS } = require('./perf/scenarios');
+
+  // due processi, memoria in KB come app.getAppMetrics(); CPU dal tempo cumulato (secondi)
+  const proc = (pid, type, ws, cpuCum) => ({ pid, type, ws, priv: ws, cpuCum, cpuPct: 0 });
+  const page = { fps: 60, sseBytes: 1024 * 10, sseMsgs: 2, longN: 0, longMs: 0, visibility: 'visible', dom: 100 };
+  const samples = [5, 10].map(t => ({ t, procs: [proc(1, 'Browser', 102400, 0.5 * t), proc(2, 'Tab', 204800, 0.25 * t)], rHeapUsed: 8 * 1048576, rHeapTotal: 16 * 1048576, main: { rss: 100 * 1048576, heapUsed: 20 * 1048576 }, page }));
+  const s = summarizePhase({ name: 'x', secs: 10, base: [{ pid: 1, cpuCum: 0 }, { pid: 2, cpuCum: 0 }], samples, frames: [1, 2, 3, 4], eld: { mean: 1, p99: 2, max: 3 } });
+  ok(s.wsMB.total === 300 && s.wsMB.main === 100 && s.wsMB.renderer === 200, `working set per tipo di processo, in MB (${JSON.stringify(s.wsMB)})`);
+  ok(s.cpuPct.main === 50 && s.cpuPct.renderer === 25 && s.cpuPct.total === 75, `CPU in % di un core dal tempo cumulato (${JSON.stringify(s.cpuPct)})`);
+  ok(s.sseKBps === 2 && s.sseAvgKB === 5 && s.fps === 0.4 && s.frameMsP50 === 2.5, `SSE e fotogrammi (${s.sseKBps} KB/s, ${s.sseAvgKB} KB, ${s.fps} fps, ${s.frameMsP50} ms)`);
+
+  // una fase lunga: il valore a 10 minuti e la crescita per ora dopo i primi 5
+  const long = [];
+  for (let t = 0; t <= 1800; t += 60) long.push({ t, procs: [proc(1, 'Browser', 102400 + t / 3600 * 10 * 1024, 0)], rHeapUsed: (10 + t / 3600 * 4) * 1048576, rHeapTotal: 0, main: { rss: 0, heapUsed: 0 }, page });
+  const L = summarizePhase({ name: 'soak', secs: 1800, base: [{ pid: 1, cpuCum: 0 }], samples: long, frames: [], eld: { mean: 0, p99: 0, max: 0 } });
+  ok(L.growthMBh && L.growthMBh.ws === 10 && L.growthMBh.rHeap === 4 && L.at10min.rHeapMB === 10.7, `soak: crescita ${JSON.stringify(L.growthMBh)} MB/h, a 10 min ${JSON.stringify(L.at10min)}`);
+
+  // mediana tra i giri, e un giro non riuscito non entra nei conti ma finisce nel rapporto
+  const runOf = v => ({ ok: true, phases: [{ name: 'busy', wsMB: { total: v }, cpuPct: { total: v / 10 }, fps: 60 }], firstPaint: { fromLaunchMs: v } });
+  const agg = aggregate([runOf(300), runOf(100), runOf(200), { ok: false, error: 'boom' }]);
+  ok(agg.ok === 3 && agg.failed === 1 && agg.phases[0].median.wsMB.total === 200 && agg.firstPaintMs === 200, 'tre giri: la mediana, il giro fallito contato a parte');
+  const md = markdown({ stamp: 'x', opts: { runs: 3, seed: 1 }, machine: { cpu: 'cpu', cores: 1, memGB: 1, os: 'os', node: '24' }, runs: { busy: [runOf(300), { ok: false, error: 'boom' }] }, scenarios: { busy: agg } });
+  ok(/\| busy \/ busy \| 200\.0 \|/.test(md) && /busy-2: boom/.test(md), 'il rapporto in markdown ha le mediane e i giri falliti');
+  ok(parseArgs(['all']).names.length === Object.keys(SCENARIOS).length && parseArgs(['--engine-only']).engineOnly && parseArgs([]).names[0] === 'busy', 'argomenti: all, --engine-only, busy predefinito');
+
+  // la sonda della pagina: stesso seme, stessa sequenza; e conta byte e fotogrammi
+  const seq = seed => {
+    const rafs = [];
+    const win = { requestAnimationFrame: cb => { rafs.push(cb); return rafs.length; }, EventSource: class { addEventListener() {} } };
+    const ctx = { window: win, performance: { now: () => 0, timeOrigin: 0 }, document: { visibilityState: 'visible', getElementsByTagName: () => [] }, TextEncoder, Math: Object.create(Math), JSON };
+    win.Math = ctx.Math;
+    vm.runInNewContext(source(seed), ctx);
+    return [0, 1, 2].map(() => ctx.window.Math.random());
+  };
+  const a = seq(7), b = seq(7), c = seq(8);
+  ok(a.join() === b.join() && a.join() !== c.join() && a.every(x => x >= 0 && x < 1), 'sonda della pagina: Math.random con il seme dà sempre la stessa sequenza');
+
+  // nell'uso normale le sonde non si caricano: una riga sola in main.js, dietro PLATYPUS_PERF
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  const lines = main.split('\n').filter(l => l.includes("require('../scripts/perf"));
+  ok(lines.length === 1 && /^if \(process\.env\.PLATYPUS_PERF\) \{ try \{ require\(/.test(lines[0].trim()), 'src/main.js carica le sonde solo con PLATYPUS_PERF');
+  const engine = fs.readdirSync(path.join(ROOT, 'src', 'core')).filter(f => f.endsWith('.js')).some(f => /scripts[\\/]perf/.test(fs.readFileSync(path.join(ROOT, 'src', 'core', f), 'utf8')));
+  ok(!engine, 'il motore non conosce il harness');
+}
+
+module.exports = { run };
+if (require.main === module) { let bad = 0; run((c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; }); process.exit(bad ? 1 : 0); }

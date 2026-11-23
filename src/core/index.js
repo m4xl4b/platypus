@@ -162,7 +162,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // o in PLATYPUS_CLAUDE_DIRS, e su Windows le distribuzioni WSL accese (\\wsl.localhost\<distro>\home\<utente>\.claude)
   const extraWatchers = new Map();
   async function wslClaudeDirs() {
-    if (process.platform !== 'win32') return [];
+    // PLATYPUS_NO_WSL=1: le prove isolate (casa temporanea, harness di prestazioni) non leggono le sessioni vere in WSL
+    if (process.platform !== 'win32' || process.env.PLATYPUS_NO_WSL === '1') return [];
     const out = await new Promise(res => require('child_process').execFile('wsl.exe', ['-l', '--running', '-q'], { timeout: 5000, windowsHide: true, encoding: 'buffer' },
       (err, buf) => res(err ? '' : Buffer.from(buf).toString('utf16le').replace(/\0/g, ''))));
     const dirs = [];
