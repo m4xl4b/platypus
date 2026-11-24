@@ -644,7 +644,7 @@
     const { ctx, w, h } = fitCanvas(cv);
     ctx.fillStyle = '#020803'; ctx.fillRect(0, 0, w, h);
     W.pz = zoomOf('traj');
-    if (!W.drag && W.pz.k === 1) W.yaw += 0.0025; // ingrandito non gira da solo: quello che guardi resta lì
+    if (!W.drag && W.pz.k === 1) W.yaw += 0.0025 * W.dt * 60; // ingrandito non gira da solo: quello che guardi resta lì. Per tempo, alla velocità di uno schermo a 60 Hz
     // cubo e pavimento a griglia (grafica vettoriale verde)
     const C = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
     const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
@@ -821,7 +821,7 @@
     srcLabel(e, m);
     if (!m || m.empty || !m.pieces) { ctx.fillStyle = '#83769C'; ctx.font = '18px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
     W.pz = zoomOf('bub');
-    if (!W.drag && W.pz.k === 1) W.yaw += 0.002;
+    if (!W.drag && W.pz.k === 1) W.yaw += 0.002 * W.dt * 60;
     const T = nowT();
     const single = m.ctx.length === 1;
     const mainId = m.ctx[0] && m.ctx[0].id;
@@ -1012,7 +1012,11 @@
 
   function loop(t) {
     if (!W.open) return;
+    // come l'ufficio (game.js, frameGate): circa 60 fotogrammi al secondo anche sugli schermi veloci
+    if (!W.due) W.due = typeof frameGate === 'function' ? frameGate() : () => true;
+    if (!W.due(t)) { requestAnimationFrame(loop); return; }
     const dt = Math.min(0.1, (t - (W.lastFrame || t)) / 1000);
+    W.dt = dt || 1 / 60;
     W.lastFrame = t;
     if (W.playing && W.T != null) {
       const [a, b] = span();

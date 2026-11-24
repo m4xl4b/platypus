@@ -2042,7 +2042,7 @@ function startParty(s, p) {
   beep([523, 659, 784, 1047, 784, 1047], 0.09, 'square', 0.05);
 }
 function updateConfetti(dt) {
-  for (const p of confetti) { p.x += p.vx * dt + Math.sin(p.y / 9) * 0.3; p.y += p.vy * dt; p.vy += 8 * dt; p.life -= dt; }
+  for (const p of confetti) { p.x += p.vx * dt + Math.sin(p.y / 9) * 0.3 * dt * 60; /* l'ondeggiare era per fotogramma: ora per tempo, alla velocità di uno schermo a 60 Hz */ p.y += p.vy * dt; p.vy += 8 * dt; p.life -= dt; }
   confetti = confetti.filter(p => p.life > 0 && p.y < H);
 }
 function drawConfetti() { for (const p of confetti) R(p.x, p.y, p.w, p.w === 2 ? 1 : 2, p.c); }
@@ -3100,7 +3100,25 @@ function maybeSound() {
 // ================================================================ ciclo principale
 let lastT = performance.now();
 let lastList = 0;
+// Circa 60 fotogrammi al secondo, mai meno: sugli schermi veloci (120-240 Hz) l'ufficio si ridisegnava a ogni giro dello
+// schermo, fino a quattro volte più del necessario. Si disegna un giro ogni n, con n = quanti giri da 60 Hz ci stanno
+// (per difetto): 240 Hz → 4 (60 fps), 180 Hz → 3 (60), 165 e 144 Hz → 2 (82, 72), 120 Hz → 2 (60), 100 Hz e meno → 1.
+// La durata di un giro si stima mentre si va (media mobile) e si tiene mezzo giro di margine: il passo resta regolare.
+// I movimenti usano il tempo trascorso: la velocità non cambia. La usa anche la mappa della realtà (worldmap.js)
+function frameGate() {
+  let last = -1, prev = -1, tick = 1000 / 60;
+  return t => {
+    if (prev >= 0 && t > prev) tick += (Math.min(50, t - prev) - tick) * 0.1;
+    prev = t;
+    const n = Math.max(1, Math.floor(1000 / tick / 60 + 0.1));
+    if (last >= 0 && t - last < (n - 0.5) * tick) return false;
+    last = t;
+    return true;
+  };
+}
+const officeFrameDue = frameGate();
 function frame(t) {
+  if (!officeFrameDue(t)) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (t - lastT) / 1000);
   lastT = t;
   updateDress(t);

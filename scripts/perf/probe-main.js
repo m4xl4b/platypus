@@ -97,7 +97,7 @@ exports.attach = function attach() {
     return {
       t: (Date.now() - t0) / 1000, procs, rHeapUsed: heap.usedSize, rHeapTotal: heap.totalSize,
       main: { rss: mu.rss, heapUsed: mu.heapUsed, heapTotal: mu.heapTotal, external: mu.external },
-      page: { fps: Math.round(frames.length / secs * 10) / 10, sseBytes: pg.sseBytes, sseMsgs: pg.sseMsgs, longN: pg.longN, longMs: pg.longMs, visibility: pg.visibility, dom: pg.dom },
+      page: { fps: Math.round(frames.length / secs * 10) / 10, ticks: pg.ticks, sseBytes: pg.sseBytes, sseMsgs: pg.sseMsgs, longN: pg.longN, longMs: pg.longMs, visibility: pg.visibility, dom: pg.dom },
       frames,
     };
   }
@@ -159,7 +159,8 @@ exports.attach = function attach() {
     // finestra visibile ma meno fotogrammi dello schermo: coperta da un'altra (Chromium smette di disegnare) o fotogrammi lenti
     const hz = result.window && result.window.refreshHz;
     if (ph.win === 'minimize' && !win.isMinimized()) { sum.warning = 'the window was not minimised: the run does not measure the hidden state'; sum.invalid = true; }
-    else if (ph.win !== 'minimize' && hz && sum.fps < 0.9 * hz) sum.warning = `fps ${sum.fps} below 90% of the ${hz} Hz display: covered window or slow frames`;
+    // i giri del ciclo seguono lo schermo anche quando la pagina sceglie di non ridisegnare: sono loro a dire se la finestra era coperta
+    else if (ph.win !== 'minimize' && hz && sum.rafPerSec < 0.9 * hz) sum.warning = `animation frames ${sum.rafPerSec}/s below 90% of the ${hz} Hz display: covered window or slow frames`;
     result.phases.push(sum);
     result.series[ph.name] = compact(samples);
   }

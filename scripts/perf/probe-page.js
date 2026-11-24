@@ -2,14 +2,15 @@
 // Sonda della pagina per il harness di prestazioni (piano 2.16, P1). La inietta probe-main.js prima degli script
 // dell'ufficio (Page.addScriptToEvaluateOnNewDocument), quindi solo quando gira il harness: nell'uso normale non c'è.
 //   - Math.random con un seme fisso (stessa sequenza a ogni giro);
-//   - requestAnimationFrame avvolto: fotogrammi al secondo e millisecondi di script per fotogramma;
+//   - requestAnimationFrame avvolto: i giri del ciclo al secondo, i fotogrammi davvero disegnati (quelli in cui la pagina
+//     ha pulito una tela con clearRect) e i millisecondi di script per fotogramma disegnato;
 //   - EventSource avvolto: byte e messaggi SSE ricevuti dalla pagina;
 //   - i long task e il primo disegno utile (il primo fotogramma dopo il primo stato arrivato dal motore).
 
 function pagePerfProbe(seed) {
   if (window.__perf) return;
   const P = window.__perf = {
-    frames: [], cur: 0, curT: -1, sseBytes: 0, sseMsgs: 0, longN: 0, longMs: 0,
+    frames: [], ticks: 0, cur: 0, curT: -1, drew: false, sseBytes: 0, sseMsgs: 0, longN: 0, longMs: 0,
     firstMsgAt: null, firstPaintAt: null,
   };
   if (seed != null) { // mulberry32
@@ -24,15 +25,22 @@ function pagePerfProbe(seed) {
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = function (cb) {
     return raf(t => {
+      // un giro nuovo comincia prima delle callback: quello che disegnano conta per questo giro
+      if (t !== P.curT) { close(); P.curT = t; P.cur = 0; P.drew = false; }
       const s = performance.now();
       try { cb(t); } finally {
         const end = performance.now();
-        if (t !== P.curT) { if (P.curT >= 0) P.frames.push(P.cur); P.curT = t; P.cur = 0; }
         P.cur += end - s;
         if (P.firstMsgAt != null && P.firstPaintAt == null) P.firstPaintAt = end;
       }
     });
   };
+  // un giro del ciclo finisce: conta sempre, è un fotogramma solo se qualcosa è stato ridisegnato
+  function close() { if (P.curT < 0) return; P.ticks++; if (P.drew) P.frames.push(P.cur); }
+  try {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (...a) { P.drew = true; return clear.apply(this, a); };
+  } catch {}
   const enc = new TextEncoder();
   const count = ev => {
     P.sseMsgs++;
@@ -54,14 +62,14 @@ function pagePerfProbe(seed) {
   } catch {}
   // il harness legge e azzera i contatori
   P.take = () => {
-    if (P.curT >= 0) { P.frames.push(P.cur); P.curT = -1; P.cur = 0; }
+    close(); P.curT = -1; P.cur = 0; P.drew = false;
     const out = {
-      now: performance.now(), timeOrigin: performance.timeOrigin, frames: P.frames,
+      now: performance.now(), timeOrigin: performance.timeOrigin, frames: P.frames, ticks: P.ticks,
       sseBytes: P.sseBytes, sseMsgs: P.sseMsgs, longN: P.longN, longMs: P.longMs,
       firstMsgAt: P.firstMsgAt, firstPaintAt: P.firstPaintAt, visibility: document.visibilityState,
       dom: document.getElementsByTagName('*').length,
     };
-    P.frames = []; P.sseBytes = 0; P.sseMsgs = 0; P.longN = 0; P.longMs = 0;
+    P.frames = []; P.ticks = 0; P.sseBytes = 0; P.sseMsgs = 0; P.longN = 0; P.longMs = 0;
     return out;
   };
 }

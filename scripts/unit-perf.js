@@ -55,6 +55,32 @@ function run(ok) {
   const a = seq(7), b = seq(7), c = seq(8);
   ok(a.join() === b.join() && a.join() !== c.join() && a.every(x => x >= 0 && x < 1), 'sonda della pagina: Math.random con il seme dà sempre la stessa sequenza');
 
+  // giri del ciclo e fotogrammi: un giro conta come fotogramma solo se la pagina ha pulito una tela
+  {
+    const rafs = [];
+    class Ctx2D { clearRect() {} }
+    const win = { requestAnimationFrame: cb => { rafs.push(cb); return rafs.length; }, EventSource: class { addEventListener() {} } };
+    const ctx = { window: win, performance: { now: () => 0, timeOrigin: 0 }, document: { visibilityState: 'visible', getElementsByTagName: () => [] }, TextEncoder, Math: Object.create(Math), JSON, CanvasRenderingContext2D: Ctx2D };
+    vm.runInNewContext(source(null), ctx);
+    const c2d = new Ctx2D();
+    const tick = (t, draw) => { win.requestAnimationFrame(() => { if (draw) c2d.clearRect(0, 0, 1, 1); }); rafs.shift()(t); };
+    tick(16, true); tick(20, false); tick(24, false); tick(33, true); tick(37, false);
+    const r = win.__perf.take();
+    ok(r.ticks === 5 && r.frames.length === 2, `sonda: 5 giri del ciclo, 2 fotogrammi ridisegnati (${r.ticks} giri, ${r.frames.length} fotogrammi)`);
+  }
+
+  // il cancello dei fotogrammi di renderer/game.js (P4 #2): ~60 fps sugli schermi veloci, mai meno, invariato fino a 100 Hz
+  {
+    const src = fs.readFileSync(path.join(ROOT, 'renderer', 'game.js'), 'utf8');
+    const m = /function frameGate\(\) \{[\s\S]*?\n\}/.exec(src);
+    const frameGate = m && new Function(m[0] + '; return frameGate;')();
+    let seed = 3;
+    const jitter = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed / 0x7fffffff - 0.5) * 0.1; };
+    const fps = hz => { const g = frameGate(); let n = 0, t = 0; for (let i = 0; i < hz * 20; i++) { t += 1000 / hz * (1 + jitter()); if (g(t) && i >= hz * 10) n++; } return n / 10; };
+    const r = frameGate ? Object.fromEntries([60, 100, 120, 144, 165, 180, 240].map(hz => [hz, Math.round(fps(hz))])) : {};
+    ok(r[60] === 60 && r[100] === 100 && r[120] === 60 && r[144] === 72 && r[165] === 83 && r[180] === 60 && r[240] === 60, `cancello dei fotogrammi: fps per frequenza dello schermo ${JSON.stringify(r)}`);
+  }
+
   // nell'uso normale le sonde non si caricano: una riga sola in main.js, dietro PLATYPUS_PERF
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
   const lines = main.split('\n').filter(l => l.includes("require('../scripts/perf"));
