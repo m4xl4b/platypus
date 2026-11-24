@@ -3092,29 +3092,39 @@ function frame(t) {
   const dt = Math.min(0.05, (t - lastT) / 1000);
   lastT = t;
   updateDress(t);
-  ctx.clearRect(0, 0, W, H);
+  // l'ufficio non si vede: lo copre la mappa della realtà (resta solo il bordo di 8 px) o la finestra è nella striscia
+  // mini, che nasconde #middle. Lo stato va avanti (chi cammina arriva dove deve), il disegno no: si riprende alla chiusura.
+  // Un fotogramma al secondo sì: se la finestra cambia misura, il bordo intorno alla mappa non resta nero
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen());
+  const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
+  if (covered && !unseen) frame.coveredDraw = t;
+  if (!unseen) ctx.clearRect(0, 0, W, H);
   const items = [];
   if (viewSid === 'archive') {
-    drawBasement(t);
+    if (!unseen) drawBasement(t);
   } else if (viewSid === 'relax') {
     if (relax) {
       updateRelax(dt, t);
-      drawRelax(t);
-      for (const n of relax.npcs) { const it = updateBalloon(n); if (it) items.push(it); }
-      placeBalloons(items);
+      if (!unseen) {
+        drawRelax(t);
+        for (const n of relax.npcs) { const it = updateBalloon(n); if (it) items.push(it); }
+        placeBalloons(items);
+      }
     }
   } else if (floor && viewSid) {
     update(dt, t);
     updateNpcs(dt, t);
     updateConfetti(dt);
-    drawFloorScene(t);
-    updateBoardLabels();
-    for (const c of chars.values()) { const it = updateBalloon(c); if (it) items.push(it); }
-    for (const n of npcs) { if (n.npc === 'cat') continue; const it = updateBalloon(n); if (it) items.push(it); }
-    placeBalloons(items);
+    if (!unseen) {
+      drawFloorScene(t);
+      updateBoardLabels();
+      for (const c of chars.values()) { const it = updateBalloon(c); if (it) items.push(it); }
+      for (const n of npcs) { if (n.npc === 'cat') continue; const it = updateBalloon(n); if (it) items.push(it); }
+      placeBalloons(items);
+    }
     if (t - lastList > 1000) { lastList = t; if (roomListKey) renderRoomList(); }
   } else if (!viewSid) {
-    drawLobby(t);
+    if (!unseen) drawLobby(t);
   }
   if (t - (frame.sweep || 0) > 1000) { frame.sweep = t; sweepBalloons(); }
   $('#clock').textContent = new Date().toLocaleTimeString(LOCALE);
