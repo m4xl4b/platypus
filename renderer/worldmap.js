@@ -37,14 +37,14 @@
 
   const W = { open: false, sid: null, aid: 'main', replay: false, data: null, T: null, playing: false, yaw: -0.6, pitch: 0.42, drag: null,
     axes: ['work', 'novelty', 'friction'], hover: null, tiles: [], timer: null, fetching: false, layoutSig: '', layout: null, lastFrame: 0,
-    view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {} };
+    view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
   const VIEWS = ['map', 'mind', 'ground', 'surp'];
   const usesGround = () => W.view === 'ground' || W.view === 'surp'; // le due viste leggono /api/grounding
 
   function el() { return $('#worldmap'); }
 
   window.openWorldMap = function (sid, aid, replay) {
-    W.open = true; W.sid = sid; W.aid = aid || 'main'; W.replay = !!replay; W.T = null; W.playing = false; W.data = null; W.mind = null; W.ground = null; W.layoutSig = ''; W.zoom = {};
+    W.open = true; W.sig = ''; W.sid = sid; W.aid = aid || 'main'; W.replay = !!replay; W.T = null; W.playing = false; W.data = null; W.mind = null; W.ground = null; W.layoutSig = ''; W.zoom = {};
     build();
     el().hidden = false;
     refresh();
@@ -377,7 +377,7 @@
       ctx.fillStyle = col; ctx.fillRect(x, y, ww, hh);
       // appena toccato: bordo bianco che pulsa
       const last = tl.n[6] || 0;
-      if (W.T == null && last && Date.now() - last < 15000 && ((t / 250) | 0) % 2) { ctx.strokeStyle = '#fff1e8'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
+      if (W.T == null && last && Date.now() - last < 15000 && ((stepT(t, 250)) | 0) % 2) { ctx.strokeStyle = '#fff1e8'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
       // il nome resta dentro la parte visibile della casella (ingrandita può uscire dal bordo)
       const lx = Math.max(x, 0), ly = Math.max(y, 0), lw = Math.min(x + ww, w) - lx;
       if (lw > 46 && y + hh - ly > 12) { ctx.fillStyle = lv >= 3 ? '#000' : lv === 1 ? '#83769C' : '#07060c'; ctx.font = '13px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 11); }
@@ -401,7 +401,7 @@
       }
       ctx.globalAlpha = 1;
       const cur = pts[pts.length - 1];
-      if (cur && ((t / 300) | 0) % 2) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(cur.x - 1, cur.y - 1, cur.w + 2, cur.h + 2); }
+      if (cur && ((stepT(t, 300)) | 0) % 2) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(cur.x - 1, cur.y - 1, cur.w + 2, cur.h + 2); }
     });
     // mappa contro territorio: fantasmi (viola, tratteggiati, "?") e ricordi scaduti (arancione, orologio)
     const ghostAt = new Map(), staleAt = new Map();
@@ -544,7 +544,7 @@
         const col = (REACT[s.reaction] || REACT.stops)[1];
         // la più recente, se forte, trema un po'
         const live = W.T == null && Date.now() - s.t < 20000 && s.value >= 0.7;
-        const jx = live ? Math.sin(t / 40) * 1.5 : 0;
+        const jx = live ? (W.live = true, Math.sin(t / 40) * 1.5) : 0;
         ctx.fillStyle = col; ctx.fillRect(sx - 1 + jx, base - hh, 3, hh);
         ctx.fillRect(sx - 3 + jx, base - hh - 2, 7, 3);
         W.spikes.push({ x: sx, y0: base - hh - 3, y1: base, s });
@@ -1010,6 +1010,18 @@
     }
   }
 
+  // il prossimo scatto di un bordo che lampeggia
+  function stepT(t, n) { const e = (Math.floor(t / n) + 1) * n; if (e < W.next) W.next = e; return t / n; }
+  // tutto quello che i pannelli fermi mostrano: se cambia, si ridisegnano
+  const oids = new WeakMap(); let oidN = 0;
+  const oid = o => (o && typeof o === 'object') ? (oids.get(o) || (oids.set(o, ++oidN), oidN)) : String(o);
+  function panelSig() {
+    const e = el();
+    return [W.view, W.aid, W.T, W.playing, W.axes.join(), JSON.stringify(W.zoom), JSON.stringify(W.hover), JSON.stringify(W.mhover), JSON.stringify(W.shover),
+      oid(W.data), oid(W.mind), oid(W.ground), W.srcChange ? W.srcChange.t : 0,
+      // la misura di ogni tela: un pannello può cambiare altezza da solo (la legenda "?", il testo sotto la stella)
+      e ? [...e.querySelectorAll('canvas')].map(c => c.clientWidth + 'x' + c.clientHeight).join(',') : ''].join('|');
+  }
   function loop(t) {
     if (!W.open) return;
     // come l'ufficio (game.js, frameGate): circa 60 fotogrammi al secondo anche sugli schermi veloci
@@ -1024,10 +1036,16 @@
       if (W.T >= b) { W.T = null; W.playing = false; }
     }
     try {
-      if (W.view === 'mind') { drawBubble(t); drawStar(); drawComposition(); drawTimeline(); }
-      else if (W.view === 'ground') { drawTerritory(t, '.wm-gterr'); drawGroundPanel(); drawTimeline(); }
-      else if (W.view === 'surp') { drawSeismo(t); drawSurprisePanel(); drawTimeline(); }
-      else { drawTerritory(t); drawTrajectory(t); drawRadar(); drawTimeline(); }
+      // il cubo della traiettoria e la bolla girano: ogni fotogramma. Gli altri pannelli cambiano solo con dati nuovi,
+      // il momento scelto, il mouse, lo zoom o la misura, più due bordi che lampeggiano a scatti: si ridisegnano allora,
+      // e comunque una volta al secondo (l'asse dei tempi segue l'orologio). P4 #5 di docs/plans/2.16-performance.md
+      const sig = panelSig();
+      const still = sig === W.sig && !W.live && t < W.next && t - W.drawnAt < 1000;
+      if (!still) { W.sig = sig; W.live = false; W.next = Infinity; W.drawnAt = t; }
+      if (W.view === 'mind') { drawBubble(t); if (!still) { drawStar(); drawComposition(); drawTimeline(); } }
+      else if (W.view === 'ground') { if (!still) { drawTerritory(t, '.wm-gterr'); drawGroundPanel(); drawTimeline(); } }
+      else if (W.view === 'surp') { if (!still) { drawSeismo(t); drawSurprisePanel(); drawTimeline(); } }
+      else { drawTrajectory(t); if (!still) { drawTerritory(t); drawRadar(); drawTimeline(); } }
     } catch (err) { console.error(err); }
     requestAnimationFrame(loop);
   }
