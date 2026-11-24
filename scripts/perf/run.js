@@ -13,6 +13,7 @@
 //     --heap-snapshot heap snapshot (pagina e processo principale) alla fine del giro
 //     --out DIR       dove scrivere (predefinito .review/2.16-perf/runs)
 //     --note "…"      una nota nel rapporto (es. cosa era aperto sul computer)
+//     --electron-arg A  un'opzione in più per Electron/Chromium (ripetibile), es. --electron-arg=--disable-gpu: per le prove, non per la baseline
 //     --verbose       una riga per campione
 //
 // Isolamento: porta 47890, dati in .platypus-dev/perf (svuotata a ogni giro), casa temporanea nuova per ogni giro
@@ -33,7 +34,7 @@ const PORT = 47890;
 
 // ---------------------------------------------------------------- argomenti
 function parseArgs(argv) {
-  const o = { names: [], runs: 3, seed: 1, out: path.join(ROOT, '.review', '2.16-perf', 'runs') };
+  const o = { names: [], runs: 3, seed: 1, out: path.join(ROOT, '.review', '2.16-perf', 'runs'), electronArgs: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--runs') o.runs = Math.max(1, Number(next()) || 1);
@@ -42,6 +43,8 @@ function parseArgs(argv) {
     else if (a === '--interval') o.interval = Number(next());
     else if (a === '--out') o.out = path.resolve(next());
     else if (a === '--note') o.note = next();
+    else if (a === '--electron-arg') o.electronArgs.push(next());
+    else if (a.startsWith('--electron-arg=')) o.electronArgs.push(a.slice('--electron-arg='.length));
     else if (a === '--engine-only') o.engineOnly = true;
     else if (a === '--cpu-profile') o.cpuProfile = true;
     else if (a === '--heap-snapshot') o.heapSnapshot = true;
@@ -127,7 +130,7 @@ async function runOnce(name, i, o, stamp) {
 
   let cmd, args;
   if (name === 'engine') { cmd = process.execPath; args = [path.join(__dirname, 'probe-engine.js'), cfgFile]; }
-  else { cmd = require(path.join(ROOT, 'node_modules', 'electron')); args = [ROOT, ...(sc.demo ? ['--demo'] : [])]; }
+  else { cmd = require(path.join(ROOT, 'node_modules', 'electron')); args = [...o.electronArgs, ROOT, ...(sc.demo ? ['--demo'] : [])]; }
   const log = fs.openSync(path.join(runDir, 'output.log'), 'w');
   const t0 = Date.now();
   const child = spawn(cmd, args, { cwd: ROOT, env, stdio: ['ignore', log, log], detached: process.platform !== 'win32', windowsHide: false });
@@ -201,6 +204,7 @@ function markdown(report) {
   if (disp) L.push(`- Display: ${disp.refreshHz} Hz, scale ${disp.scaleFactor} (fps and CPU follow the refresh rate: compare runs on the same monitor)`);
   L.push(`- Runs per scenario: ${report.opts.runs}, median shown; seed ${report.opts.seed ?? 'none'}${report.opts.secs ? `; phases shortened to ${report.opts.secs} s (not a reference)` : ''}`);
   if (report.opts.note) L.push(`- Note: ${report.opts.note}`);
+  if (report.opts.electronArgs && report.opts.electronArgs.length) L.push(`- Electron options: ${report.opts.electronArgs.join(' ')} (not comparable with the baseline)`);
   L.push('');
   const win = Object.entries(report.scenarios).filter(([n]) => n !== 'engine');
   if (win.length) {
@@ -242,7 +246,7 @@ async function main() {
   let electronVersion = null;
   if (!o.engineOnly) { try { electronVersion = require(path.join(ROOT, 'node_modules', 'electron', 'package.json')).version; } catch { throw new Error('Electron non è installato: npm install'); } }
   const report = {
-    stamp, opts: { runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null },
+    stamp, opts: { runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null, electronArgs: o.electronArgs },
     machine: { cpu: os.cpus()[0] && os.cpus()[0].model.trim(), cores: os.cpus().length, memGB: Math.round(os.totalmem() / 2 ** 30), os: `${os.type()} ${os.release()} ${os.arch()}`, node: process.versions.node, electron: electronVersion },
     runs: {}, scenarios: {},
   };
