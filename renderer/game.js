@@ -272,6 +272,7 @@ function stepFloor(dir) {
 // ================================================================ riconciliazione
 function reconcile() {
   if (!snap) return;
+  markDirty(); // stato nuovo, zoom o misura cambiati: il prossimo fotogramma ridisegna
   // quale vista mostrare
   if (!viewReady) {
     const saved = load('view', 'lobby');
@@ -1654,6 +1655,7 @@ function drawBoard(g, t) {
   let k = 0;
   if (b.down) k = Math.min(1, (t - b.fallT) / 420);
   if (b.liftT) k = 1 - Math.min(1, (t - b.liftT) / 1200);
+  if ((b.down && t - b.fallT < 420) || (b.liftT && t - b.liftT < 1200)) live(); // la lavagna cade o si rialza
   if (k > 0.02) {
     const hh = Math.max(7, Math.round(h * (1 - k) + 7 * k));
     const yy = Math.round(y * (1 - k) + (y + h + 6) * k) + Math.round((h - hh) * (1 - k) * 0);
@@ -1976,17 +1978,17 @@ function drawCat(n, t) {
     if (d) { x = d.x + 12; y = d.top + 24; }
     R(x - 6, y - 4, 12, 5, O); R(x + 4, y - 7, 5, 4, O); R(x + 4, y - 8, 1, 1, O); R(x + 8, y - 8, 1, 1, O);
     R(x - 3, y - 4, 1, 4, D); R(x, y - 4, 1, 4, D); R(x - 9, y - 1, 4, 2, O);
-    const z = ((t / 600) | 0) % 3;
+    const z = ((tk(t, 600)) | 0) % 3;
     pixText('Z', x + 9 + z, y - 12 - z * 3, C.white, 4);
     return;
   }
   if (n.phase === 'nap') {
     R(x - 5, y - 4, 10, 5, O); R(x + 3, y - 6, 4, 4, O); R(x + 3, y - 7, 1, 1, O); R(x + 6, y - 7, 1, 1, O);
     R(x - 7, y - 1, 3, 2, O); R(x - 2, y - 3, 1, 3, D); R(x + 1, y - 3, 1, 3, D);
-    const z = ((t / 700) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
+    const z = ((tk(t, 700)) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
     return;
   }
-  const f = ((t / 120) | 0) % 2, flip = n.dir === 'left' ? -1 : 1;
+  const f = ((tk(t, 120)) | 0) % 2, flip = n.dir === 'left' ? -1 : 1;
   R(x - 5, y - 6, 10, 4, O); R(x - 2, y - 6, 1, 4, D); R(x + 1, y - 6, 1, 4, D);
   R(x + 4 * flip - (flip < 0 ? 3 : 0), y - 9, 4, 4, O); R(x + 5 * flip - (flip < 0 ? 1 : 0), y - 10, 1, 1, O);
   R(x - 4, y - 2, 1, 2 + f, O); R(x + 3, y - 2, 1, 3 - f, O); R(x - 1, y - 2, 1, 3 - f, O); R(x + 1, y - 2, 1, 2 + f, O);
@@ -2005,7 +2007,7 @@ function npcDrawables(t) {
         if (n.npc === 'janitor') { // carrello con l'aspirapolvere
           const x = Math.round(n.x) + (n.dir === 'left' ? -14 : 8), y = Math.round(n.y);
           R(x, y - 9, 8, 8, '#5F574F'); R(x + 1, y - 8, 6, 3, C.yellow); R(x, y - 1, 2, 2, C.black); R(x + 6, y - 1, 2, 2, C.black);
-          if (n.moving && ((t / 150) | 0) % 2) R(x - 2, y - 2, 1, 1, C.lgrey);
+          if (n.moving && ((tk(t, 150)) | 0) % 2) R(x - 2, y - 2, 1, 1, C.lgrey);
         }
       } });
     }
@@ -2118,6 +2120,7 @@ function openElevator(dur = 1500) {
 }
 function elevOpenness(t) {
   if (t >= elevUntil) return 0;
+  live(); // le porte si muovono o stanno aperte: fino a elevUntil
   if (t < elevT0 + 220) return (t - elevT0) / 220;
   if (t > elevUntil - 220) return (elevUntil - t) / 220;
   return 1;
@@ -2207,6 +2210,7 @@ function drawCables(t) {
     // pacchetti: gli ordini che scendono dal capo verso la sala
     const busy = cb.room.g.members.some(a => !a.finished && BUSY.includes(a.status)) || (cb.room.g.manager && BUSY.includes(cb.room.g.manager.status));
     if (busy) {
+      live(); // i pacchetti scorrono di continuo
       const n = Math.max(1, Math.round(cb.len / 90));
       for (let i = 0; i < n; i++) {
         const d = ((t / 1000 * 40) + i * cb.len / n + hash(cb.room.key) % 50) % cb.len;
@@ -2249,7 +2253,7 @@ function drawDesk(desk, occ, seated, chief, t) {
   R(x + 6, y + 22, 12, 4, C.lgrey); for (let k = 0; k < 5; k++) R(x + 7 + k * 2, y + 23, 1, 1, C.dgrey);
   if (seated && occ) {
     const typing = st === 'working' || st === 'writing';
-    const f = ((t / 110) | 0) % 2;
+    const f = ((tk(t, 110)) | 0) % 2;
     const sk = occ.look.skin;
     if (typing) { R(x + 7, y + 21 - (f ? 1 : 0), 3, 2, sk); R(x + 14, y + 21 - (f ? 0 : 1), 3, 2, sk); }
     else if (st === 'thinking' || st === 'supervising') R(x + 8, y + 21, 3, 2, sk);
@@ -2261,23 +2265,23 @@ function drawDesk(desk, occ, seated, chief, t) {
   const seed = hash(desk.key) % 97;
   if (!occ || !seated) {
     R(sx, sy, sw, sh, '#0b0b14');
-    if (((t / 1300 + seed) | 0) % 5 === 0) R(sx + ((t / 200) | 0) % sw, sy + ((t / 300) | 0) % sh, 1, 1, C.white);
+    if (((tk(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((tk(t, 200)) | 0) % sw, sy + ((tk(t, 300)) | 0) % sh, 1, 1, C.white);
   } else if (st === 'working' || st === 'writing') {
     R(sx, sy, sw, sh, '#002b16');
-    const off = ((t / 160) | 0);
+    const off = ((tk(t, 160)) | 0);
     for (let l = 0; l < 4; l++) R(sx + 1, sy + 1 + l * 2, 2 + (hash('l' + (l + off) + seed) % 8), 1, C.green);
   } else if (st === 'thinking' || st === 'supervising') {
     R(sx, sy, sw, sh, '#2b1d00');
     for (let l = 0; l < 3; l++) R(sx + 1, sy + 1 + l * 2, 4 + (hash('t' + l + seed) % 5), 1, C.orange);
-    if (((t / 400) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
+    if (((tk(t, 400)) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
   } else if (st === 'waiting') {
-    R(sx, sy, sw, sh, ((t / 350) | 0) % 2 ? C.red : C.plum);
+    R(sx, sy, sw, sh, ((tk(t, 350)) | 0) % 2 ? C.red : C.plum);
     R(sx + 5, sy + 1, 1, 4, C.white); R(sx + 5, sy + 6, 1, 1, C.white);
   } else if (st === 'done') {
     R(sx, sy, sw, sh, '#003b1f'); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
   } else {
     R(sx, sy, sw, sh, '#10183a');
-    const ph = (t / 250) | 0;
+    const ph = (tk(t, 250)) | 0;
     R(sx + Math.abs((ph % 20) - 10), sy + Math.abs(((ph * 0.6 | 0) % 14) - 7), 2, 1, C.blue);
   }
   if (desk.role === 'boss') {
@@ -2298,7 +2302,7 @@ function drawWindow(x, y, t, wi) {
   R(x, y, 44, 10, '#151236');
   if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, '#0d0b25'); R(x + 34, y + 3, 2, 4, C.white); }
   const sr = hash('stars' + wi);
-  for (let i = 0; i < 5; i++) if (((t / 700 + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
+  for (let i = 0; i < 5; i++) if (((tk(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
@@ -2306,7 +2310,7 @@ function drawWindow(x, y, t, wi) {
     const w = Math.min(bw, x + 44 - bx);
     R(bx, y + 26 - bh, w, bh, i % 2 ? '#1D2B53' : '#24224a');
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
-      if ((hash(wi + ':' + wx + ':' + wy) + ((t / 2500) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
+      if ((hash(wi + ':' + wx + ':' + wy) + ((tk(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
     bx += bw + 1;
   }
@@ -2318,9 +2322,9 @@ function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
   const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
   R(x, y, 44, 26, grey ? '#9fb2c6' : '#8fd8ff'); R(x, y, 44, 9, grey ? '#b7c4d2' : '#b8e8ff');
-  const cx = x + 2 + ((t / 400 + wi * 13) | 0) % 32;
+  const cx = x + 2 + ((tk(t, 400) + wi * 13) | 0) % 32;
   R(cx, y + 4, 10, 3, grey ? '#dfe5ec' : C.white); R(cx + 2, y + 2, 6, 2, grey ? '#dfe5ec' : C.white);
-  if (grey) { const cx2 = x + 2 + ((t / 520 + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
+  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
   const hs = hash('city' + wi);
   let bx = x;
@@ -2340,10 +2344,10 @@ function drawPrecip(x, y, t, wi, night) {
   const wx = dress.wx;
   if (wx === 'rain' || wx === 'storm') {
     const col = night ? '#7f8fc0' : '#e8f4ff';
-    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + t / 9) | 0) % 24; R(px, py, 1, 3, col); }
-    if (wx === 'storm' && ((t / 90 + wi) | 0) % 70 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
+    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + tk(t, 9)) | 0) % 24; R(px, py, 1, 3, col); }
+    if (wx === 'storm' && ((tk(t, 90) + wi) | 0) % 70 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
-    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(t / 700 + i) * 2) | 0) % 44, py = y + ((i * 5 + t / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
+    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + tk(t, 60)) | 0) % 25; R(px, py, 1, 1, C.white); }
     R(x, y + 25, 44, 1, C.white);
   } else if (wx === 'fog') { ctx.fillStyle = night ? 'rgba(120,120,150,0.35)' : 'rgba(255,255,255,0.45)'; ctx.fillRect(x, y + 10, 44, 16); }
 }
@@ -2423,7 +2427,7 @@ function heroColors(c) { return HERO_COLORS[hash(c.key + 'hero') % HERO_COLORS.l
 function drawCapeBack(c, x, by, t) {
   if (!c.hero) return;
   const [cape] = heroColors(c);
-  const flutter = c.moving ? ((t / 120) | 0) % 2 : 0;
+  const flutter = c.moving ? ((tk(t, 120)) | 0) % 2 : 0;
   const len = 10 + (c.hero >= 3 ? 2 : 0);
   if (c.dir === 'up') { R(x - 6, by - 9, 12, len, cape); R(x - 6, by - 9 + len - 1, 12, 1, shade(cape, 0.7)); return; }
   if (c.dir === 'left') { R(x + 3, by - 9, 4, len - 1, cape); R(x + 6 + flutter, by - 4, 2, len - 6, cape); return; }
@@ -2435,7 +2439,7 @@ function drawHeroFront(c, x, by, hy, back, t) {
   const [cape, emb] = heroColors(c);
   R(x - 5, by - 9, 10, 1, cape); // allacciatura del mantello
   if (c.hero >= 2 && !back) { R(x - 1, by - 7, 3, 3, emb); R(x, by - 8, 1, 1, emb); R(x, by - 4, 1, 1, emb); R(x, by - 6, 1, 1, cape); }
-  if (c.hero >= 3 && ((t / 300 + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
+  if (c.hero >= 3 && ((tk(t, 300) + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
 }
 function drawAge(c, x, by, hy, back, seated, L) {
   if (!c.age) return;
@@ -2561,7 +2565,7 @@ function drawXmasTree(x, y) {
   for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? '#0b7a3b' : '#0f8f45');
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
-  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((t / 400 + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
+  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((tk(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
 }
 function drawPumpkin(x, y) {
   R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, '#c76e00'); R(x + 3, y, 2, 2, C.dgreen);
@@ -2582,6 +2586,8 @@ function drawFearStamp(c, t) {
   if (!c.stamp || !(c.stamp.until > t) || !fearOn()) return;
   const txt = c.stamp.text, w = txt.length * 4 + 3, x = Math.round(c.x), sx = Math.round(x - w / 2), sy = Math.round(c.y) + (c.phase === 'seated' ? 4 : 2);
   const red = c.stamp.level >= 3 ? C.red : '#b13e53';
+  if (t - c.stamp.from < 150 || c.stamp.until - t < 400) live(); // il timbro compare o svanisce
+  else redrawAt(c.stamp.until - 400); // da lì comincia a svanire
   ctx.globalAlpha = Math.max(0, Math.min(1, (t - c.stamp.from) / 150, (c.stamp.until - t) / 400));
   R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, '#fff1e8');
   pixText(txt, sx + 2, sy + 2, red);
@@ -2592,12 +2598,12 @@ function drawChar(c, t) {
   const a = c.data || {};
   const L = c.look;
   const sweat = c.sweatUntil > t && fearOn(); // la paura giusta: trema
-  const x = Math.round(c.x) + (sweat ? (((t / 70) | 0) % 2 ? 1 : -1) : 0), y = Math.round(c.y);
-  const f = ((t / 140) | 0) % 2;
+  const x = Math.round(c.x) + (sweat ? (((tk(t, 70)) | 0) % 2 ? 1 : -1) : 0), y = Math.round(c.y);
+  const f = ((t / 140) | 0) % 2; // il passo: conta solo per chi cammina (e allora si ridisegna comunque) o per le braccia al cielo
   const seated = c.phase === 'seated';
   const alpha = Math.max(0, Math.min(1, c.alpha));
   ctx.globalAlpha = alpha;
-  const bob = c.moving ? f : (seated && (a.status === 'working' || a.status === 'writing') ? (((t / 280) | 0) % 2) : 0);
+  const bob = c.moving ? f : (seated && (a.status === 'working' || a.status === 'writing') ? (((tk(t, 280)) | 0) % 2) : 0);
   if (!seated) {
     ctx.globalAlpha = alpha * 0.35; R(x - 5, y - 1, 10, 2, C.black); ctx.globalAlpha = alpha;
     if (c.moving) { R(x - 4, y - 6, 3, f ? 5 : 6, L.pants); R(x + 1, y - 6, 3, f ? 6 : 5, L.pants); R(x - 4, y - (f ? 2 : 1), 3, 1, C.black); R(x + 1, y - (f ? 1 : 2), 3, 1, C.black); }
@@ -2621,18 +2627,19 @@ function drawChar(c, t) {
   if (c.role === 'manager' && c.dir !== 'up') { R(x, by - 8, 1, 5, C.navy); }
   if ((c.phase === 'errand' && c.errand && c.errand.type === 'rage') || c.cheerUntil > t) {
     // braccia al cielo (rabbia o festa)
+    tk(t, 140);
     R(x - 7, by - 13 - f, 2, 6, L.shirt); R(x + 5, by - 13 - (1 - f), 2, 6, L.shirt);
     R(x - 7, by - 15 - f, 2, 2, L.skin); R(x + 5, by - 15 - (1 - f), 2, 2, L.skin);
   } else if (c.phase === 'errand' && c.errand) {
     // pennarello sulla lavagna
-    const m = ((t / 160) | 0) % 3;
+    const m = ((tk(t, 160)) | 0) % 3;
     R(x - 7, by - 7, 2, 6, L.shirt); R(x + 5, by - 12, 2, 5, L.shirt);
     R(x + 5 + (m - 1), by - 14 - (m === 1 ? 1 : 0), 2, 2, L.skin); R(x + 6 + (m - 1), by - 16, 1, 2, c.errand.color || C.blue);
   } else if (!seated) {
     const sw = c.moving ? (f ? 1 : -1) : 0;
     R(x - 7, by - 7 + sw, 2, 6, L.shirt); R(x + 5, by - 7 - sw, 2, 6, L.shirt);
     R(x - 7, by - 1 + sw, 2, 2, L.skin); R(x + 5, by - 1 - sw, 2, 2, L.skin);
-    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((t / 500) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
+    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((tk(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
     if (c.npc === 'pest') { R(x + 5, by - 4, 3, 3, C.white); R(x + 6, by - 3, 1, 1, C.red); } // la sua tazza
     if (c.npc === 'elder' && c.hint && c.hint.kind === 'fear' && c.state === 'tell') { R(x + 5, by - 9, 6, 2, L.shirt); R(x + 11, by - 9, 2, 2, L.skin); } // la mano sulla spalla
     else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, '#7E2553'); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
@@ -2651,9 +2658,10 @@ function drawChar(c, t) {
   else { R(x - 4, hy - 1, 8, 2, L.hair); R(x - 4, hy + 1, 2, 1, L.hair); }
   if (!back) {
     const ex = c.dir === 'left' ? -1 : c.dir === 'right' ? 1 : 0;
-    const blink = ((t / 100 + hash(c.key) % 40) | 0) % 40 === 0;
+    const bt = ((t / 100) | 0) + hash(c.key) % 40, blink = bt % 40 === 0;
+    redrawAt((((t / 100) | 0) + (blink ? 1 : 40 - bt % 40)) * 100); // il prossimo cambio: la fine di questo battito o l'inizio del prossimo
     let look = 0;
-    if (a.status === 'supervising' && seated) look = ((t / 1200) | 0) % 3 - 1;
+    if (a.status === 'supervising' && seated) look = ((tk(t, 1200)) | 0) % 3 - 1;
     if (!blink) { R(x - 2 + ex + look, hy + 3, 1, 2, C.black); R(x + 1 + ex + look, hy + 3, 1, 2, C.black); }
     else { R(x - 2 + ex, hy + 4, 1, 1, C.black); R(x + 1 + ex, hy + 4, 1, 1, C.black); }
   }
@@ -2672,35 +2680,35 @@ function drawChar(c, t) {
   }
   // icone di stato accanto alla testa
   const ix = x + 6, iy = hy - 6;
-  if (a.status === 'waiting' && ((t / 300) | 0) % 2) { R(ix, iy - 2, 5, 9, C.red); R(ix + 2, iy - 1, 1, 4, C.white); R(ix + 2, iy + 5, 1, 1, C.white); }
+  if (a.status === 'waiting' && ((tk(t, 300)) | 0) % 2) { R(ix, iy - 2, 5, 9, C.red); R(ix + 2, iy - 1, 1, 4, C.white); R(ix + 2, iy + 5, 1, 1, C.white); }
   if ((a.status === 'thinking' || a.status === 'supervising') && c.phase !== 'break') {
-    const n = ((t / 350) | 0) % 4;
+    const n = ((tk(t, 350)) | 0) % 4;
     for (let i = 0; i < n; i++) R(ix + i * 2, iy + 3 - i, 1 + (i > 1 ? 1 : 0), 1 + (i > 1 ? 1 : 0), C.white);
   }
   if (c.annoyedUntil > t) { // nuvoletta grigia: il collega è passato a disturbare
-    R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((t / 200) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
+    R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((tk(t, 200)) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
   }
   if (sweat) { // gocce di sudore da tutte e due le parti: ha avuto paura, e ha fatto bene
-    const d = ((t / 180) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, '#bdf0ff'); R(dx, dy - 1, 1, 1, '#bdf0ff'); R(dx + 1, dy + 1, 1, 1, '#5fcde4'); };
+    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, '#bdf0ff'); R(dx, dy - 1, 1, 1, '#bdf0ff'); R(dx + 1, dy + 1, 1, 1, '#5fcde4'); };
     drop(x - 9, hy + d); drop(x + 7, hy + 1 + ((d + 1) % 3)); drop(x - 7, hy - 3 + ((d + 2) % 3));
   }
   const fearData = fearOn() && !c.npc && a.fear;
   if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, '#7e2553'); R(x + 2, hy + 3, 1, 1, '#7e2553'); R(x + 3, hy + 4, 1, 1, '#7e2553'); R(x + 1, hy + 4, 1, 1, '#b13e53'); R(x + 3, hy + 2, 1, 1, '#b13e53'); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
   if (c.scoldedUntil > t) { // goccia di sudore: le risorse umane lo stanno richiamando
-    const d = ((t / 250) | 0) % 3;
+    const d = ((tk(t, 250)) | 0) % 3;
     R(ix + 1, iy - 2 + d, 2, 3, C.blue); R(ix + 2, iy - 3 + d, 1, 1, C.blue);
   }
-  if (c.alert && a.status !== 'waiting' && ((t / 600) | 0) % 2) { R(ix, iy - 2, 5, 9, C.orange); R(ix + 1, iy - 1, 3, 1, C.black); R(ix + 3, iy, 1, 2, C.black); R(ix + 2, iy + 2, 1, 1, C.black); R(ix + 2, iy + 5, 1, 1, C.black); }
+  if (c.alert && a.status !== 'waiting' && ((tk(t, 600)) | 0) % 2) { R(ix, iy - 2, 5, 9, C.orange); R(ix + 1, iy - 1, 3, 1, C.black); R(ix + 3, iy, 1, 2, C.black); R(ix + 2, iy + 2, 1, 1, C.black); R(ix + 2, iy + 5, 1, 1, C.black); }
   if (a.status === 'done' || a.finished) { R(ix, iy, 1, 1, C.green); R(ix + 1, iy + 1, 1, 1, C.green); R(ix + 2, iy, 1, 1, C.green); R(ix + 3, iy - 1, 1, 1, C.green); R(ix + 4, iy - 2, 1, 1, C.green); }
   const gr = groundFor(c);
   if (gr && gr.puzzled) { // nuvoletta grigia sopra la testa, con il punto di domanda: insiste sullo stesso errore
-    const cx = x - 4, cy = hy - 17 + (((t / 700) | 0) % 2);
+    const cx = x - 4, cy = hy - 17 + (((tk(t, 700)) | 0) % 2);
     R(cx + 1, cy, 7, 7, C.lgrey); R(cx, cy + 1, 9, 5, C.lgrey);
     R(cx + 2, cy + 8, 2, 1, C.lgrey); R(cx + 4, cy + 10, 1, 1, C.lgrey);
     pixText('?', cx + 3, cy + 1, C.dgrey);
   }
   if (gr && gr.bang > t) { // "!?": il mondo gli ha appena dato torto, e non se l'aspettava
-    const j = Math.round(Math.sin(t / 45));
+    const j = Math.round((live(), Math.sin(t / 45)));
     R(ix - 2 + j, iy - 13, 11, 8, C.black);
     pixText('!?', ix - 1 + j, iy - 12, C.yellow);
   }
@@ -3117,6 +3125,30 @@ function frameGate() {
   };
 }
 const officeFrameDue = frameGate();
+// Il piano si ridisegna solo quando cambia qualcosa (P4 #4 di docs/plans/2.16-performance.md). Le animazioni a scatti
+// dicono quando cade il prossimo scatto (tk, redrawAt), quelle continue chiedono ogni fotogramma (live). Si ridisegna allo
+// scatto, quando cambia la scena (chi si muove, compare o sparisce: sceneSig), quando arriva uno stato nuovo (markDirty),
+// e comunque almeno ogni 250 ms: uno scatto non dichiarato arriverebbe al massimo con quel ritardo.
+// Atrio, area relax e seminterrato sono animati di continuo: lì si disegna sempre
+const redraw = { next: 0, live: false, dirty: true, sig: '', at: -1e9 };
+function redrawAt(ms) { if (ms < redraw.next) redraw.next = ms; }
+function tk(t, n) { redrawAt((Math.floor(t / n) + 1) * n); return t / n; }
+function live() { redraw.live = true; }
+function markDirty() { redraw.dirty = true; }
+// la scena come la si vede: se cambia, si ridisegna subito. Con gli stati a tempo (festa, fastidio, richiamo, paura, "!?")
+// che cominciano e finiscono, la porta dell'ascensore, le lavagne che si scrivono e il minuto dell'orologio a muro
+function sceneSig(t) {
+  let sg = viewSid + '|' + zoom + '|' + W + 'x' + H + '|' + dress.sig + '|' + isNight() + '|' + hoverId + '|' + focusId + '|' + (elevUntil > t) + '|' + Math.floor(Date.now() / 60000);
+  for (const k in boards) { const b = boards[k]; sg += '|b' + k + ':' + b.progress + ',' + !!b.down + ',' + (b.liftT || 0); }
+  for (const [id, c] of chars) {
+    const g = groundFor(c) || {};
+    sg += '|' + id + ':' + Math.round(c.x) + ',' + Math.round(c.y) + ',' + c.phase + ',' + c.dir + ',' + Math.round(c.alpha * 50) + (c.moving ? 'm' : '') +
+      (c.cheerUntil > t ? 'C' : '') + (c.annoyedUntil > t ? 'A' : '') + (c.scoldedUntil > t ? 'S' : '') + (c.sweatUntil > t ? 'W' : '') +
+      (c.stamp && c.stamp.until > t ? 'T' + c.stamp.from : '') + (g.bang > t ? 'B' : '') + (g.puzzled ? 'P' : '') + (g.claim ? 'G' + g.claim.status : '');
+  }
+  for (const n of npcs) sg += '|' + n.npc + ':' + Math.round(n.x) + ',' + Math.round(n.y) + ',' + n.state + ',' + n.phase + ',' + n.dir + ',' + Math.round((n.alpha == null ? 1 : n.alpha) * 50) + (n.moving ? 'm' : '') + (n.speech || '');
+  return sg;
+}
 function frame(t) {
   if (!officeFrameDue(t)) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (t - lastT) / 1000);
@@ -3128,14 +3160,14 @@ function frame(t) {
   const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen());
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
-  if (!unseen) ctx.clearRect(0, 0, W, H);
   const items = [];
   if (viewSid === 'archive') {
-    if (!unseen) drawBasement(t);
+    if (!unseen) { ctx.clearRect(0, 0, W, H); drawBasement(t); }
   } else if (viewSid === 'relax') {
     if (relax) {
       updateRelax(dt, t);
       if (!unseen) {
+        ctx.clearRect(0, 0, W, H);
         drawRelax(t);
         for (const n of relax.npcs) { const it = updateBalloon(n); if (it) items.push(it); }
         placeBalloons(items);
@@ -3145,7 +3177,13 @@ function frame(t) {
     update(dt, t);
     updateNpcs(dt, t);
     updateConfetti(dt);
-    if (!unseen) {
+    if (confetti.length) live();
+    if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa chiusa, striscia mini lasciata
+    let sig = '';
+    if (!unseen && (covered || redraw.dirty || redraw.live || t >= redraw.next || t - redraw.at >= 250 || (sig = sceneSig(t)) !== redraw.sig)) {
+      redraw.sig = sig || sceneSig(t);
+      redraw.dirty = redraw.live = false; redraw.next = Infinity; redraw.at = t;
+      ctx.clearRect(0, 0, W, H);
       drawFloorScene(t);
       updateBoardLabels();
       for (const c of chars.values()) { const it = updateBalloon(c); if (it) items.push(it); }
@@ -3154,10 +3192,11 @@ function frame(t) {
     }
     if (t - lastList > 1000) { lastList = t; if (roomListKey) renderRoomList(); }
   } else if (!viewSid) {
-    if (!unseen) drawLobby(t);
+    if (!unseen) { ctx.clearRect(0, 0, W, H); drawLobby(t); }
   }
   if (t - (frame.sweep || 0) > 1000) { frame.sweep = t; sweepBalloons(); }
-  $('#clock').textContent = new Date().toLocaleTimeString(LOCALE);
+  const sec = Math.floor(Date.now() / 1000); // l'orologio della barra: una volta al secondo, non a ogni fotogramma
+  if (sec !== frame.sec) { frame.sec = sec; $('#clock').textContent = new Date().toLocaleTimeString(LOCALE); }
   requestAnimationFrame(frame);
 }
 
