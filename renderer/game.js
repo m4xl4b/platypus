@@ -89,10 +89,10 @@ function connect() {
   const es = new EventSource('/events');
   es.onmessage = ev => {
     $('#offline').hidden = true;
-    // ogni 2 secondi il server ripubblica lo stato anche se non è successo niente: l'unica
-    // differenza è "now", che la pagina non usa mai (qui si guarda l'orologio del browser).
-    // Se il resto è identico non c'è niente da rifare. Se il formato non è quello atteso il
-    // replace non aggancia e si ricalcola come sempre: meglio un giro in più che dati vecchi.
+    // lo stato intero arriva a ogni collegamento (poi solo differenze, vedi "patch"). Se è identico all'ultimo a parte
+    // "now" (la pagina guarda l'orologio del browser; snap.now serve solo a pesare fatti di qualche minuto fa) non c'è
+    // niente da rifare. Se il formato non è quello atteso il replace non aggancia e si ricalcola come sempre: meglio un
+    // giro in più che dati vecchi.
     const key = ev.data.replace(/^\{"now":\d+,/, '{');
     if (key !== ev.data && key === lastPayload) return;
     lastPayload = key;
@@ -101,6 +101,18 @@ function connect() {
     storeNotice(snap.history && snap.history.notice);
     reconcile();
   };
+  // dopo lo stato intero il motore manda solo le differenze (src/core/state-patch.js): si applicano a quello che c'è
+  es.addEventListener('patch', ev => {
+    if (!snap) return; // lo stato intero arriva sempre per primo
+    let p;
+    try { p = JSON.parse(ev.data); } catch { return; }
+    $('#offline').hidden = true;
+    snap = PlatypusPatch.apply(snap, p);
+    lastPayload = null; // lo stato non è più quello dell'ultimo messaggio intero
+    if (snap.lang && snap.lang !== LANG) { location.reload(); return; }
+    storeNotice(snap.history && snap.history.notice);
+    reconcile();
+  });
   es.addEventListener('replay', ev => { let d = null; try { d = JSON.parse(ev.data); } catch {} onReplayFrame(d); });
   es.onerror = () => { $('#offline').hidden = false; };
 }

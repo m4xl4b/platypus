@@ -46,6 +46,7 @@ function pagePerfProbe(seed) {
       // registrati per primi: arrivano prima dell'onmessage della pagina
       this.addEventListener('message', count);
       this.addEventListener('replay', count);
+      this.addEventListener('patch', count); // le differenze dello stato (P4 #3)
     }
   };
   try {

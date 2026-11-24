@@ -112,6 +112,7 @@ process.on('exit', code => {
   await require('./unit-embed').run(ok);
   require('./unit-notify').run(ok);
   require('./unit-perf').run(ok); // 2.16: il harness di prestazioni (conti, seme, sonde spente)
+  require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -156,6 +157,35 @@ process.on('exit', code => {
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
   ok(st.sessions.length >= 4, `demo: ${st.sessions.length} piani, ${st.sessions.reduce((a, s) => a + s.subs.length, 0)} sottoagenti`);
+  // 2.16 (P4 #3): lo stream manda lo stato intero una volta e poi solo le differenze. Chi le applica passa per gli stessi
+  // stati del motore: lo stato intero che riceve chi si collega dopo è uno di quelli (senza "now", che non viaggia)
+  {
+    const { apply } = require(path.join(__dirname, '..', 'src', 'core', 'state-patch'));
+    const events = [];
+    let buf = '';
+    const req1 = http.get({ host: '127.0.0.1', port, path: '/events' }, res => res.on('data', c => {
+      buf += c;
+      for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = /^event: (.*)$/m.exec(block), data = /^data: (.*)$/m.exec(block);
+        if (data) events.push({ type: ev ? ev[1] : 'message', data: data[1] });
+      }
+    }));
+    await sleep(2500);
+    const later = await sseFirst(port);
+    await sleep(300);
+    req1.destroy();
+    const strip = x => { const y = { ...x }; delete y.now; return JSON.stringify(y); };
+    const seen = new Set();
+    let s = null, patches = 0;
+    for (const e of events) {
+      if (e.type === 'message') s = JSON.parse(e.data);
+      else if (e.type === 'patch' && s) { s = apply(s, JSON.parse(e.data)); patches++; }
+      if (s) seen.add(strip(s));
+    }
+    ok(events.filter(e => e.type === 'message').length === 1 && patches > 0 && seen.has(strip(later)),
+      `stream /events: lo stato intero una volta, poi ${patches} differenze; applicate, si arriva allo stato che riceve chi si collega dopo`);
+  }
   // 2.14 (R10): le quattro scene della paura sul piano di isms-docs, recitate in velocità; nessun comando vero
   {
     const fs2 = [...core.state.sessions.values()].find(s => s.demo && /isms-docs/.test(s.cwd));
