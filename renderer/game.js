@@ -233,6 +233,7 @@ function goTo(sid, instant) {
     resetFloor();
     reconcile();
     stage.scrollTop = 0;
+    drawSoon(); // il piano nuovo subito, anche con il Libro o le squadre aperti
   };
   if (instant) { apply(); return; }
   transitioning = true;
@@ -446,7 +447,7 @@ function applySize(contentH) {
   const sw = stage.clientWidth || 800, sh = stage.clientHeight || 500;
   W = Math.max(360, Math.floor(sw / scale));
   H = Math.max(contentH || 0, Math.floor(sh / scale));
-  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; drawSoon(); } // la tela cambiata è vuota
   const cw = W * scale, chh = H * scale;
   canvas.style.width = cw + 'px'; canvas.style.height = chh + 'px';
   overlay.style.width = cw + 'px'; overlay.style.height = chh + 'px';
@@ -3149,6 +3150,13 @@ function sceneSig(t) {
   for (const n of npcs) sg += '|' + n.npc + ':' + Math.round(n.x) + ',' + Math.round(n.y) + ',' + n.state + ',' + n.phase + ',' + n.dir + ',' + Math.round((n.alpha == null ? 1 : n.alpha) * 50) + (n.moving ? 'm' : '') + (n.speech || '');
   return sg;
 }
+// il mouse sull'ufficio (la tela, o i fumetti e le bacheche sopra): con il Libro o le squadre aperti di lato, per un
+// secondo si torna a disegnare a ogni fotogramma
+let officePoke = -1e9;
+for (const el of [canvas, overlay]) for (const ev of ['mousemove', 'mousedown', 'wheel']) el.addEventListener(ev, () => { officePoke = performance.now(); }, { passive: true });
+// il prossimo fotogramma disegna anche se l'ufficio va a un fotogramma al secondo: la tela è stata svuotata da una nuova
+// misura, o si è cambiato piano
+function drawSoon() { frame.coveredDraw = -1e9; }
 function frame(t) {
   if (!officeFrameDue(t)) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (t - lastT) / 1000);
@@ -3156,8 +3164,11 @@ function frame(t) {
   updateDress(t);
   // l'ufficio non si vede: lo copre la mappa della realtà (resta solo il bordo di 8 px) o la finestra è nella striscia
   // mini, che nasconde #middle. Lo stato va avanti (chi cammina arriva dove deve), il disegno no: si riprende alla chiusura.
-  // Un fotogramma al secondo sì: se la finestra cambia misura, il bordo intorno alla mappa non resta nero
-  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen());
+  // Un fotogramma al secondo sì: se la finestra cambia misura, il bordo intorno alla mappa non resta nero.
+  // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
+  // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
+  const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || side;
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
@@ -3178,7 +3189,7 @@ function frame(t) {
     updateNpcs(dt, t);
     updateConfetti(dt);
     if (confetti.length) live();
-    if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa chiusa, striscia mini lasciata
+    if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa o pannello chiusi, striscia mini lasciata
     let sig = '';
     if (!unseen && (covered || redraw.dirty || redraw.live || t >= redraw.next || t - redraw.at >= 250 || (sig = sceneSig(t)) !== redraw.sig)) {
       redraw.sig = sig || sceneSig(t);
