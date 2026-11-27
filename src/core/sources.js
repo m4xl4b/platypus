@@ -340,9 +340,18 @@ class TranscriptWatcher {
     }
   }
 
-  // tutti i file seguiti, subito (lo usa l'hook Stop prima di giudicare il turno)
+  // tutti i file seguiti, subito
   pollTracked() {
     for (const p of this.files.keys()) this.readNew(p);
+  }
+
+  // subito, solo i file di una sessione: transcript principale, sottoagenti e giornali dei Workflow. Lo usa l'hook
+  // Stop prima di giudicare il turno, che deve rispondere entro FEEDBACK_MS: leggere tutti i file seguiti costava uno
+  // statSync per file (e la lettura di quelli cresciuti), decine di ms con centinaia di file
+  // (P4 riga 10 di docs/plans/2.16-performance.md). Gli altri file restano ai timer e a fs.watch.
+  pollSession(sessionId) {
+    if (!sessionId) return;
+    for (const [p, rec] of this.files) if (rec.sessionId === sessionId) this.readNew(p);
   }
 
   // un file è "vivo" se lo seguiamo dal vivo ed è cresciuto negli ultimi RECENT_MS; gli altri li guarda la scansione ogni 4 s

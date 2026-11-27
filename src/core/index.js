@@ -280,8 +280,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     feedbackStats.calls++;
     try {
       const ev = j && j.hook_event_name;
-      // a fine turno le ultime righe del transcript possono non essere ancora lette: servono per giudicare il turno
-      if (ev === 'Stop' || ev === 'SubagentStop') { try { watcher.pollTracked(); } catch {} }
+      // a fine turno le ultime righe del transcript possono non essere ancora lette: servono per giudicare il turno.
+      // Solo i file della sessione dell'hook, in ogni cartella che seguiamo (altre installazioni e Cowork comprese):
+      // leggere tutti i file seguiti costava decine di ms con centinaia di file (P4 riga 10 di docs/plans/2.16-performance.md)
+      if (ev === 'Stop' || ev === 'SubagentStop') {
+        for (const w of [watcher, ...extraWatchers.values(), ...coworkWatchers.values()]) { try { w.pollSession(j.session_id); } catch {} }
+      }
       const s = (j && state.sessions.get(j.session_id)) || null;
       // la cartella del progetto è quella della sessione, se la conosciamo: quella dell'hook cambia quando l'agente fa cd
       cwd = (s && s.cwd) || (j && j.cwd) || '';

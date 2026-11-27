@@ -256,6 +256,39 @@ function watcherCostTests(ok) {
   }
 }
 
+// l'hook Stop legge subito solo i file della sua sessione (transcript, sottoagenti, giornale del Workflow):
+// le righe nuove delle altre sessioni restano ai timer (P4 riga 10 di docs/plans/2.16-performance.md)
+function hookPollTests(ok) {
+  const { TranscriptWatcher } = require(path.join(ROOT, 'src', 'core', 'sources'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-test-'));
+  try {
+    const pdir = path.join(tmp, 'projects', 'proj');
+    const got = [];
+    const st = { sessions: new Map(), accountLine() {}, applyTranscriptLine(sid, a, o) { got.push(sid + '/' + (a || 'main') + ':' + o.message.content); }, applyWorkflowEvent(sid, run, o) { got.push(sid + '/' + run + ':' + o.type); } };
+    const L = (sid, text) => JSON.stringify({ type: 'user', timestamp: iso(Date.now()), sessionId: sid, cwd: '/p', message: { role: 'user', content: text } }) + '\n';
+    const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+    const A = 'sess-hook-0001', B = 'sess-other-0001';
+    const mainA = write(path.join(pdir, A + '.jsonl'), L(A, 'ciao'));
+    const subA = write(path.join(pdir, A, 'subagents', 'agent-s1.jsonl'), L(A, 'Analizza'));
+    const jrnA = write(path.join(pdir, A, 'subagents', 'workflows', 'run1', 'journal.jsonl'), JSON.stringify({ type: 'start' }) + '\n');
+    const mainB = write(path.join(pdir, B + '.jsonl'), L(B, 'ciao'));
+    const w = new TranscriptWatcher(st, { base: tmp });
+    w.scan(true);
+    const tracked = [mainA, subA, jrnA, mainB].every(p => w.files.has(p));
+    got.length = 0;
+    fs.appendFileSync(mainA, L(A, 'fine turno'));
+    fs.appendFileSync(subA, L(A, 'fatto'));
+    fs.appendFileSync(jrnA, JSON.stringify({ type: 'phase' }) + '\n');
+    fs.appendFileSync(mainB, L(B, 'altro'));
+    w.pollSession(A);
+    const mine = got.slice().sort().join(' | ');
+    ok(tracked && mine === `${A}/main:fine turno | ${A}/run1:phase | ${A}/s1:fatto`, `hook Stop: si leggono subito le righe nuove della sua sessione, e solo quelle («${mine}»)`);
+    w.pollLive();
+    ok(got.length === 4 && got[3] === `${B}/main:altro`, `le righe dell'altra sessione le legge il giro dei timer (${got.length} righe, ultima «${got[got.length - 1]}»)`);
+    w.stop();
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // lettura: un carattere accentato spezzato fra due letture del file non deve diventare «�»
 function splitCharTests(ok) {
   const { TranscriptWatcher } = require(path.join(ROOT, 'src', 'core', 'sources'));
@@ -813,6 +846,7 @@ function run(ok) {
   quietSubTests(ok);
   resumedSubTests(ok);
   watcherCostTests(ok);
+  hookPollTests(ok);
   archiveTests(ok);
   splitCharTests(ok);
   archiveBigFirstLineTests(ok);
