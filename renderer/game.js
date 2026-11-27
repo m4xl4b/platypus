@@ -320,6 +320,7 @@ function onReplayFrame(d) {
   if (jump) resetFloor();
   if (d.session) { layoutFloor(d.session); syncChars(d.session); }
   updateVcr();
+  wakeLoop(); // il piano del replay è cambiato: il ciclo fermo riparte subito (P4 #11)
 }
 function fmtClock(t) { return new Date(t).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
 let vcrDragging = false;
@@ -555,7 +556,7 @@ async function loadGrounding() {
       if ((run.get(id) || 0) >= 2 && (replay || g.now - x.t < 600000)) puzzled.add(id);
     }
     ground.puzzled = puzzled;
-  } catch {} finally { ground.busy = false; }
+  } catch {} finally { ground.busy = false; wakeLoop(); } // "!?", nuvolette e cartellini nuovi: il ciclo fermo riparte subito (P4 #11)
 }
 setInterval(loadGrounding, 3000);
 const elder = { sid: null, t: 0, busy: false, hints: [], back: new Map(), last: new Map() };
@@ -1454,11 +1455,17 @@ function update(dt, t) {
       if (!c.path.length) c.fading = true;
     }
     if (c.path.length) {
-      const p = c.path[0];
-      const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy), step = SPEED * dt * (c.age >= 3 ? 0.7 : 1);
       c.moving = true;
-      if (Math.abs(dx) > Math.abs(dy)) c.dir = dx > 0 ? 'right' : 'left'; else c.dir = dy > 0 ? 'down' : 'up';
-      if (d <= step) { c.x = p.x; c.y = p.y; c.path.shift(); } else { c.x += dx / d * step; c.y += dy / d * step; }
+      // il resto del passo continua verso la tappa dopo: con passi lunghi (il ciclo fermo sotto la mappa, P4 #11)
+      // chi cammina arriva comunque in orario
+      let step = SPEED * dt * (c.age >= 3 ? 0.7 : 1);
+      while (c.path.length) {
+        const p = c.path[0], dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
+        if (Math.abs(dx) > Math.abs(dy)) c.dir = dx > 0 ? 'right' : 'left'; else c.dir = dy > 0 ? 'down' : 'up';
+        if (d > step) { c.x += dx / d * step; c.y += dy / d * step; break; }
+        c.x = p.x; c.y = p.y; c.path.shift(); step -= d;
+        if (step <= 0) break;
+      }
       if (!c.path.length) {
         c.moving = false; c.dir = 'down';
         if (c.purpose === 'errand') arriveErrand(c, t);
@@ -1958,11 +1965,15 @@ function updateNpcs(dt, t) {
   for (const n of npcs) {
     if (n.alpha < 1 && !n.fading) n.alpha = Math.min(1, n.alpha + dt * 3);
     if (!n.path.length) { n.moving = false; continue; }
-    const p = n.path[0];
-    const dx = p.x - n.x, dy = p.y - n.y, d = Math.hypot(dx, dy), step = (n.npc === 'cat' ? 40 : SPEED * (n.age >= 3 ? 0.6 : 0.9)) * dt;
     n.moving = true;
-    if (Math.abs(dx) > Math.abs(dy)) n.dir = dx > 0 ? 'right' : 'left'; else n.dir = dy > 0 ? 'down' : 'up';
-    if (d <= step) { n.x = p.x; n.y = p.y; n.path.shift(); } else { n.x += dx / d * step; n.y += dy / d * step; }
+    let step = (n.npc === 'cat' ? 40 : SPEED * (n.age >= 3 ? 0.6 : 0.9)) * dt; // il resto del passo va alla tappa dopo (P4 #11)
+    while (n.path.length) {
+      const p = n.path[0], dx = p.x - n.x, dy = p.y - n.y, d = Math.hypot(dx, dy);
+      if (Math.abs(dx) > Math.abs(dy)) n.dir = dx > 0 ? 'right' : 'left'; else n.dir = dy > 0 ? 'down' : 'up';
+      if (d > step) { n.x += dx / d * step; n.y += dy / d * step; break; }
+      n.x = p.x; n.y = p.y; n.path.shift(); step -= d;
+      if (step <= 0) break;
+    }
     if (!n.path.length) {
       n.moving = false; n.dir = 'down';
       if (n.npc === 'cat') n.phase = n.target ? 'keys' : 'nap';
@@ -3116,7 +3127,9 @@ let lastList = 0;
 // I movimenti usano il tempo trascorso: la velocità non cambia. La usa anche la mappa della realtà (worldmap.js)
 function frameGate() {
   let last = -1, prev = -1, tick = 1000 / 60;
-  return t => {
+  return (t, fresh) => {
+    // il primo giro dopo una pausa del ciclo (P4 #11) passa subito, e la pausa non entra nella stima di un giro
+    if (fresh) { prev = last = t; return true; }
     if (prev >= 0 && t > prev) tick += (Math.min(50, t - prev) - tick) * 0.1;
     prev = t;
     const n = Math.max(1, Math.floor(1000 / tick / 60 + 0.1));
@@ -3132,10 +3145,37 @@ const officeFrameDue = frameGate();
 // e comunque almeno ogni 250 ms: uno scatto non dichiarato arriverebbe al massimo con quel ritardo.
 // Atrio, area relax e seminterrato sono animati di continuo: lì si disegna sempre
 const redraw = { next: 0, live: false, dirty: true, sig: '', at: -1e9 };
+// Il ciclo si ferma tra un disegno e l'altro (P4 #11 di docs/plans/2.16-performance.md). Anche quando non disegna, un
+// giro di requestAnimationFrame alla frequenza dello schermo (240 Hz) costa a Chromium circa 8 punti di un core.
+// Su un piano fermo (niente di continuo, nessuno che si muove o sfuma, la scena uguale all'ultimo giro, niente porte in
+// movimento) il ciclo smette di chiedere fotogrammi e mette un timer al primo di: il prossimo scatto (redraw.next,
+// esatto), il disegno di sicurezza dei 250 ms, il secondo dell'orologio e un controllo ogni LOOP_POLL ms per quello che
+// fa partire solo il ciclo (chi comincia a camminare, gli stati a tempo che iniziano o finiscono). Sotto la mappa, nella
+// striscia mini o accanto al Libro e alle squadre (un disegno al secondo) il ciclo va a LOOP_POLL ms anche se qualcuno
+// cammina: lo stato avanza lo stesso, a passi più lunghi (il resto di un passo continua verso la tappa dopo, così si
+// arriva in orario). Al timer si chiede un fotogramma e si disegna lì, come prima.
+// LOOP_POLL a 35 ms: con il ritardo dei timer di Windows (fino a ~30 ms) il caso peggiore resta sotto i ~70 ms
+// Quello che può cambiare il disegno sveglia il ciclo subito (wakeLoop): markDirty, drawSoon, live, il mouse
+// sull'ufficio, tasti, clic e rotella, la finestra che torna visibile. Mai più di un fotogramma chiesto e un timer.
+// Atrio, area relax e seminterrato restano a ogni fotogramma
+const LOOP_POLL = 35;
+const loop = { raf: 0, timer: 0, inFrame: false, resume: '' };
+function loopRaf() { if (!loop.raf) loop.raf = requestAnimationFrame(frame); }
+function wakeLoop() {
+  if (loop.inFrame || !loop.timer) return; // il ciclo gira già: decide la fine del giro
+  clearTimeout(loop.timer); loop.timer = 0;
+  loopRaf();
+}
+// kind: 'still' = sul piano non si muoveva niente (il primo giro dopo vale un fotogramma); 'covered' = coperto, qualcuno
+// può camminare (il primo giro dopo vale il tempo passato, fino a 100 ms)
+function pauseLoop(until, kind) {
+  loop.resume = kind;
+  loop.timer = setTimeout(() => { loop.timer = 0; loopRaf(); }, Math.max(0, Math.ceil(until - performance.now())));
+}
 function redrawAt(ms) { if (ms < redraw.next) redraw.next = ms; }
 function tk(t, n) { redrawAt((Math.floor(t / n) + 1) * n); return t / n; }
-function live() { redraw.live = true; }
-function markDirty() { redraw.dirty = true; }
+function live() { redraw.live = true; wakeLoop(); }
+function markDirty() { redraw.dirty = true; wakeLoop(); }
 // la scena come la si vede: se cambia, si ridisegna subito. Con gli stati a tempo (festa, fastidio, richiamo, paura, "!?")
 // che cominciano e finiscono, la porta dell'ascensore, le lavagne che si scrivono e il minuto dell'orologio a muro
 function sceneSig(t) {
@@ -3153,14 +3193,33 @@ function sceneSig(t) {
 // il mouse sull'ufficio (la tela, o i fumetti e le bacheche sopra): con il Libro o le squadre aperti di lato, per un
 // secondo si torna a disegnare a ogni fotogramma
 let officePoke = -1e9;
-for (const el of [canvas, overlay]) for (const ev of ['mousemove', 'mousedown', 'wheel']) el.addEventListener(ev, () => { officePoke = performance.now(); }, { passive: true });
+for (const el of [canvas, overlay]) for (const ev of ['mousemove', 'mousedown', 'wheel']) el.addEventListener(ev, () => { officePoke = performance.now(); wakeLoop(); }, { passive: true });
+// il ciclo fermo (P4 #11) si sveglia subito: il mouse che lascia la tela (si toglie l'evidenziato), tasti, clic e rotella
+// ovunque (mappa, pannelli, scorciatoie, zoom), la finestra che torna visibile
+canvas.addEventListener('mouseleave', wakeLoop);
+for (const ev of ['keydown', 'pointerdown', 'click', 'wheel']) window.addEventListener(ev, wakeLoop, { capture: true, passive: true });
+document.addEventListener('visibilitychange', wakeLoop);
+// il piano è fermo: nessuno cammina, compare o sfuma, niente coriandoli (P4 #11)
+function floorStill() {
+  if (confetti.length) return false;
+  for (const c of chars.values()) if (c.moving || (c.path && c.path.length) || c.errand || c.fading || c.fadeAway || c.teleport || c.fadeOut || (c.alpha < 1 && c.phase !== 'leave')) return false;
+  for (const n of npcs) if (n.moving || n.path.length || n.fading || n.alpha < 1) return false;
+  return true;
+}
 // il prossimo fotogramma disegna anche se l'ufficio va a un fotogramma al secondo: la tela è stata svuotata da una nuova
 // misura, o si è cambiato piano
-function drawSoon() { frame.coveredDraw = -1e9; }
+function drawSoon() { frame.coveredDraw = -1e9; wakeLoop(); }
 function frame(t) {
-  if (!officeFrameDue(t)) { requestAnimationFrame(frame); return; }
-  const dt = Math.min(0.05, (t - lastT) / 1000);
+  loop.raf = 0;
+  const resumed = loop.resume; // si riparte da una pausa del ciclo (P4 #11)
+  loop.resume = '';
+  if (!officeFrameDue(t, !!resumed)) { loopRaf(); return; }
+  // dopo una pausa a piano fermo il primo passo vale un fotogramma (non si è mosso niente, niente da recuperare); dopo
+  // una pausa da coperto vale il tempo passato, fino a 100 ms, così chi cammina sotto la mappa non rallenta
+  const dt = resumed === 'still' ? 1 / 60 : Math.min(resumed ? 0.1 : 0.05, Math.max(0, t - lastT) / 1000);
   lastT = t;
+  loop.inFrame = true;
+  let pause = 0, pauseKind = '';
   updateDress(t);
   // l'ufficio non si vede: lo copre la mappa della realtà (resta solo il bordo di 8 px) o la finestra è nella striscia
   // mini, che nasconde #middle. Lo stato va avanti (chi cammina arriva dove deve), il disegno no: si riprende alla chiusura.
@@ -3190,9 +3249,11 @@ function frame(t) {
     updateConfetti(dt);
     if (confetti.length) live();
     if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa o pannello chiusi, striscia mini lasciata
-    let sig = '';
+    let sig = '', changed = false;
     if (!unseen && (covered || redraw.dirty || redraw.live || t >= redraw.next || t - redraw.at >= 250 || (sig = sceneSig(t)) !== redraw.sig)) {
-      redraw.sig = sig || sceneSig(t);
+      const sg = sig || sceneSig(t);
+      changed = sg !== redraw.sig;
+      redraw.sig = sg;
       redraw.dirty = redraw.live = false; redraw.next = Infinity; redraw.at = t;
       ctx.clearRect(0, 0, W, H);
       drawFloorScene(t);
@@ -3202,13 +3263,23 @@ function frame(t) {
       placeBalloons(items);
     }
     if (t - lastList > 1000) { lastList = t; if (roomListKey) renderRoomList(); }
+    // P4 #11: il ciclo si ferma fino al prossimo appuntamento. Coperto: fino al disegno del secondo dopo, con il controllo
+    // ogni LOOP_POLL ms. Scoperto: solo se niente è vivo o si muove e la scena non è cambiata in questo giro
+    const toSec = 1000 - Date.now() % 1000; // il secondo dell'orologio della barra
+    if (covered) { pause = Math.min(frame.coveredDraw + 1000, t + LOOP_POLL, t + toSec); pauseKind = floorStill() ? 'still' : 'covered'; }
+    else if (!redraw.live && !redraw.dirty && !changed && !transitioning && floorStill()) {
+      pause = Math.min(redraw.next, redraw.at + 250, t + LOOP_POLL, t + toSec);
+      pauseKind = 'still';
+    }
+    if (pause && pause - t < 20) pause = 0; // il prossimo disegno è entro un fotogramma da 60 Hz: tanto vale non fermarsi
   } else if (!viewSid) {
     if (!unseen) { ctx.clearRect(0, 0, W, H); drawLobby(t); }
   }
   if (t - (frame.sweep || 0) > 1000) { frame.sweep = t; sweepBalloons(); }
   const sec = Math.floor(Date.now() / 1000); // l'orologio della barra: una volta al secondo, non a ogni fotogramma
   if (sec !== frame.sec) { frame.sec = sec; $('#clock').textContent = new Date().toLocaleTimeString(LOCALE); }
-  requestAnimationFrame(frame);
+  loop.inFrame = false;
+  if (pause) pauseLoop(pause, pauseKind); else loopRaf();
 }
 
 // ================================================================ comandi
@@ -3216,7 +3287,7 @@ function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
 function toggleHelp() { $('#help').hidden = !$('#help').hidden; }
-function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); }
+function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); markDirty(); }
 function toggleFollow() { follow = !follow; save('follow', follow); updateHud(); }
 function setZoom(z) { zoom = Math.max(0.5, Math.min(2.5, z)); save('zoom', zoom); if (snap) reconcile(); }
 async function togglePin() {
@@ -3542,5 +3613,5 @@ window.addEventListener('resize', () => { if (snap) reconcile(); });
   try { await Promise.all([document.fonts.load('10px PS2P'), document.fonts.load('16px VT')]); } catch {}
   layoutLobby();
   connect();
-  requestAnimationFrame(frame);
+  loopRaf();
 })();
