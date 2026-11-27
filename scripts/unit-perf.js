@@ -19,12 +19,13 @@ function run(ok) {
 
   // due processi, memoria in KB come app.getAppMetrics(); CPU dal tempo cumulato (secondi)
   const proc = (pid, type, ws, cpuCum) => ({ pid, type, ws, priv: ws, cpuCum, cpuPct: 0 });
-  const page = { fps: 60, sseBytes: 1024 * 10, sseMsgs: 2, longN: 0, longMs: 0, visibility: 'visible', dom: 100 };
+  const page = { fps: 60, sseBytes: 1024 * 10, sseMsgs: 2, longN: 0, longMs: 0, lateRaf: 1, visibility: 'visible', dom: 100 };
   const samples = [5, 10].map(t => ({ t, procs: [proc(1, 'Browser', 102400, 0.5 * t), proc(2, 'Tab', 204800, 0.25 * t)], rHeapUsed: 8 * 1048576, rHeapTotal: 16 * 1048576, main: { rss: 100 * 1048576, heapUsed: 20 * 1048576 }, page }));
   const s = summarizePhase({ name: 'x', secs: 10, base: [{ pid: 1, cpuCum: 0 }, { pid: 2, cpuCum: 0 }], samples, frames: [1, 2, 3, 4], eld: { mean: 1, p99: 2, max: 3 } });
   ok(s.wsMB.total === 300 && s.wsMB.main === 100 && s.wsMB.renderer === 200, `working set per tipo di processo, in MB (${JSON.stringify(s.wsMB)})`);
   ok(s.cpuPct.main === 50 && s.cpuPct.renderer === 25 && s.cpuPct.total === 75, `CPU in % di un core dal tempo cumulato (${JSON.stringify(s.cpuPct)})`);
   ok(s.sseKBps === 2 && s.sseAvgKB === 5 && s.fps === 0.4 && s.frameMsP50 === 2.5, `SSE e fotogrammi (${s.sseKBps} KB/s, ${s.sseAvgKB} KB, ${s.fps} fps, ${s.frameMsP50} ms)`);
+  ok(s.lateRafPerMin === 12, `fotogrammi arrivati in ritardo al minuto, il segno di una finestra coperta (${s.lateRafPerMin})`);
 
   // una fase lunga: il valore a 10 minuti e la crescita per ora dopo i primi 5
   const long = [];
@@ -42,6 +43,30 @@ function run(ok) {
   const md = markdown({ stamp: 'x', opts: { runs: 3, seed: 1 }, machine: { cpu: 'cpu', cores: 1, memGB: 1, os: 'os', node: '24' }, runs: { busy: [runOf(300), { ok: false, error: 'boom' }] }, scenarios: { busy: agg } });
   ok(/\| busy \/ busy \| 200\.0 \|/.test(md) && /busy-2: boom/.test(md), 'il rapporto in markdown ha le mediane e i giri falliti');
   ok(parseArgs(['all']).names.length === Object.keys(SCENARIOS).length && parseArgs(['--engine-only']).engineOnly && parseArgs([]).names[0] === 'busy', 'argomenti: all, --engine-only, busy predefinito');
+
+  // meteo fisso (PERF-HARNESS-1): la cartella dei dati di ogni giro spegne il meteo; il motore non chiama la rete
+  // e le finestre restano serene. Il meteo forzato è scritto nell'intestazione del rapporto.
+  {
+    const os = require('os');
+    const { prepareDataDir, WEATHER } = require('./perf/run');
+    const { DEFAULT_SETTINGS } = require('../src/core/state');
+    const { Weather } = require('../src/core/weather');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-unit-perf-'));
+    try {
+      const dir = path.join(tmp, 'perf');
+      fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ weatherCity: 'Roma' })); // un giro precedente
+      prepareDataDir(dir);
+      const settings = { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')) }; // come loadSettings del motore
+      const calls = [];
+      const state = { settings, weather: null, touch() {} };
+      new Weather(state, { fetch: url => { calls.push(url); return new Promise(() => {}); } }).refresh(true);
+      const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'electron', 'config.json'), 'utf8'));
+      ok(DEFAULT_SETTINGS.weatherCity && settings.weatherCity === '' && !calls.length && state.weather === null && cfg.askedHooks === true,
+        `harness: meteo spento in ogni giro, nessuna chiamata a Open-Meteo (città "${settings.weatherCity}", ${calls.length} chiamate)`);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    const mdw = markdown({ stamp: 'x', weather: WEATHER.label, opts: { runs: 1, seed: 1 }, machine: { cpu: 'cpu', cores: 1, memGB: 1, os: 'os', node: '24' }, runs: {}, scenarios: {} });
+    ok(/^- Weather: off \(weatherCity empty/m.test(mdw), 'harness: il meteo forzato è nell\'intestazione del rapporto');
+  }
 
   // la sonda della pagina: stesso seme, stessa sequenza; e conta byte e fotogrammi
   const seq = seed => {

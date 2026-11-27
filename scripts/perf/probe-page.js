@@ -10,7 +10,7 @@
 function pagePerfProbe(seed) {
   if (window.__perf) return;
   const P = window.__perf = {
-    frames: [], ticks: 0, cur: 0, curT: -1, drew: false, sseBytes: 0, sseMsgs: 0, longN: 0, longMs: 0,
+    frames: [], ticks: 0, cur: 0, curT: -1, drew: false, lateRaf: 0, rafAsked: null, sseBytes: 0, sseMsgs: 0, longN: 0, longMs: 0,
     firstMsgAt: null, firstPaintAt: null,
   };
   if (seed != null) { // mulberry32
@@ -23,8 +23,14 @@ function pagePerfProbe(seed) {
     };
   }
   const raf = window.requestAnimationFrame.bind(window);
+  // un fotogramma chiesto e non arrivato entro 250 ms: la finestra è coperta (Chromium smette di darli) o i fotogrammi
+  // sono lenti. Dopo P4 #11 la pagina chiede fotogrammi solo quando deve disegnare, quindi i giri al secondo non lo dicono più
+  const LATE_MS = 250;
   window.requestAnimationFrame = function (cb) {
+    if (P.rafAsked == null) P.rafAsked = performance.now();
     return raf(t => {
+      if (P.rafAsked != null && performance.now() - P.rafAsked > LATE_MS) P.lateRaf++;
+      P.rafAsked = null;
       // un giro nuovo comincia prima delle callback: quello che disegnano conta per questo giro
       if (t !== P.curT) { close(); P.curT = t; P.cur = 0; P.drew = false; }
       const s = performance.now();
@@ -63,13 +69,16 @@ function pagePerfProbe(seed) {
   // il harness legge e azzera i contatori
   P.take = () => {
     close(); P.curT = -1; P.cur = 0; P.drew = false;
+    // un fotogramma chiesto da più di 250 ms e ancora non arrivato conta adesso (una finestra coperta non lo darà mai)
+    const now = performance.now();
+    if (P.rafAsked != null && now - P.rafAsked > LATE_MS) { P.lateRaf++; P.rafAsked = now; }
     const out = {
-      now: performance.now(), timeOrigin: performance.timeOrigin, frames: P.frames, ticks: P.ticks,
+      now: performance.now(), timeOrigin: performance.timeOrigin, frames: P.frames, ticks: P.ticks, lateRaf: P.lateRaf,
       sseBytes: P.sseBytes, sseMsgs: P.sseMsgs, longN: P.longN, longMs: P.longMs,
       firstMsgAt: P.firstMsgAt, firstPaintAt: P.firstPaintAt, visibility: document.visibilityState,
       dom: document.getElementsByTagName('*').length,
     };
-    P.frames = []; P.ticks = 0; P.sseBytes = 0; P.sseMsgs = 0; P.longN = 0; P.longMs = 0;
+    P.frames = []; P.ticks = 0; P.lateRaf = 0; P.sseBytes = 0; P.sseMsgs = 0; P.longN = 0; P.longMs = 0;
     return out;
   };
 }

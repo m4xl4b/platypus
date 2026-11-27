@@ -107,6 +107,19 @@ function killTree(pid) {
   else { try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch {} } }
 }
 
+// Meteo fisso (PERF-HARNESS-1): la città vuota spegne il meteo, quindi nessuna chiamata a Open-Meteo e il cielo
+// sereno alle finestre (niente pioggia, che ridisegna ogni 9 ms). Senza, i giri di giorni diversi non si confrontano.
+const WEATHER = { settings: { weatherCity: '' }, label: 'off (weatherCity empty: no Open-Meteo fetch, clear sky at the windows)' };
+
+// la cartella dei dati di un giro, svuotata e preparata: finestra sempre uguale, niente domanda sugli hook,
+// niente notifiche, niente primo piano, meteo fisso
+function prepareDataDir(dataDir) {
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 60, y: 60, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: false }));
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify(WEATHER.settings, null, 2));
+}
+
 // Ctrl+C: si ferma anche il giro in corso (su Linux e macOS Electron è staccato e terrebbe la porta)
 let current = null;
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (current) killTree(current.pid); process.exit(130); });
@@ -118,10 +131,7 @@ async function runOnce(name, i, o, stamp) {
   fs.mkdirSync(runDir, { recursive: true });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-perf-'));
   const dataDir = path.join(ROOT, '.platypus-dev', 'perf');
-  fs.rmSync(dataDir, { recursive: true, force: true });
-  // finestra sempre uguale, niente domanda sugli hook, niente notifiche, niente primo piano
-  fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
-  fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 60, y: 60, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: false }));
+  prepareDataDir(dataDir);
   const out = path.join(runDir, 'result.json');
   const cfgFile = path.join(runDir, 'config.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ name, scenario: sc, seed: o.seed, interval: o.interval, out, artifacts: runDir, cpuProfile: !!o.cpuProfile, heapSnapshot: !!o.heapSnapshot, verbose: !!o.verbose }, null, 1));
@@ -202,6 +212,7 @@ function markdown(report) {
   L.push(`- Machine: ${m.cpu} (${m.cores} threads), ${m.memGB} GB, ${m.os}; Node ${m.node}${m.electron ? ', Electron ' + m.electron : ''}`);
   const disp = Object.values(report.scenarios).find(s => s.refreshHz);
   if (disp) L.push(`- Display: ${disp.refreshHz} Hz, scale ${disp.scaleFactor} (fps and CPU follow the refresh rate: compare runs on the same monitor)`);
+  if (report.weather) L.push(`- Weather: ${report.weather}`);
   L.push(`- Runs per scenario: ${report.opts.runs}, median shown; seed ${report.opts.seed ?? 'none'}${report.opts.secs ? `; phases shortened to ${report.opts.secs} s (not a reference)` : ''}`);
   if (report.opts.note) L.push(`- Note: ${report.opts.note}`);
   if (report.opts.electronArgs && report.opts.electronArgs.length) L.push(`- Electron options: ${report.opts.electronArgs.join(' ')} (not comparable with the baseline)`);
@@ -246,7 +257,7 @@ async function main() {
   let electronVersion = null;
   if (!o.engineOnly) { try { electronVersion = require(path.join(ROOT, 'node_modules', 'electron', 'package.json')).version; } catch { throw new Error('Electron non è installato: npm install'); } }
   const report = {
-    stamp, opts: { runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null, electronArgs: o.electronArgs },
+    stamp, weather: WEATHER.label, opts: { runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null, electronArgs: o.electronArgs },
     machine: { cpu: os.cpus()[0] && os.cpus()[0].model.trim(), cores: os.cpus().length, memGB: Math.round(os.totalmem() / 2 ** 30), os: `${os.type()} ${os.release()} ${os.arch()}`, node: process.versions.node, electron: electronVersion },
     runs: {}, scenarios: {},
   };
@@ -271,4 +282,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error('[perf] ' + (e && e.message || e)); process.exit(1); });
-module.exports = { aggregate, markdown, parseArgs, main };
+module.exports = { aggregate, markdown, parseArgs, main, prepareDataDir, WEATHER };

@@ -156,11 +156,10 @@ exports.attach = function attach() {
     await profileStop(prof, ph.name);
     const sum = summarizePhase({ name: ph.name, secs, base: base.procs, samples, frames, eld: { mean: eld.mean / 1e6, p99: eld.percentile(99) / 1e6, max: eld.max / 1e6, elu: null } }); // l'utilizzo dell'event loop in Electron vale sempre 0 (libuv gira dentro il ciclo di Chromium): conta la CPU del processo principale
     if (ph.page) sum.actionOk = ph.ok;
-    // finestra visibile ma meno fotogrammi dello schermo: coperta da un'altra (Chromium smette di disegnare) o fotogrammi lenti
-    const hz = result.window && result.window.refreshHz;
     if (ph.win === 'minimize' && !win.isMinimized()) { sum.warning = 'the window was not minimised: the run does not measure the hidden state'; sum.invalid = true; }
-    // i giri del ciclo seguono lo schermo anche quando la pagina sceglie di non ridisegnare: sono loro a dire se la finestra era coperta
-    else if (ph.win !== 'minimize' && hz && sum.rafPerSec < 0.9 * hz) sum.warning = `animation frames ${sum.rafPerSec}/s below 90% of the ${hz} Hz display: covered window or slow frames`;
+    // la pagina chiede fotogrammi solo quando deve disegnare (P4 #11), quindi i giri al secondo non dicono più se la finestra
+    // era coperta: lo dicono i fotogrammi chiesti e arrivati dopo più di 250 ms (con uno schermo a 30 Hz o più arrivano in 33 ms)
+    else if (ph.win !== 'minimize' && sum.lateRafPerMin > 2) sum.warning = `animation frames delayed over 250 ms ${sum.lateRafPerMin} times per minute: covered window or slow frames`;
     result.phases.push(sum);
     result.series[ph.name] = compact(samples);
   }
