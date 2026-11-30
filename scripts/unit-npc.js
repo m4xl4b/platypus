@@ -72,11 +72,13 @@ function world(src) {
   w.t = 1000;
   w.jump = 0; // il passo più lungo del gatto in un giro: se compare altrove senza camminare, si vede qui
   // fa avanzare il tempo fino a `until` (al massimo `sec` secondi): un giro ogni 1/60 s, come il ciclo vero
+  // (w.fps = 15: il passo del risparmio energetico)
+  w.fps = 60;
   w.run = (sec, until) => {
-    for (let i = 0; i < sec * 60; i++) {
+    for (let i = 0; i < sec * w.fps; i++) {
       const c0 = w.cat(), x0 = c0 && c0.x, y0 = c0 && c0.y;
-      w.t += 1000 / 60;
-      w.step(1 / 60, w.t);
+      w.t += 1000 / w.fps;
+      w.step(1 / w.fps, w.t);
       const c = w.cat();
       if (c && c0 === c) w.jump = Math.max(w.jump, Math.hypot(c.x - x0, c.y - y0));
       if (until && until()) return true;
@@ -150,6 +152,79 @@ function run(ok) {
     const gone = !w.cat();
     w.snap.settings.catEnabled = true; a1.alert = null; w.run(0.1);
     ok(gone && w.cat() && w.cat().phase === 'nap', 'gatto: con «Gatto dell\'ufficio» spento non c\'è; riacceso riparte dal pouf');
+  }
+
+  // ---- UI-BUG-6a: senza avvisi il gatto non dorme per sempre. Ogni 1–3 minuti va a trovare qualcuno che è seduto
+  // (meglio se ha appena finito), ci resta 15–40 secondi e torna al pouf
+  if (!probe.idle) { ok(false, 'gatto (UI-BUG-6a): i tempi del giretto (CAT_NAP_MS) non sono in renderer/game.js'); return; }
+  {
+    const w = world(src);
+    w.setRandom(() => 0); // il sonno più corto (60 s), la visita più corta (15 s), il primo della lista
+    w.seat('a1'); w.seat('a2', { data: { status: 'done' } });
+    w.run(1);
+    const cat = w.cat(), pouf = w.pouf();
+    let awake = 0;
+    w.run(58, () => { if (!w.still() || cat.phase !== 'nap') awake++; return false; });
+    ok(awake === 0 && cat.phase === 'nap', 'gatto (UI-BUG-6a): mentre dorme il piano resta fermo (il ciclo non ha motivo di svegliarsi) per tutto il primo minuto');
+    w.jump = 0;
+    const went = w.run(30, () => cat.phase === 'keys');
+    ok(went && cat.target === 'a2' && cat.idle && near(cat, w.beside('a2')) && w.jump < 8, `gatto (UI-BUG-6a): dopo un minuto va, camminando, da chi ha appena finito (${cat.target})`);
+    const t0 = w.t;
+    w.run(14);
+    const stays = cat.phase === 'keys' && w.still();
+    w.jump = 0;
+    const home = w.run(40, () => cat.phase === 'nap');
+    ok(stays && home && near(cat, pouf) && !cat.target && w.jump < 8 && w.t - t0 < 15000 + 25000, `gatto (UI-BUG-6a): resta un po' (${Math.round((w.t - t0) / 1000)} s tra visita e ritorno) e torna al pouf a dormire`);
+    ok(w.run(59) && cat.phase === 'nap' && w.still() && w.run(30, () => cat.phase === 'keys'), 'gatto (UI-BUG-6a): dorme un altro minuto (contato da quando è tornato) e riparte');
+    // un avviso viene prima: lascia la visita e va da chi è bloccato, e lì resta oltre il tempo di una visita
+    const a1 = w.chars.get('a1');
+    a1.alert = { kind: 'stuck', id: 's' };
+    const moved = w.run(60, () => cat.phase === 'keys' && cat.target === 'a1');
+    w.run(60);
+    ok(moved && cat.phase === 'keys' && cat.target === 'a1' && !cat.idle && near(cat, w.beside('a1')), 'gatto: un avviso ha la precedenza sulla visita, e sulla tastiera di chi è bloccato resta finché l\'avviso dura');
+    a1.alert = null;
+    ok(w.run(40, () => cat.phase === 'nap') && near(cat, pouf), 'gatto: finito l\'avviso torna al pouf anche dopo una visita interrotta');
+    // dal sonno: l'avviso non aspetta l'ora del giretto
+    a1.alert = { kind: 'errors', id: 'e' };
+    ok(w.run(30, () => cat.phase === 'keys' && cat.target === 'a1'), 'gatto: mentre dorme, un avviso lo fa partire subito');
+    a1.alert = null; w.run(40, () => cat.phase === 'nap');
+    // chi andava a trovare si alza mentre il gatto è per strada: torna indietro
+    w.run(61, () => cat.phase === 'walk');
+    w.run(2);
+    const going = cat.phase === 'walk' && cat.idle && cat.target === 'a2';
+    w.chars.get('a2').phase = 'walk';
+    let reached = false;
+    const back = w.run(30, () => { if (cat.phase === 'keys') reached = true; return cat.phase === 'nap'; });
+    ok(going && back && !reached && near(cat, pouf), 'gatto (UI-BUG-6a): se chi andava a trovare si alza, torna al pouf senza arrivare alla scrivania');
+  }
+  {
+    // nessuno seduto: resta a dormire e ci riprova; con l'opzione spenta niente gatto; a 15 passi al secondo cammina lo stesso
+    const w = world(src);
+    w.setRandom(() => 0);
+    w.run(200);
+    const alone = w.cat().phase === 'nap' && near(w.cat(), { x: w.pouf().x, y: w.pouf().y - 6 });
+    w.seat('a1');
+    ok(alone && w.run(31, () => w.cat().phase === 'walk'), 'gatto (UI-BUG-6a): con nessuno seduto resta sul pouf, e appena qualcuno si siede ci riprova (entro 30 s)');
+    const w2 = world(src);
+    w2.setRandom(() => 0); w2.snap.settings.catEnabled = false; w2.seat('a1');
+    w2.run(200);
+    ok(!w2.cat() && w2.npcs().length === 0, 'gatto (UI-BUG-6a): con «Gatto dell\'ufficio» spento nessun giretto');
+    const w3 = world(src);
+    w3.setRandom(() => 0); w3.setEnergy(true); w3.fps = 15; w3.seat('a1');
+    w3.run(60);
+    const went = w3.run(30, () => w3.cat().phase === 'keys');
+    const d = w3.draw(w3.t).filter(x => x.text === 'Z'), d2 = w3.draw(w3.t + 5000).filter(x => x.text === 'Z');
+    ok(went && near(w3.cat(), w3.beside('a1')) && w3.jump < 40 / 15 + 8 && d.length === 1 && d[0].x === d2[0].x,
+      'gatto (UI-BUG-6a): con il risparmio energetico (15 passi al secondo) cammina lo stesso; ferma resta solo la Z');
+    // i tempi: 1–3 minuti di sonno, 15–40 secondi di visita
+    const w4 = world(src);
+    w4.setRandom(() => 0.999); w4.seat('a1'); w4.run(1);
+    w4.run(178);
+    const late = w4.cat().phase === 'nap';
+    const goes = w4.run(40, () => w4.cat().phase === 'keys'), t1 = w4.t;
+    w4.run(39);
+    const still39 = w4.cat().phase === 'keys';
+    ok(late && goes && still39 && w4.run(5, () => w4.cat().phase === 'walk') && w4.t - t1 <= 41500, 'gatto (UI-BUG-6a): al più tardi dopo 3 minuti parte, e una visita dura al massimo 40 secondi');
   }
 }
 

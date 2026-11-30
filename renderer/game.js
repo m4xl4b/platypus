@@ -1828,6 +1828,8 @@ function hrName() { return (snap.settings && snap.settings.hrName) || 'Dott.ssa 
 function dropNpc(n) { if (n && n.el) { n.el.remove(); n.el = null; } npcs = npcs.filter(x => x !== n); }
 function resetNpcs() { for (const n of npcs) if (n.el) n.el.remove(); npcs = []; npcT0 = performance.now(); }
 
+// Il gatto senza avvisi: dorme da 1 a 3 minuti, poi va a trovare qualcuno per 15–40 secondi (scelta di Max, 2.17)
+const CAT_NAP_MS = [60000, 180000], CAT_VISIT_MS = [15000, 40000];
 // I viaggi del gatto tengono tutta la strada, da dove parte a dove va: così a metà può tornare sui suoi passi
 function catGo(cat, place) {
   const from = cat.place;
@@ -1855,14 +1857,32 @@ function updateNpcs(dt, t) {
   if (!settingOn('catEnabled') && cat) { dropNpc(cat); cat = null; }
   if (cat) {
     const alerted = c => !!(c && c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
+    const seated = c => !!(c && c.phase === 'seated' && !c.errand && deskFor(c.id));
+    // basta scrivanie: si torna al pouf, e l'ora del prossimo giretto si decide quando ci arriva
+    const rest = () => { cat.target = null; cat.idle = false; cat.until = 0; cat.nextTrip = 0; };
     if (cat.path.length) {
-      // per strada verso una scrivania: se l'avviso sparisce il gatto torna subito sui suoi passi, invece di arrivare
-      // fino in fondo e ripartire (UI-BUG-6b)
-      if (cat.target && !alerted(chars.get(cat.target))) { cat.target = null; catTurn(cat); }
+      // per strada verso una scrivania: se il motivo sparisce (l'avviso, o chi andava a trovare si è alzato) il gatto
+      // torna subito sui suoi passi, invece di arrivare fino in fondo e ripartire (UI-BUG-6b)
+      if (cat.target && !(cat.idle ? seated(chars.get(cat.target)) : alerted(chars.get(cat.target)))) { rest(); catTurn(cat); }
     } else {
       const stuck = [...chars.values()].find(alerted);
-      if (stuck && cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
-      else if (!stuck && cat.target) { cat.target = null; catGo(cat, poufPlace()); }
+      if (stuck) { // un avviso viene prima di tutto: va da chi è bloccato e ci resta finché dura
+        cat.idle = false;
+        if (cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
+      } else if (cat.target) {
+        // su una scrivania senza avvisi: una visita dura un po' (CAT_VISIT_MS), poi si torna al pouf; subito se l'avviso
+        // è finito o se chi era seduto si è alzato
+        if (cat.idle && seated(chars.get(cat.target)) && !cat.until) cat.until = t + CAT_VISIT_MS[0] + Math.random() * (CAT_VISIT_MS[1] - CAT_VISIT_MS[0]);
+        else if (!cat.idle || !seated(chars.get(cat.target)) || t > cat.until) { rest(); catGo(cat, poufPlace()); }
+      } else if (!cat.nextTrip) cat.nextTrip = t + CAT_NAP_MS[0] + Math.random() * (CAT_NAP_MS[1] - CAT_NAP_MS[0]);
+      else if (t > cat.nextTrip) {
+        // Senza avvisi il gatto non dorme per sempre (UI-BUG-6a): ogni tanto va a trovare qualcuno che è seduto, meglio se
+        // ha appena finito. Mentre dorme non chiede niente al ciclo: l'ora si guarda nel controllo che gira comunque.
+        const all = [...chars.values()].filter(seated), done = all.filter(c => c.data && c.data.status === 'done');
+        const from = done.length ? done : all, v = from[Math.floor(Math.random() * from.length)];
+        if (v) { cat.target = v.id; cat.idle = true; cat.until = 0; catGo(cat, besidePlace(deskFor(v.id))); }
+        else cat.nextTrip = t + 30000; // nessuno seduto: ci riprova tra poco
+      }
     }
   }
   // il collega fastidioso: arriva dall'ascensore, disturba un paio di persone, se ne va, poi torna
