@@ -49,7 +49,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 ## Decisions for Max
 
 1. **Decided by Max on 2026-11-30: yes, in S4.** **Per-install token** for the API (SEC-HTTP-1) and an answer the hooks can check (SEC-HOOK-1). For Max nothing changes if the office and the hooks take the token on their own: a random value in the data folder, readable only by him, sent by the page and by the hooks. Hooks already installed would be rewritten once at start, as the engine already does when they are outdated. It protects against other users on the same machine and against a process squatting the port; it does not protect against his own programs (out of scope).
-2. **Pinning the ONNX model** (SEC-SUPPLY-3) means a fixed revision and a hash check: upgrading the model becomes a code change.
+2. **Decided by Max on 2026-11-30: yes, in S5.** **Pinning the ONNX model** (SEC-SUPPLY-3) means a fixed revision and a hash check: upgrading the model becomes a code change.
 3. **Decided by Max on 2026-11-30.** SEC-SHELL-4 and the free-text part of SEC-DATA-2 are **accepted** for now, with the reasons in their rows, review on 2027-05-31. SEC-XSS-3 is **not** accepted: it is fixed in 2.17, where the visual review moves the panel styles into CSS classes and tokens; then the CSP drops `style-src 'unsafe-inline'`.
 4. **Decided by Max on 2026-11-30: skip `root` and the other Linux users by default.** WSL reading (SEC-DATA-6) keeps the automatic discovery, but only for each running distribution's default user; `/root/.claude` and the other users under `/home` are read only if the user turns on an option. Fixed in S4.
 
@@ -210,7 +210,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | SEC-FUZZ-3 | Quadratic regexes in `scrub()`/`excerpt()` and `errorPattern` (10k chars ≈ 0.2–0.3 s, 100k > 6 s); two callers pass uncapped input: the subagent type in `history.recordStep` and a `git tag` name in the daily releases (20k chars ≈ 1 s of blocked engine) | `store/privacy.js`, `bottega.js:54`, `history.js` | low × medium | ran | Cap the input inside `scrub()`, `excerpt()` and `errorPattern` (S) | fix · confirmed |
 | SEC-SUPPLY-1 | No Dependabot for npm, cargo and Actions | `.github/` | low × low | read | `dependabot.yml` (S5) | fix in S5 · confirmed |
 | SEC-SUPPLY-2 | `dist:tools` pins electron-builder and resedit but not their dependencies | `package.json` | low × low | read | Small lockfile for the build tools, `npm ci` (S/M) | fix in S5 · confirmed |
-| SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). **Decision: Max** | decide · confirmed |
+| SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). Max decided on 2026-11-30: yes, in S5 | fix in S5 · confirmed |
 
 ### Info
 
@@ -228,6 +228,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 ## Change log
 
+- 2026-11-30 — Max decided SEC-SUPPLY-3: pin the ONNX model revision and check its SHA-256, in S5. No decision is open any more.
 - 2026-11-30 — Max decided SEC-DATA-6: skip `root` and the other Linux users by default, fixed in S4.
 - 2026-11-30 — Max decided: SEC-SHELL-4 and the free-text part of SEC-DATA-2 accepted for now (review 2027-05-31); SEC-XSS-3 fixed in 2.17 instead of accepted.
 - 2026-11-30 — Max confirmed: SEC-MD-1 and SEC-MD-2 are fixed in S4 together with SEC-PI-2.
