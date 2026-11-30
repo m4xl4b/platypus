@@ -93,6 +93,8 @@ process.on('exit', code => {
 
 (async () => {
   console.log(`Platypus smoke test · ${process.platform} ${process.arch} · Node ${process.versions.node}`);
+  // 2.16 (P6): il budget del motore misura per un minuto in un processo suo; parte subito e si legge alla fine
+  const budget = require('./unit-budget').start();
 
   console.log('sintassi');
   for (const f of walk(path.join(ROOT, 'src')).concat(walk(path.join(ROOT, 'renderer')), walk(path.join(ROOT, 'scripts')), walk(path.join(ROOT, 'optional')))) {
@@ -111,6 +113,10 @@ process.on('exit', code => {
   require('./unit-engine').run(ok);
   await require('./unit-embed').run(ok);
   require('./unit-notify').run(ok);
+  require('./unit-perf').run(ok); // 2.16: il harness di prestazioni (conti, seme, sonde spente)
+  require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
+  require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
+  await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -155,7 +161,8 @@ process.on('exit', code => {
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
   ok(st.sessions.length >= 4, `demo: ${st.sessions.length} piani, ${st.sessions.reduce((a, s) => a + s.subs.length, 0)} sottoagenti`);
-  // 2.14 (R10): le quattro scene della paura sul piano di isms-docs, recitate in velocità; nessun comando vero
+  // 2.14 (R10): le quattro scene della paura sul piano di isms-docs, recitate in velocità; nessun comando vero.
+  // Va guardata subito: a scala 0.02 un giro dura ~1 s e ricomincia ogni 4,8 s; più tardi si cadrebbe nel giro dopo
   {
     const fs2 = [...core.state.sessions.values()].find(s => s.demo && /isms-docs/.test(s.cwd));
     const subs = fs2 ? [...fs2.subs.values()] : [];
@@ -168,6 +175,35 @@ process.on('exit', code => {
     ok(rReset && rReset.level === 2 && rReset.missed && rInfra && rInfra.level === 3 && !rInfra.missed && rInfra.present.includes('dryrun') && clean && clean.world.scarAt > 0 && fs2.main.permRisk && fs2.main.permRisk.level === 3 && /mcp|esterno|external/i.test(fs2.main.permRisk.reasons.join(' ')),
       'demo, la paura: reset senza rete (paura mancata), plan e apply (prudente), la cartella cancellata (cicatrice), la mail MCP (irreversibile)');
     ok(!core.history.store.collection('risks').count({ session: fs2 ? fs2.id : '-' }), 'demo, la paura: niente nello storico vero');
+  }
+  // 2.16 (P4 #3): lo stream manda lo stato intero una volta e poi solo le differenze. Chi le applica passa per gli stessi
+  // stati del motore: lo stato intero che riceve chi si collega dopo è uno di quelli (senza "now", che non viaggia)
+  {
+    const { apply } = require(path.join(__dirname, '..', 'src', 'core', 'state-patch'));
+    const events = [];
+    let buf = '';
+    const req1 = http.get({ host: '127.0.0.1', port, path: '/events' }, res => res.on('data', c => {
+      buf += c;
+      for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = /^event: (.*)$/m.exec(block), data = /^data: (.*)$/m.exec(block);
+        if (data) events.push({ type: ev ? ev[1] : 'message', data: data[1] });
+      }
+    }));
+    await sleep(2500);
+    const later = await sseFirst(port);
+    await sleep(300);
+    req1.destroy();
+    const strip = x => { const y = { ...x }; delete y.now; return JSON.stringify(y); };
+    const seen = new Set();
+    let s = null, patches = 0;
+    for (const e of events) {
+      if (e.type === 'message') s = JSON.parse(e.data);
+      else if (e.type === 'patch' && s) { s = apply(s, JSON.parse(e.data)); patches++; }
+      if (s) seen.add(strip(s));
+    }
+    ok(events.filter(e => e.type === 'message').length === 1 && patches > 0 && seen.has(strip(later)),
+      `stream /events: lo stato intero una volta, poi ${patches} differenze; applicate, si arriva allo stato che riceve chi si collega dopo`);
   }
   // lo storico: il motore apre il database accanto alle opzioni e lo dice nello stato (S9 di docs/plans/2.13-storage.md)
   const hist0 = await core.historyReady(), sse0 = await sseFirst(port);
@@ -928,6 +964,8 @@ process.on('exit', code => {
   // Node 24 stampa l'avviso DEP0190 se si passano argomenti a un processo con shell: l'avvio non deve farlo
   const launchSrc = fs.readFileSync(path.join(__dirname, 'launch.js'), 'utf8');
   ok(!/spawnSync\([^;]*\[[^\]]*\][^;]*shell:\s*(IS_WIN|true)/.test(launchSrc), 'avvio: nessun argomento separato con shell (avviso DEP0190 di Node 24)');
+
+  await require('./unit-budget').run(ok, budget); // 2.16 (P6): stato, stream, memoria ed event loop del motore con la demo
 
   fs.rmSync(tmp, { recursive: true, force: true });
   finished = true;

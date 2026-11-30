@@ -1,6 +1,9 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
 
+// batteria (P5 di docs/plans/2.16-performance.md): sempre { battery: true | false | null }, null se non si sa
+const power = p => ({ battery: p && typeof p.battery === 'boolean' ? p.battery : null });
+
 contextBridge.exposeInMainWorld('officeApp', {
   minimize: () => ipcRenderer.send('office:minimize'),
   close: () => ipcRenderer.send('office:close'),
@@ -12,4 +15,6 @@ contextBridge.exposeInMainWorld('officeApp', {
   setCounts: c => ipcRenderer.send('office:counts', c),
   setWidget: on => ipcRenderer.send('office:setWidget', !!on),
   onGoto: cb => ipcRenderer.on('office:goto', (_e, sid) => cb(sid)),
+  getPower: () => ipcRenderer.invoke('office:getPower').then(power, () => power(null)),
+  onPower: cb => ipcRenderer.on('office:power', (_e, p) => cb(power(p))),
 });

@@ -88,6 +88,207 @@ function resumedSubTests(ok) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// i giri del lettore dei transcript non rileggono quello che non è cambiato (P4 riga 9 di docs/plans/2.16-performance.md),
+// ma non perdono niente: un meta che cambia, un sottoagente nuovo, una sessione che si sveglia, un file vecchio che riparte
+function watcherCostTests(ok) {
+  const { OfficeState } = require(path.join(ROOT, 'src', 'core', 'state'));
+  const { TranscriptWatcher } = require(path.join(ROOT, 'src', 'core', 'sources'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-test-'));
+  const orig = { readFileSync: fs.readFileSync, readdirSync: fs.readdirSync, statSync: fs.statSync };
+  const count = { meta: 0, dir: 0, oldStat: 0 };
+  fs.readFileSync = function (p, ...a) { if (String(p).endsWith('.meta.json')) count.meta++; return orig.readFileSync.call(fs, p, ...a); };
+  fs.readdirSync = function (...a) { count.dir++; return orig.readdirSync.apply(fs, a); };
+  fs.statSync = function (p, ...a) { if (/old-[^\\/]*\.jsonl$/.test(String(p))) count.oldStat++; return orig.statSync.call(fs, p, ...a); };
+  try {
+    const pdir = path.join(tmp, 'projects', 'proj');
+    const now = Date.now();
+    const old = new Date(now - 3600000), older = new Date(now - 7200000);
+    const L = (sid, t, type, content) => JSON.stringify({ type, timestamp: iso(t), sessionId: sid, cwd: '/p', message: { role: type, content, ...(type === 'assistant' ? { id: 'm' + t + Math.random(), usage: { input_tokens: 1, output_tokens: 1 } } : {}) } }) + '\n';
+    const write = (f, text, when) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (when) fs.utimesSync(f, when, when); return f; };
+    // tutte le cartelle con una data vecchia: così il loro elenco si può riusare
+    const ageDirs = (dir, when) => { fs.utimesSync(dir, when, when); for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) ageDirs(path.join(dir, e.name), when); };
+    // 1) meta.json: si rilegge solo quando cambia
+    {
+      const st = new OfficeState({});
+      const w = new TranscriptWatcher(st, { base: tmp });
+      const sid = 'sess-meta-0001';
+      const main = write(path.join(pdir, sid + '.jsonl'), L(sid, now - 5000, 'user', 'ciao'));
+      const sub = write(path.join(pdir, sid, 'subagents', 'agent-m1.jsonl'), L(sid, now - 4000, 'user', 'Analizza') + L(sid, now - 3000, 'assistant', [{ type: 'text', text: 'Guardo.' }]));
+      const meta = write(sub.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Prima' }), older);
+      w.maybeTrack(main, true); w.maybeTrack(sub, true);
+      w.refreshMeta();
+      count.meta = 0;
+      w.refreshMeta(); w.refreshMeta();
+      const a = st.sessions.get(sid).subs.get('m1');
+      ok(count.meta === 0 && a && a.description === 'Prima', `meta.json non cambiato: non si rilegge (${count.meta} letture)`);
+      write(meta, JSON.stringify({ agentType: 'Explore', description: 'Seconda versione' }), old);
+      w.refreshMeta();
+      ok(count.meta === 1 && a.description === 'Seconda versione', `meta.json cambiato: si rilegge una volta e vale (${count.meta} letture, «${a.description}»)`);
+      w.stop();
+    }
+    // 2) con fs.watch acceso: cartelle non cambiate e file vecchi già visti costano solo uno statSync della cartella
+    {
+      const st = new OfficeState({});
+      const w = new TranscriptWatcher(st, { base: tmp });
+      w.watcher = { close() {} }; // come se fs.watch ci fosse (start() non si chiama: niente timer)
+      const pdir2 = path.join(tmp, 'projects', 'proj2');
+      const sA = 'old-sess-a', sB = 'old-sess-b';
+      write(path.join(pdir2, sA + '.jsonl'), L(sA, now - 7200000, 'user', 'vecchia'), older);
+      write(path.join(pdir2, sA, 'subagents', 'agent-old-x.jsonl'), L(sA, now - 7200000, 'user', 'vecchio'), older);
+      const mainB = write(path.join(pdir2, sB + '.jsonl'), L(sB, now - 7200000, 'user', 'vecchia anche lei'), older);
+      ageDirs(path.join(tmp, 'projects'), older);
+      w.scan(true);
+      count.dir = 0; count.oldStat = 0;
+      w.scan(false);
+      ok(count.dir === 0 && count.oldStat === 0 && !w.files.has(mainB), `giro senza novità: nessun readdirSync, nessuno statSync dei file vecchi (${count.dir}, ${count.oldStat})`);
+      const subY = write(path.join(pdir2, sA, 'subagents', 'agent-y1.jsonl'), L(sA, now, 'user', 'Nuovo compito') + L(sA, now + 1, 'assistant', [{ type: 'text', text: 'Inizio.' }]));
+      w.scan(false);
+      const missedY = !w.files.has(subY);
+      w.lastFullScan -= 31000;
+      w.scan(false);
+      ok(missedY && w.files.has(subY) && !w.files.get(subY).ignored, 'con fs.watch: sottoagente nuovo in una sessione vecchia non seguita, lo segnala fs.watch o lo trova il giro completo');
+      w.wantSessions.add(sB);
+      w.scan(false);
+      ok(w.files.has(mainB) && st.sessions.has(sB), 'sessione vecchia tornata viva (registro): seguita entro un giro');
+      // un file vecchio che riparte senza che fs.watch lo dica: lo trova il giro completo
+      const sC = 'old-sess-c';
+      const mainC = write(path.join(pdir2, sC + '.jsonl'), L(sC, now - 7200000, 'user', 'ferma'), older);
+      w.scan(false);
+      fs.appendFileSync(mainC, L(sC, now, 'user', 'Ripartiamo'));
+      w.scan(false);
+      const missed = !w.files.has(mainC);
+      w.lastFullScan -= 31000;
+      w.scan(false);
+      ok(missed && w.files.has(mainC), 'file vecchio che riparte: lo vede fs.watch o, al più tardi, il giro completo');
+      w.stop();
+    }
+    // 3) senza fs.watch ogni giro è completo: un file vecchio che cresce si trova alla scansione successiva
+    {
+      const st = new OfficeState({});
+      const w = new TranscriptWatcher(st, { base: tmp });
+      const sD = 'old-sess-d';
+      const mainD = write(path.join(pdir, sD + '.jsonl'), L(sD, now - 7200000, 'user', 'ferma'), older);
+      w.scan(true);
+      const before = w.files.has(mainD);
+      fs.appendFileSync(mainD, L(sD, now, 'user', 'Ripartiamo'));
+      w.scan(false);
+      ok(!before && w.files.has(mainD), 'senza fs.watch: file vecchio che cresce trovato alla scansione successiva');
+      // sottoagente nuovo nella cartella di una sessione vecchia non seguita
+      const sE = 'old-sess-e';
+      write(path.join(pdir, sE + '.jsonl'), L(sE, now - 7200000, 'user', 'vecchia'), older);
+      write(path.join(pdir, sE, 'subagents', 'agent-old-e.jsonl'), L(sE, now - 7200000, 'user', 'vecchio'), older);
+      ageDirs(path.join(pdir, sE), older);
+      w.scan(false);
+      const subE = write(path.join(pdir, sE, 'subagents', 'agent-e1.jsonl'), L(sE, now, 'user', 'Nuovo compito') + L(sE, now + 1, 'assistant', [{ type: 'text', text: 'Inizio.' }]));
+      w.scan(false);
+      ok(w.files.has(subE) && !w.files.get(subE).ignored, 'senza fs.watch: sottoagente nuovo in una sessione vecchia trovato alla scansione successiva');
+      // un sottoagente fermo (fuori dal giro dei 700 ms) che viene ripreso: lo legge la scansione
+      const sub = write(path.join(pdir, sD, 'subagents', 'agent-z1.jsonl'), L(sD, now - 7200000, 'user', 'Vecchio compito'), older);
+      w.scan(false);
+      const rec = w.files.get(sub);
+      fs.appendFileSync(sub, L(sD, now + 2, 'user', 'Riprendi') + L(sD, now + 3, 'assistant', [{ type: 'tool_use', id: 'z', name: 'Read', input: { file_path: '/p/a.ts' } }]));
+      w.pollLive();
+      const skipped = rec && rec.ignored;
+      w.scan(false);
+      const a = st.sessions.get(sD).subs.get('z1');
+      ok(skipped && !rec.ignored && a && a.status === 'working', 'sottoagente fermo ripreso: lo legge la scansione ogni 4 s (non serve guardarlo ogni 700 ms)');
+      w.stop();
+    }
+    // 4) fs.watch che non segnala niente: quando i giri di controllo trovano una crescita che fs.watch non ha segnalato,
+    //    non ci si fida più e il giro diventa completo (una sessione vecchia ripresa senza registro si trova subito)
+    {
+      const pdir3 = path.join(tmp, 'projects', 'proj3');
+      const sL = 'sess-live-3', sO = 'old-sess-o';
+      const mainL = write(path.join(pdir3, sL + '.jsonl'), L(sL, now - 5000, 'user', 'ciao'));
+      const mainO = write(path.join(pdir3, sO + '.jsonl'), L(sO, now - 7200000, 'user', 'vecchia'), older);
+      write(path.join(pdir3, sO, 'subagents', 'agent-old-o.jsonl'), L(sO, now - 7200000, 'user', 'vecchio'), older);
+      ageDirs(path.join(tmp, 'projects'), older);
+      const make = () => { const st = new OfficeState({}); const w = new TranscriptWatcher(st, { base: tmp }); w.watcher = { close() {} }; w.scan(true); return w; };
+      // una scrittura appena fatta che corre col giro, poi l'evento di fs.watch arriva: nessun dubbio
+      let w = make();
+      fs.appendFileSync(mainL, L(sL, now, 'user', 'altro'));
+      fs.appendFileSync(mainO, L(sO, now, 'user', 'Ripartiamo'));
+      w.pollLive();
+      w.lastWatchAt = Date.now() + 1;
+      w.scan(false);
+      ok(!w.files.has(mainO) && !(w.watchDoubtUntil > Date.now()), 'fs.watch che funziona: una scrittura che corre col giro non fa diventare completo il giro');
+      w.stop();
+      // la crescita trovata dal giro è di 3 s fa e fs.watch non ha detto niente: evento perso
+      fs.utimesSync(mainO, older, older); // di nuovo ferma: la si riprende dopo l'avvio
+      w = make();
+      const missedBefore = !w.files.has(mainO);
+      fs.appendFileSync(mainO, L(sO, now + 3, 'user', 'Ripartiamo davvero'));
+      const subO = write(path.join(pdir3, sO, 'subagents', 'agent-o1.jsonl'), L(sO, now, 'user', 'Nuovo compito') + L(sO, now + 1, 'assistant', [{ type: 'text', text: 'Inizio.' }]));
+      fs.appendFileSync(mainL, L(sL, now + 2, 'user', 'ancora'));
+      const back = new Date(Date.now() - 3000); fs.utimesSync(mainL, back, back);
+      w.pollLive();
+      const doubt = w.watchDoubtUntil > Date.now();
+      w.scan(false);
+      ok(missedBefore && doubt && w.files.has(mainO) && w.files.has(subO), 'fs.watch che perde eventi: ogni giro torna completo, la sessione vecchia ripresa e il suo sottoagente nuovo si trovano subito');
+      w.stop();
+      // fs.watch vero che si ferma con un errore: da lì ogni giro è completo
+      w = new TranscriptWatcher(new OfficeState({}), { base: tmp });
+      w.start();
+      const fw = w.watcher;
+      if (fw) fw.emit('error', new Error('prova'));
+      ok(fw && w.watcher === null, 'fs.watch in errore: non lo si usa più (ogni giro completo, come senza fs.watch)');
+      w.stop();
+    }
+    // 5) una cartella la cui data non cambia (alcuni dischi): il suo elenco si rilegge comunque ogni FULL_SCAN_MS
+    {
+      const pdir4 = path.join(tmp, 'projects', 'proj4');
+      write(path.join(pdir4, 'old-sess-p.jsonl'), L('old-sess-p', now - 7200000, 'user', 'vecchia'), older);
+      ageDirs(path.join(tmp, 'projects'), older);
+      const w = new TranscriptWatcher(new OfficeState({}), { base: tmp });
+      w.scan(true); w.scan(false);
+      const mainQ = write(path.join(pdir4, 'sess-q.jsonl'), L('sess-q', now, 'user', 'nuova'));
+      fs.utimesSync(pdir4, older, older);
+      w.scan(false);
+      const missed = !w.files.has(mainQ);
+      w.lastFreshScan -= 31000;
+      w.scan(false);
+      ok(missed && w.files.has(mainQ), 'cartella con la data ferma: il file nuovo si trova al più tardi alla rilettura completa');
+      w.stop();
+    }
+  } finally {
+    Object.assign(fs, orig);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// l'hook Stop legge subito solo i file della sua sessione (transcript, sottoagenti, giornale del Workflow):
+// le righe nuove delle altre sessioni restano ai timer (P4 riga 10 di docs/plans/2.16-performance.md)
+function hookPollTests(ok) {
+  const { TranscriptWatcher } = require(path.join(ROOT, 'src', 'core', 'sources'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-test-'));
+  try {
+    const pdir = path.join(tmp, 'projects', 'proj');
+    const got = [];
+    const st = { sessions: new Map(), accountLine() {}, applyTranscriptLine(sid, a, o) { got.push(sid + '/' + (a || 'main') + ':' + o.message.content); }, applyWorkflowEvent(sid, run, o) { got.push(sid + '/' + run + ':' + o.type); } };
+    const L = (sid, text) => JSON.stringify({ type: 'user', timestamp: iso(Date.now()), sessionId: sid, cwd: '/p', message: { role: 'user', content: text } }) + '\n';
+    const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+    const A = 'sess-hook-0001', B = 'sess-other-0001';
+    const mainA = write(path.join(pdir, A + '.jsonl'), L(A, 'ciao'));
+    const subA = write(path.join(pdir, A, 'subagents', 'agent-s1.jsonl'), L(A, 'Analizza'));
+    const jrnA = write(path.join(pdir, A, 'subagents', 'workflows', 'run1', 'journal.jsonl'), JSON.stringify({ type: 'start' }) + '\n');
+    const mainB = write(path.join(pdir, B + '.jsonl'), L(B, 'ciao'));
+    const w = new TranscriptWatcher(st, { base: tmp });
+    w.scan(true);
+    const tracked = [mainA, subA, jrnA, mainB].every(p => w.files.has(p));
+    got.length = 0;
+    fs.appendFileSync(mainA, L(A, 'fine turno'));
+    fs.appendFileSync(subA, L(A, 'fatto'));
+    fs.appendFileSync(jrnA, JSON.stringify({ type: 'phase' }) + '\n');
+    fs.appendFileSync(mainB, L(B, 'altro'));
+    w.pollSession(A);
+    const mine = got.slice().sort().join(' | ');
+    ok(tracked && mine === `${A}/main:fine turno | ${A}/run1:phase | ${A}/s1:fatto`, `hook Stop: si leggono subito le righe nuove della sua sessione, e solo quelle («${mine}»)`);
+    w.pollLive();
+    ok(got.length === 4 && got[3] === `${B}/main:altro`, `le righe dell'altra sessione le legge il giro dei timer (${got.length} righe, ultima «${got[got.length - 1]}»)`);
+    w.stop();
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 // lettura: un carattere accentato spezzato fra due letture del file non deve diventare «�»
 function splitCharTests(ok) {
   const { TranscriptWatcher } = require(path.join(ROOT, 'src', 'core', 'sources'));
@@ -644,6 +845,8 @@ function run(ok) {
   forgetTests(ok);
   quietSubTests(ok);
   resumedSubTests(ok);
+  watcherCostTests(ok);
+  hookPollTests(ok);
   archiveTests(ok);
   splitCharTests(ok);
   archiveBigFirstLineTests(ok);
@@ -1228,6 +1431,14 @@ function feedbackModeTests(ok, fb, inp) {
   st.setSettings({ fbElder: 'on', fbLoop: 'boh', fbClaims: 'on', fbDrift: 'shadow', fbSessionLessons: 'shadow' });
   ok(st.settings.fbElder === 'on' && st.settings.fbLoop === 'off' && st.settings.fbClaims === 'shadow' && st.settings.fbDrift === 'shadow', `feedback, opzioni: modi ripuliti (elder ${st.settings.fbElder}, loop ${st.settings.fbLoop}, claims ${st.settings.fbClaims})`);
   st.stop && st.stop();
+  // risparmio energetico (2.16, P5): auto di base, solo auto / on / off
+  const se = new OfficeState({});
+  const eDef = se.settings.energySaving;
+  se.setSettings({ energySaving: 'on' }); const eOn = se.settings.energySaving;
+  se.setSettings({ energySaving: 'boh' }); const eBad = se.settings.energySaving;
+  se.setSettings({ energySaving: 'off' });
+  ok(eDef === 'auto' && eOn === 'on' && eBad === 'auto' && se.settings.energySaving === 'off', `risparmio energetico: auto di base, valori ripuliti (${eDef}, ${eOn}, ${eBad}, ${se.settings.energySaving})`);
+  se.stop && se.stop();
   ok(fb.modeOf({ fbElder: 'on' }, 'elder') === 'on' && fb.modeOf({}, 'elder') === 'off' && fb.modeOf({ fbClaims: 'on' }, 'claims') === 'shadow' && fb.modeOf({ x: 'on' }, 'boh') === 'off', 'feedback: il modo di una funzione, spenta se manca o non esiste');
   // spenta, ombra, accesa
   let clock = Date.parse('2026-11-18T10:00:00Z'), ran = 0;

@@ -89,10 +89,10 @@ function connect() {
   const es = new EventSource('/events');
   es.onmessage = ev => {
     $('#offline').hidden = true;
-    // ogni 2 secondi il server ripubblica lo stato anche se non è successo niente: l'unica
-    // differenza è "now", che la pagina non usa mai (qui si guarda l'orologio del browser).
-    // Se il resto è identico non c'è niente da rifare. Se il formato non è quello atteso il
-    // replace non aggancia e si ricalcola come sempre: meglio un giro in più che dati vecchi.
+    // lo stato intero arriva a ogni collegamento (poi solo differenze, vedi "patch"). Se è identico all'ultimo a parte
+    // "now" (la pagina guarda l'orologio del browser; snap.now serve solo a pesare fatti di qualche minuto fa) non c'è
+    // niente da rifare. Se il formato non è quello atteso il replace non aggancia e si ricalcola come sempre: meglio un
+    // giro in più che dati vecchi.
     const key = ev.data.replace(/^\{"now":\d+,/, '{');
     if (key !== ev.data && key === lastPayload) return;
     lastPayload = key;
@@ -101,6 +101,18 @@ function connect() {
     storeNotice(snap.history && snap.history.notice);
     reconcile();
   };
+  // dopo lo stato intero il motore manda solo le differenze (src/core/state-patch.js): si applicano a quello che c'è
+  es.addEventListener('patch', ev => {
+    if (!snap) return; // lo stato intero arriva sempre per primo
+    let p;
+    try { p = JSON.parse(ev.data); } catch { return; }
+    $('#offline').hidden = true;
+    snap = PlatypusPatch.apply(snap, p);
+    lastPayload = null; // lo stato non è più quello dell'ultimo messaggio intero
+    if (snap.lang && snap.lang !== LANG) { location.reload(); return; }
+    storeNotice(snap.history && snap.history.notice);
+    reconcile();
+  });
   es.addEventListener('replay', ev => { let d = null; try { d = JSON.parse(ev.data); } catch {} onReplayFrame(d); });
   es.onerror = () => { $('#offline').hidden = false; };
 }
@@ -221,6 +233,7 @@ function goTo(sid, instant) {
     resetFloor();
     reconcile();
     stage.scrollTop = 0;
+    drawSoon(); // il piano nuovo subito, anche con il Libro o le squadre aperti
   };
   if (instant) { apply(); return; }
   transitioning = true;
@@ -260,6 +273,8 @@ function stepFloor(dir) {
 // ================================================================ riconciliazione
 function reconcile() {
   if (!snap) return;
+  markDirty(); // stato nuovo, zoom o misura cambiati: il prossimo fotogramma ridisegna
+  energyCheck(); // l'opzione del risparmio energetico può essere cambiata (P5)
   // quale vista mostrare
   if (!viewReady) {
     const saved = load('view', 'lobby');
@@ -306,6 +321,7 @@ function onReplayFrame(d) {
   if (jump) resetFloor();
   if (d.session) { layoutFloor(d.session); syncChars(d.session); }
   updateVcr();
+  wakeLoop(); // il piano del replay è cambiato: il ciclo fermo riparte subito (P4 #11)
 }
 function fmtClock(t) { return new Date(t).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
 let vcrDragging = false;
@@ -433,7 +449,7 @@ function applySize(contentH) {
   const sw = stage.clientWidth || 800, sh = stage.clientHeight || 500;
   W = Math.max(360, Math.floor(sw / scale));
   H = Math.max(contentH || 0, Math.floor(sh / scale));
-  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; drawSoon(); } // la tela cambiata è vuota
   const cw = W * scale, chh = H * scale;
   canvas.style.width = cw + 'px'; canvas.style.height = chh + 'px';
   overlay.style.width = cw + 'px'; overlay.style.height = chh + 'px';
@@ -451,7 +467,7 @@ function layoutLobby() {
   applySize(0);
   // altezza esatta della finestra: niente scorrimento nell'atrio
   H = Math.floor((stage.clientHeight || 500) / scale);
-  if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; }
+  if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; drawSoon(); }
   if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: '#E8B48A', hair: '#7E2553', style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
   receptionist.x = Math.round(W / 2) - 8;
   receptionist.y = H - 26;
@@ -541,7 +557,7 @@ async function loadGrounding() {
       if ((run.get(id) || 0) >= 2 && (replay || g.now - x.t < 600000)) puzzled.add(id);
     }
     ground.puzzled = puzzled;
-  } catch {} finally { ground.busy = false; }
+  } catch {} finally { ground.busy = false; wakeLoop(); } // "!?", nuvolette e cartellini nuovi: il ciclo fermo riparte subito (P4 #11)
 }
 setInterval(loadGrounding, 3000);
 const elder = { sid: null, t: 0, busy: false, hints: [], back: new Map(), last: new Map() };
@@ -1440,11 +1456,17 @@ function update(dt, t) {
       if (!c.path.length) c.fading = true;
     }
     if (c.path.length) {
-      const p = c.path[0];
-      const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy), step = SPEED * dt * (c.age >= 3 ? 0.7 : 1);
       c.moving = true;
-      if (Math.abs(dx) > Math.abs(dy)) c.dir = dx > 0 ? 'right' : 'left'; else c.dir = dy > 0 ? 'down' : 'up';
-      if (d <= step) { c.x = p.x; c.y = p.y; c.path.shift(); } else { c.x += dx / d * step; c.y += dy / d * step; }
+      // il resto del passo continua verso la tappa dopo: con passi lunghi (il ciclo fermo sotto la mappa, P4 #11)
+      // chi cammina arriva comunque in orario
+      let step = SPEED * dt * (c.age >= 3 ? 0.7 : 1);
+      while (c.path.length) {
+        const p = c.path[0], dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
+        if (Math.abs(dx) > Math.abs(dy)) c.dir = dx > 0 ? 'right' : 'left'; else c.dir = dy > 0 ? 'down' : 'up';
+        if (d > step) { c.x += dx / d * step; c.y += dy / d * step; break; }
+        c.x = p.x; c.y = p.y; c.path.shift(); step -= d;
+        if (step <= 0) break;
+      }
       if (!c.path.length) {
         c.moving = false; c.dir = 'down';
         if (c.purpose === 'errand') arriveErrand(c, t);
@@ -1642,6 +1664,7 @@ function drawBoard(g, t) {
   let k = 0;
   if (b.down) k = Math.min(1, (t - b.fallT) / 420);
   if (b.liftT) k = 1 - Math.min(1, (t - b.liftT) / 1200);
+  if ((b.down && t - b.fallT < 420) || (b.liftT && t - b.liftT < 1200)) live(); // la lavagna cade o si rialza
   if (k > 0.02) {
     const hh = Math.max(7, Math.round(h * (1 - k) + 7 * k));
     const yy = Math.round(y * (1 - k) + (y + h + 6) * k) + Math.round((h - hh) * (1 - k) * 0);
@@ -1943,11 +1966,15 @@ function updateNpcs(dt, t) {
   for (const n of npcs) {
     if (n.alpha < 1 && !n.fading) n.alpha = Math.min(1, n.alpha + dt * 3);
     if (!n.path.length) { n.moving = false; continue; }
-    const p = n.path[0];
-    const dx = p.x - n.x, dy = p.y - n.y, d = Math.hypot(dx, dy), step = (n.npc === 'cat' ? 40 : SPEED * (n.age >= 3 ? 0.6 : 0.9)) * dt;
     n.moving = true;
-    if (Math.abs(dx) > Math.abs(dy)) n.dir = dx > 0 ? 'right' : 'left'; else n.dir = dy > 0 ? 'down' : 'up';
-    if (d <= step) { n.x = p.x; n.y = p.y; n.path.shift(); } else { n.x += dx / d * step; n.y += dy / d * step; }
+    let step = (n.npc === 'cat' ? 40 : SPEED * (n.age >= 3 ? 0.6 : 0.9)) * dt; // il resto del passo va alla tappa dopo (P4 #11)
+    while (n.path.length) {
+      const p = n.path[0], dx = p.x - n.x, dy = p.y - n.y, d = Math.hypot(dx, dy);
+      if (Math.abs(dx) > Math.abs(dy)) n.dir = dx > 0 ? 'right' : 'left'; else n.dir = dy > 0 ? 'down' : 'up';
+      if (d > step) { n.x += dx / d * step; n.y += dy / d * step; break; }
+      n.x = p.x; n.y = p.y; n.path.shift(); step -= d;
+      if (step <= 0) break;
+    }
     if (!n.path.length) {
       n.moving = false; n.dir = 'down';
       if (n.npc === 'cat') n.phase = n.target ? 'keys' : 'nap';
@@ -1964,17 +1991,17 @@ function drawCat(n, t) {
     if (d) { x = d.x + 12; y = d.top + 24; }
     R(x - 6, y - 4, 12, 5, O); R(x + 4, y - 7, 5, 4, O); R(x + 4, y - 8, 1, 1, O); R(x + 8, y - 8, 1, 1, O);
     R(x - 3, y - 4, 1, 4, D); R(x, y - 4, 1, 4, D); R(x - 9, y - 1, 4, 2, O);
-    const z = ((t / 600) | 0) % 3;
+    const z = ((deco(t, 600)) | 0) % 3; // la Z sta ferma con il risparmio energetico (P5)
     pixText('Z', x + 9 + z, y - 12 - z * 3, C.white, 4);
     return;
   }
   if (n.phase === 'nap') {
     R(x - 5, y - 4, 10, 5, O); R(x + 3, y - 6, 4, 4, O); R(x + 3, y - 7, 1, 1, O); R(x + 6, y - 7, 1, 1, O);
     R(x - 7, y - 1, 3, 2, O); R(x - 2, y - 3, 1, 3, D); R(x + 1, y - 3, 1, 3, D);
-    const z = ((t / 700) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
+    const z = ((deco(t, 700)) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
     return;
   }
-  const f = ((t / 120) | 0) % 2, flip = n.dir === 'left' ? -1 : 1;
+  const f = ((tk(t, 120)) | 0) % 2, flip = n.dir === 'left' ? -1 : 1;
   R(x - 5, y - 6, 10, 4, O); R(x - 2, y - 6, 1, 4, D); R(x + 1, y - 6, 1, 4, D);
   R(x + 4 * flip - (flip < 0 ? 3 : 0), y - 9, 4, 4, O); R(x + 5 * flip - (flip < 0 ? 1 : 0), y - 10, 1, 1, O);
   R(x - 4, y - 2, 1, 2 + f, O); R(x + 3, y - 2, 1, 3 - f, O); R(x - 1, y - 2, 1, 3 - f, O); R(x + 1, y - 2, 1, 2 + f, O);
@@ -1993,7 +2020,7 @@ function npcDrawables(t) {
         if (n.npc === 'janitor') { // carrello con l'aspirapolvere
           const x = Math.round(n.x) + (n.dir === 'left' ? -14 : 8), y = Math.round(n.y);
           R(x, y - 9, 8, 8, '#5F574F'); R(x + 1, y - 8, 6, 3, C.yellow); R(x, y - 1, 2, 2, C.black); R(x + 6, y - 1, 2, 2, C.black);
-          if (n.moving && ((t / 150) | 0) % 2) R(x - 2, y - 2, 1, 1, C.lgrey);
+          if (n.moving && ((tk(t, 150)) | 0) % 2) R(x - 2, y - 2, 1, 1, C.lgrey);
         }
       } });
     }
@@ -2020,7 +2047,8 @@ function checkParties() {
 }
 function startParty(s, p) {
   const cols = [C.red, C.yellow, C.green, C.blue, C.pink, C.orange, C.white];
-  for (let i = 0; i < 160; i++) confetti.push({ x: Math.random() * W, y: WALL_H - Math.random() * 40, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 40, c: cols[i % cols.length], life: 3.5 + Math.random() * 2, w: Math.random() < 0.5 ? 2 : 1 });
+  // niente coriandoli con il risparmio energetico (P5): lo striscione, le braccia al cielo e i suoni restano
+  if (!energy) for (let i = 0; i < 160; i++) confetti.push({ x: Math.random() * W, y: WALL_H - Math.random() * 40, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 40, c: cols[i % cols.length], life: 3.5 + Math.random() * 2, w: Math.random() < 0.5 ? 2 : 1 });
   const t = performance.now();
   for (const c of chars.values()) c.cheerUntil = t + 3000;
   const b = $('#party');
@@ -2030,7 +2058,7 @@ function startParty(s, p) {
   beep([523, 659, 784, 1047, 784, 1047], 0.09, 'square', 0.05);
 }
 function updateConfetti(dt) {
-  for (const p of confetti) { p.x += p.vx * dt + Math.sin(p.y / 9) * 0.3; p.y += p.vy * dt; p.vy += 8 * dt; p.life -= dt; }
+  for (const p of confetti) { p.x += p.vx * dt + Math.sin(p.y / 9) * 0.3 * dt * 60; /* l'ondeggiare era per fotogramma: ora per tempo, alla velocità di uno schermo a 60 Hz */ p.y += p.vy * dt; p.vy += 8 * dt; p.life -= dt; }
   confetti = confetti.filter(p => p.life > 0 && p.y < H);
 }
 function drawConfetti() { for (const p of confetti) R(p.x, p.y, p.w, p.w === 2 ? 1 : 2, p.c); }
@@ -2106,6 +2134,7 @@ function openElevator(dur = 1500) {
 }
 function elevOpenness(t) {
   if (t >= elevUntil) return 0;
+  live(); // le porte si muovono o stanno aperte: fino a elevUntil
   if (t < elevT0 + 220) return (t - elevT0) / 220;
   if (t > elevUntil - 220) return (elevUntil - t) / 220;
   return 1;
@@ -2195,9 +2224,11 @@ function drawCables(t) {
     // pacchetti: gli ordini che scendono dal capo verso la sala
     const busy = cb.room.g.members.some(a => !a.finished && BUSY.includes(a.status)) || (cb.room.g.manager && BUSY.includes(cb.room.g.manager.status));
     if (busy) {
+      // i pacchetti scorrono di continuo; con il risparmio energetico (P5) restano fermi sul cavo: la sala lavora lo stesso
+      if (!energy) live();
       const n = Math.max(1, Math.round(cb.len / 90));
       for (let i = 0; i < n; i++) {
-        const d = ((t / 1000 * 40) + i * cb.len / n + hash(cb.room.key) % 50) % cb.len;
+        const d = (((energy ? 0 : t) / 1000 * 40) + i * cb.len / n + hash(cb.room.key) % 50) % cb.len;
         const p = pointAt(pts, d);
         R(p.x - 1, p.y - 1, 3, 3, cb.room.color); R(p.x, p.y, 1, 1, C.white);
       }
@@ -2237,7 +2268,7 @@ function drawDesk(desk, occ, seated, chief, t) {
   R(x + 6, y + 22, 12, 4, C.lgrey); for (let k = 0; k < 5; k++) R(x + 7 + k * 2, y + 23, 1, 1, C.dgrey);
   if (seated && occ) {
     const typing = st === 'working' || st === 'writing';
-    const f = ((t / 110) | 0) % 2;
+    const f = ((tk(t, 110)) | 0) % 2;
     const sk = occ.look.skin;
     if (typing) { R(x + 7, y + 21 - (f ? 1 : 0), 3, 2, sk); R(x + 14, y + 21 - (f ? 0 : 1), 3, 2, sk); }
     else if (st === 'thinking' || st === 'supervising') R(x + 8, y + 21, 3, 2, sk);
@@ -2249,23 +2280,23 @@ function drawDesk(desk, occ, seated, chief, t) {
   const seed = hash(desk.key) % 97;
   if (!occ || !seated) {
     R(sx, sy, sw, sh, '#0b0b14');
-    if (((t / 1300 + seed) | 0) % 5 === 0) R(sx + ((t / 200) | 0) % sw, sy + ((t / 300) | 0) % sh, 1, 1, C.white);
+    if (((deco(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((deco(t, 200)) | 0) % sw, sy + ((deco(t, 300)) | 0) % sh, 1, 1, C.white);
   } else if (st === 'working' || st === 'writing') {
     R(sx, sy, sw, sh, '#002b16');
-    const off = ((t / 160) | 0);
+    const off = ((tk(t, 160)) | 0);
     for (let l = 0; l < 4; l++) R(sx + 1, sy + 1 + l * 2, 2 + (hash('l' + (l + off) + seed) % 8), 1, C.green);
   } else if (st === 'thinking' || st === 'supervising') {
     R(sx, sy, sw, sh, '#2b1d00');
     for (let l = 0; l < 3; l++) R(sx + 1, sy + 1 + l * 2, 4 + (hash('t' + l + seed) % 5), 1, C.orange);
-    if (((t / 400) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
+    if (((tk(t, 400)) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
   } else if (st === 'waiting') {
-    R(sx, sy, sw, sh, ((t / 350) | 0) % 2 ? C.red : C.plum);
+    R(sx, sy, sw, sh, ((tk(t, 350)) | 0) % 2 ? C.red : C.plum);
     R(sx + 5, sy + 1, 1, 4, C.white); R(sx + 5, sy + 6, 1, 1, C.white);
   } else if (st === 'done') {
     R(sx, sy, sw, sh, '#003b1f'); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
   } else {
     R(sx, sy, sw, sh, '#10183a');
-    const ph = (t / 250) | 0;
+    const ph = (tk(t, 250)) | 0;
     R(sx + Math.abs((ph % 20) - 10), sy + Math.abs(((ph * 0.6 | 0) % 14) - 7), 2, 1, C.blue);
   }
   if (desk.role === 'boss') {
@@ -2286,7 +2317,7 @@ function drawWindow(x, y, t, wi) {
   R(x, y, 44, 10, '#151236');
   if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, '#0d0b25'); R(x + 34, y + 3, 2, 4, C.white); }
   const sr = hash('stars' + wi);
-  for (let i = 0; i < 5; i++) if (((t / 700 + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
+  for (let i = 0; i < 5; i++) if (((deco(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
@@ -2294,7 +2325,7 @@ function drawWindow(x, y, t, wi) {
     const w = Math.min(bw, x + 44 - bx);
     R(bx, y + 26 - bh, w, bh, i % 2 ? '#1D2B53' : '#24224a');
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
-      if ((hash(wi + ':' + wx + ':' + wy) + ((t / 2500) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
+      if ((hash(wi + ':' + wx + ':' + wy) + ((deco(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
     bx += bw + 1;
   }
@@ -2304,11 +2335,12 @@ function drawWindow(x, y, t, wi) {
 }
 function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
+  // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
+  const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
   R(x, y, 44, 26, grey ? '#9fb2c6' : '#8fd8ff'); R(x, y, 44, 9, grey ? '#b7c4d2' : '#b8e8ff');
-  const cx = x + 2 + ((t / 400 + wi * 13) | 0) % 32;
+  const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
   R(cx, y + 4, 10, 3, grey ? '#dfe5ec' : C.white); R(cx + 2, y + 2, 6, 2, grey ? '#dfe5ec' : C.white);
-  if (grey) { const cx2 = x + 2 + ((t / 520 + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
+  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
   const hs = hash('city' + wi);
   let bx = x;
@@ -2325,13 +2357,17 @@ function drawDayWindow(x, y, t, wi) {
 }
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
+  if (energy) return; // risparmio energetico (P5): niente meteo alle finestre
   const wx = dress.wx;
+  // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
+  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
+  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
     const col = night ? '#7f8fc0' : '#e8f4ff';
-    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + t / 9) | 0) % 24; R(px, py, 1, 3, col); }
-    if (wx === 'storm' && ((t / 90 + wi) | 0) % 70 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
+    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
+    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
-    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(t / 700 + i) * 2) | 0) % 44, py = y + ((i * 5 + t / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
+    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
     R(x, y + 25, 44, 1, C.white);
   } else if (wx === 'fog') { ctx.fillStyle = night ? 'rgba(120,120,150,0.35)' : 'rgba(255,255,255,0.45)'; ctx.fillRect(x, y + 10, 44, 16); }
 }
@@ -2411,7 +2447,7 @@ function heroColors(c) { return HERO_COLORS[hash(c.key + 'hero') % HERO_COLORS.l
 function drawCapeBack(c, x, by, t) {
   if (!c.hero) return;
   const [cape] = heroColors(c);
-  const flutter = c.moving ? ((t / 120) | 0) % 2 : 0;
+  const flutter = c.moving ? ((tk(t, 120)) | 0) % 2 : 0;
   const len = 10 + (c.hero >= 3 ? 2 : 0);
   if (c.dir === 'up') { R(x - 6, by - 9, 12, len, cape); R(x - 6, by - 9 + len - 1, 12, 1, shade(cape, 0.7)); return; }
   if (c.dir === 'left') { R(x + 3, by - 9, 4, len - 1, cape); R(x + 6 + flutter, by - 4, 2, len - 6, cape); return; }
@@ -2423,7 +2459,7 @@ function drawHeroFront(c, x, by, hy, back, t) {
   const [cape, emb] = heroColors(c);
   R(x - 5, by - 9, 10, 1, cape); // allacciatura del mantello
   if (c.hero >= 2 && !back) { R(x - 1, by - 7, 3, 3, emb); R(x, by - 8, 1, 1, emb); R(x, by - 4, 1, 1, emb); R(x, by - 6, 1, 1, cape); }
-  if (c.hero >= 3 && ((t / 300 + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
+  if (c.hero >= 3 && ((deco(t, 300) + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
 }
 function drawAge(c, x, by, hy, back, seated, L) {
   if (!c.age) return;
@@ -2549,7 +2585,7 @@ function drawXmasTree(x, y) {
   for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? '#0b7a3b' : '#0f8f45');
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
-  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((t / 400 + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
+  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
 }
 function drawPumpkin(x, y) {
   R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, '#c76e00'); R(x + 3, y, 2, 2, C.dgreen);
@@ -2570,6 +2606,8 @@ function drawFearStamp(c, t) {
   if (!c.stamp || !(c.stamp.until > t) || !fearOn()) return;
   const txt = c.stamp.text, w = txt.length * 4 + 3, x = Math.round(c.x), sx = Math.round(x - w / 2), sy = Math.round(c.y) + (c.phase === 'seated' ? 4 : 2);
   const red = c.stamp.level >= 3 ? C.red : '#b13e53';
+  if (t - c.stamp.from < 150 || c.stamp.until - t < 400) live(); // il timbro compare o svanisce
+  else redrawAt(c.stamp.until - 400); // da lì comincia a svanire
   ctx.globalAlpha = Math.max(0, Math.min(1, (t - c.stamp.from) / 150, (c.stamp.until - t) / 400));
   R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, '#fff1e8');
   pixText(txt, sx + 2, sy + 2, red);
@@ -2580,12 +2618,12 @@ function drawChar(c, t) {
   const a = c.data || {};
   const L = c.look;
   const sweat = c.sweatUntil > t && fearOn(); // la paura giusta: trema
-  const x = Math.round(c.x) + (sweat ? (((t / 70) | 0) % 2 ? 1 : -1) : 0), y = Math.round(c.y);
-  const f = ((t / 140) | 0) % 2;
+  const x = Math.round(c.x) + (sweat ? (((tk(t, 70)) | 0) % 2 ? 1 : -1) : 0), y = Math.round(c.y);
+  const f = ((t / 140) | 0) % 2; // il passo: conta solo per chi cammina (e allora si ridisegna comunque) o per le braccia al cielo
   const seated = c.phase === 'seated';
   const alpha = Math.max(0, Math.min(1, c.alpha));
   ctx.globalAlpha = alpha;
-  const bob = c.moving ? f : (seated && (a.status === 'working' || a.status === 'writing') ? (((t / 280) | 0) % 2) : 0);
+  const bob = c.moving ? f : (seated && (a.status === 'working' || a.status === 'writing') ? (((tk(t, 280)) | 0) % 2) : 0);
   if (!seated) {
     ctx.globalAlpha = alpha * 0.35; R(x - 5, y - 1, 10, 2, C.black); ctx.globalAlpha = alpha;
     if (c.moving) { R(x - 4, y - 6, 3, f ? 5 : 6, L.pants); R(x + 1, y - 6, 3, f ? 6 : 5, L.pants); R(x - 4, y - (f ? 2 : 1), 3, 1, C.black); R(x + 1, y - (f ? 1 : 2), 3, 1, C.black); }
@@ -2609,18 +2647,19 @@ function drawChar(c, t) {
   if (c.role === 'manager' && c.dir !== 'up') { R(x, by - 8, 1, 5, C.navy); }
   if ((c.phase === 'errand' && c.errand && c.errand.type === 'rage') || c.cheerUntil > t) {
     // braccia al cielo (rabbia o festa)
+    tk(t, 140);
     R(x - 7, by - 13 - f, 2, 6, L.shirt); R(x + 5, by - 13 - (1 - f), 2, 6, L.shirt);
     R(x - 7, by - 15 - f, 2, 2, L.skin); R(x + 5, by - 15 - (1 - f), 2, 2, L.skin);
   } else if (c.phase === 'errand' && c.errand) {
     // pennarello sulla lavagna
-    const m = ((t / 160) | 0) % 3;
+    const m = ((tk(t, 160)) | 0) % 3;
     R(x - 7, by - 7, 2, 6, L.shirt); R(x + 5, by - 12, 2, 5, L.shirt);
     R(x + 5 + (m - 1), by - 14 - (m === 1 ? 1 : 0), 2, 2, L.skin); R(x + 6 + (m - 1), by - 16, 1, 2, c.errand.color || C.blue);
   } else if (!seated) {
     const sw = c.moving ? (f ? 1 : -1) : 0;
     R(x - 7, by - 7 + sw, 2, 6, L.shirt); R(x + 5, by - 7 - sw, 2, 6, L.shirt);
     R(x - 7, by - 1 + sw, 2, 2, L.skin); R(x + 5, by - 1 - sw, 2, 2, L.skin);
-    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((t / 500) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
+    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
     if (c.npc === 'pest') { R(x + 5, by - 4, 3, 3, C.white); R(x + 6, by - 3, 1, 1, C.red); } // la sua tazza
     if (c.npc === 'elder' && c.hint && c.hint.kind === 'fear' && c.state === 'tell') { R(x + 5, by - 9, 6, 2, L.shirt); R(x + 11, by - 9, 2, 2, L.skin); } // la mano sulla spalla
     else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, '#7E2553'); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
@@ -2639,9 +2678,10 @@ function drawChar(c, t) {
   else { R(x - 4, hy - 1, 8, 2, L.hair); R(x - 4, hy + 1, 2, 1, L.hair); }
   if (!back) {
     const ex = c.dir === 'left' ? -1 : c.dir === 'right' ? 1 : 0;
-    const blink = ((t / 100 + hash(c.key) % 40) | 0) % 40 === 0;
+    const bt = ((t / 100) | 0) + hash(c.key) % 40, blink = !energy && bt % 40 === 0; // risparmio energetico (P5): niente battiti
+    if (!energy) redrawAt((((t / 100) | 0) + (blink ? 1 : 40 - bt % 40)) * 100); // il prossimo cambio: la fine di questo battito o l'inizio del prossimo
     let look = 0;
-    if (a.status === 'supervising' && seated) look = ((t / 1200) | 0) % 3 - 1;
+    if (a.status === 'supervising' && seated) look = ((tk(t, 1200)) | 0) % 3 - 1;
     if (!blink) { R(x - 2 + ex + look, hy + 3, 1, 2, C.black); R(x + 1 + ex + look, hy + 3, 1, 2, C.black); }
     else { R(x - 2 + ex, hy + 4, 1, 1, C.black); R(x + 1 + ex, hy + 4, 1, 1, C.black); }
   }
@@ -2660,35 +2700,35 @@ function drawChar(c, t) {
   }
   // icone di stato accanto alla testa
   const ix = x + 6, iy = hy - 6;
-  if (a.status === 'waiting' && ((t / 300) | 0) % 2) { R(ix, iy - 2, 5, 9, C.red); R(ix + 2, iy - 1, 1, 4, C.white); R(ix + 2, iy + 5, 1, 1, C.white); }
+  if (a.status === 'waiting' && ((tk(t, 300)) | 0) % 2) { R(ix, iy - 2, 5, 9, C.red); R(ix + 2, iy - 1, 1, 4, C.white); R(ix + 2, iy + 5, 1, 1, C.white); }
   if ((a.status === 'thinking' || a.status === 'supervising') && c.phase !== 'break') {
-    const n = ((t / 350) | 0) % 4;
+    const n = ((tk(t, 350)) | 0) % 4;
     for (let i = 0; i < n; i++) R(ix + i * 2, iy + 3 - i, 1 + (i > 1 ? 1 : 0), 1 + (i > 1 ? 1 : 0), C.white);
   }
   if (c.annoyedUntil > t) { // nuvoletta grigia: il collega è passato a disturbare
-    R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((t / 200) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
+    R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((tk(t, 200)) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
   }
   if (sweat) { // gocce di sudore da tutte e due le parti: ha avuto paura, e ha fatto bene
-    const d = ((t / 180) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, '#bdf0ff'); R(dx, dy - 1, 1, 1, '#bdf0ff'); R(dx + 1, dy + 1, 1, 1, '#5fcde4'); };
+    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, '#bdf0ff'); R(dx, dy - 1, 1, 1, '#bdf0ff'); R(dx + 1, dy + 1, 1, 1, '#5fcde4'); };
     drop(x - 9, hy + d); drop(x + 7, hy + 1 + ((d + 1) % 3)); drop(x - 7, hy - 3 + ((d + 2) % 3));
   }
   const fearData = fearOn() && !c.npc && a.fear;
   if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, '#7e2553'); R(x + 2, hy + 3, 1, 1, '#7e2553'); R(x + 3, hy + 4, 1, 1, '#7e2553'); R(x + 1, hy + 4, 1, 1, '#b13e53'); R(x + 3, hy + 2, 1, 1, '#b13e53'); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
   if (c.scoldedUntil > t) { // goccia di sudore: le risorse umane lo stanno richiamando
-    const d = ((t / 250) | 0) % 3;
+    const d = ((tk(t, 250)) | 0) % 3;
     R(ix + 1, iy - 2 + d, 2, 3, C.blue); R(ix + 2, iy - 3 + d, 1, 1, C.blue);
   }
-  if (c.alert && a.status !== 'waiting' && ((t / 600) | 0) % 2) { R(ix, iy - 2, 5, 9, C.orange); R(ix + 1, iy - 1, 3, 1, C.black); R(ix + 3, iy, 1, 2, C.black); R(ix + 2, iy + 2, 1, 1, C.black); R(ix + 2, iy + 5, 1, 1, C.black); }
+  if (c.alert && a.status !== 'waiting' && ((tk(t, 600)) | 0) % 2) { R(ix, iy - 2, 5, 9, C.orange); R(ix + 1, iy - 1, 3, 1, C.black); R(ix + 3, iy, 1, 2, C.black); R(ix + 2, iy + 2, 1, 1, C.black); R(ix + 2, iy + 5, 1, 1, C.black); }
   if (a.status === 'done' || a.finished) { R(ix, iy, 1, 1, C.green); R(ix + 1, iy + 1, 1, 1, C.green); R(ix + 2, iy, 1, 1, C.green); R(ix + 3, iy - 1, 1, 1, C.green); R(ix + 4, iy - 2, 1, 1, C.green); }
   const gr = groundFor(c);
   if (gr && gr.puzzled) { // nuvoletta grigia sopra la testa, con il punto di domanda: insiste sullo stesso errore
-    const cx = x - 4, cy = hy - 17 + (((t / 700) | 0) % 2);
+    const cx = x - 4, cy = hy - 17 + (((tk(t, 700)) | 0) % 2);
     R(cx + 1, cy, 7, 7, C.lgrey); R(cx, cy + 1, 9, 5, C.lgrey);
     R(cx + 2, cy + 8, 2, 1, C.lgrey); R(cx + 4, cy + 10, 1, 1, C.lgrey);
     pixText('?', cx + 3, cy + 1, C.dgrey);
   }
   if (gr && gr.bang > t) { // "!?": il mondo gli ha appena dato torto, e non se l'aspettava
-    const j = Math.round(Math.sin(t / 45));
+    const j = Math.round((live(), Math.sin(t / 45)));
     R(ix - 2 + j, iy - 13, 11, 8, C.black);
     pixText('!?', ix - 1 + j, iy - 12, C.yellow);
   }
@@ -3088,37 +3128,215 @@ function maybeSound() {
 // ================================================================ ciclo principale
 let lastT = performance.now();
 let lastList = 0;
+// Circa 60 fotogrammi al secondo, mai meno: sugli schermi veloci (120-240 Hz) l'ufficio si ridisegnava a ogni giro dello
+// schermo, fino a quattro volte più del necessario. Si disegna un giro ogni n, con n = quanti giri da 60 Hz ci stanno
+// (per difetto): 240 Hz → 4 (60 fps), 180 Hz → 3 (60), 165 e 144 Hz → 2 (82, 72), 120 Hz → 2 (60), 100 Hz e meno → 1.
+// La durata di un giro si stima mentre si va (media mobile) e si tiene mezzo giro di margine: il passo resta regolare.
+// I movimenti usano il tempo trascorso: la velocità non cambia. La usa anche la mappa della realtà (worldmap.js).
+// Il primo argomento (fps) dice quanti fotogrammi al secondo al massimo: 60, o 15 con il risparmio energetico (P5 di
+// docs/plans/2.16-performance.md): 60 Hz → un giro ogni 4, 240 Hz → uno ogni 16. Letto da arguments perché
+// scripts/unit-perf.js estrae questa funzione dal sorgente con la firma "frameGate()"
+function frameGate() {
+  const fps = arguments[0] || (() => 60);
+  let last = -1, prev = -1, tick = 1000 / 60;
+  // Sotto i 60 (risparmio energetico) il limite è un tempo, non una stima: almeno 1000/f ms (2 di margine) tra un
+  // fotogramma e l'altro, mai sopra f al secondo (144 Hz → uno ogni 10 giri, 14 fps), anche dopo una pausa del ciclo
+  const tooSoon = (t, f) => last >= 0 && t - last < 1000 / f - 2;
+  const gate = (t, fresh) => {
+    const f = fps();
+    // il primo giro dopo una pausa del ciclo (P4 #11) passa subito, e la pausa non entra nella stima di un giro. Sotto i
+    // 60 fotogrammi passa solo se è già ora: un risveglio (il mouse, un tasto) non scavalca il limite
+    if (fresh) {
+      prev = t;
+      if (f < 60 && tooSoon(t, f)) return false;
+      last = t; return true;
+    }
+    if (prev >= 0 && t > prev) tick += (Math.min(50, t - prev) - tick) * 0.1;
+    prev = t;
+    if (f < 60) { if (tooSoon(t, f)) return false; }
+    else {
+      const n = Math.max(1, Math.floor(1000 / tick / f + 0.1));
+      if (last >= 0 && t - last < (n - 0.5) * tick) return false;
+    }
+    last = t;
+    return true;
+  };
+  // sotto i 60: dall'ultimo fotogramma a mezzo giro dello schermo prima del prossimo permesso (il ciclo fermo chiede lì
+  // il fotogramma, che arriva al giro dopo)
+  gate.wait = f => Math.max(0, 1000 / f - 2 - tick / 2);
+  // quanto manca al prossimo fotogramma permesso sotto i 60 (0 se è già ora): lì si chiede il fotogramma
+  gate.left = t => { const f = fps(); return f >= 60 || last < 0 ? 0 : Math.max(0, last + 1000 / f - 2 - tick / 2 - t); };
+  return gate;
+}
+const ENERGY_FPS = 15; // il risparmio energetico: al massimo 15 fotogrammi al secondo (P5)
+const officeFrameDue = frameGate(() => energy ? ENERGY_FPS : 60);
+// Il piano si ridisegna solo quando cambia qualcosa (P4 #4 di docs/plans/2.16-performance.md). Le animazioni a scatti
+// dicono quando cade il prossimo scatto (tk, redrawAt), quelle continue chiedono ogni fotogramma (live). Si ridisegna allo
+// scatto, quando cambia la scena (chi si muove, compare o sparisce: sceneSig), quando arriva uno stato nuovo (markDirty),
+// e comunque almeno ogni 250 ms: uno scatto non dichiarato arriverebbe al massimo con quel ritardo.
+// Atrio, area relax e seminterrato sono animati di continuo: lì si disegna sempre
+const redraw = { next: 0, live: false, dirty: true, sig: '', at: -1e9 };
+// Il ciclo si ferma tra un disegno e l'altro (P4 #11 di docs/plans/2.16-performance.md). Anche quando non disegna, un
+// giro di requestAnimationFrame alla frequenza dello schermo (240 Hz) costa a Chromium circa 8 punti di un core.
+// Su un piano fermo (niente di continuo, nessuno che si muove o sfuma, la scena uguale all'ultimo giro, niente porte in
+// movimento) il ciclo smette di chiedere fotogrammi e mette un timer al primo di: il prossimo scatto (redraw.next,
+// esatto), il disegno di sicurezza dei 250 ms, il secondo dell'orologio e un controllo ogni LOOP_POLL ms per quello che
+// fa partire solo il ciclo (chi comincia a camminare, gli stati a tempo che iniziano o finiscono). Sotto la mappa, nella
+// striscia mini o accanto al Libro e alle squadre (un disegno al secondo) il ciclo va a LOOP_POLL ms anche se qualcuno
+// cammina: lo stato avanza lo stesso, a passi più lunghi (il resto di un passo continua verso la tappa dopo, così si
+// arriva in orario). Al timer si chiede un fotogramma e si disegna lì, come prima.
+// LOOP_POLL a 35 ms: con il ritardo dei timer di Windows (fino a ~30 ms) il caso peggiore resta sotto i ~70 ms
+// Quello che può cambiare il disegno sveglia il ciclo subito (wakeLoop): markDirty, drawSoon, live, il mouse
+// sull'ufficio, tasti, clic e rotella, la finestra che torna visibile. Mai più di un fotogramma chiesto e un timer.
+// Atrio, area relax e seminterrato restano a ogni fotogramma
+const LOOP_POLL = 35;
+// con il risparmio energetico (P5): dal fotogramma disegnato al prossimo dei 15 al secondo, meno un giro dello schermo
+// (il fotogramma chiesto allo scadere arriva al giro dopo; se arriva prima, frameGate lo rimanda)
+const energyGap = () => officeFrameDue.wait(ENERGY_FPS);
+const loop = { raf: 0, timer: 0, inFrame: false, resume: '', force: false };
+function loopRaf() { if (!loop.raf) loop.raf = requestAnimationFrame(frame); }
+function wakeLoop() {
+  if (loop.inFrame || !loop.timer) return; // il ciclo gira già: decide la fine del giro
+  clearTimeout(loop.timer); loop.timer = 0;
+  // con il risparmio energetico il prossimo fotogramma permesso può essere più in là: si aspetta quello con il timer,
+  // invece di chiedere fotogrammi che frameGate rimanderebbe a ogni giro dello schermo (il mouse che si muove, P5)
+  const now = performance.now(), w = energy && !loop.force ? officeFrameDue.left(now) : 0;
+  if (w > 0) { pauseLoop(now + w, loop.resume || 'covered'); return; }
+  loopRaf();
+}
+// kind: 'still' = sul piano non si muoveva niente (il primo giro dopo vale un fotogramma); 'covered' = coperto, qualcuno
+// può camminare (il primo giro dopo vale il tempo passato, fino a 100 ms)
+function pauseLoop(until, kind) {
+  loop.resume = kind;
+  loop.timer = setTimeout(() => { loop.timer = 0; loopRaf(); }, Math.max(0, Math.ceil(until - performance.now())));
+}
+function redrawAt(ms) { if (ms < redraw.next) redraw.next = ms; }
+function tk(t, n) { redrawAt((Math.floor(t / n) + 1) * n); return t / n; }
+// come tk, per le animazioni solo decorative: con il risparmio energetico (P5) restano ferme al primo scatto e non
+// chiedono ridisegni
+function deco(t, n) { return energy ? 0 : tk(t, n); }
+function live() { redraw.live = true; wakeLoop(); }
+function markDirty() { redraw.dirty = true; wakeLoop(); }
+// la scena come la si vede: se cambia, si ridisegna subito. Con gli stati a tempo (festa, fastidio, richiamo, paura, "!?")
+// che cominciano e finiscono, la porta dell'ascensore, le lavagne che si scrivono e il minuto dell'orologio a muro
+function sceneSig(t) {
+  let sg = viewSid + '|' + zoom + '|' + W + 'x' + H + '|' + dress.sig + '|' + isNight() + '|' + hoverId + '|' + focusId + '|' + (elevUntil > t) + '|' + Math.floor(Date.now() / 60000);
+  for (const k in boards) { const b = boards[k]; sg += '|b' + k + ':' + b.progress + ',' + !!b.down + ',' + (b.liftT || 0); }
+  for (const [id, c] of chars) {
+    const g = groundFor(c) || {};
+    sg += '|' + id + ':' + Math.round(c.x) + ',' + Math.round(c.y) + ',' + c.phase + ',' + c.dir + ',' + Math.round(c.alpha * 50) + (c.moving ? 'm' : '') +
+      (c.cheerUntil > t ? 'C' : '') + (c.annoyedUntil > t ? 'A' : '') + (c.scoldedUntil > t ? 'S' : '') + (c.sweatUntil > t ? 'W' : '') +
+      (c.stamp && c.stamp.until > t ? 'T' + c.stamp.from : '') + (g.bang > t ? 'B' : '') + (g.puzzled ? 'P' : '') + (g.claim ? 'G' + g.claim.status : '');
+  }
+  for (const n of npcs) sg += '|' + n.npc + ':' + Math.round(n.x) + ',' + Math.round(n.y) + ',' + n.state + ',' + n.phase + ',' + n.dir + ',' + Math.round((n.alpha == null ? 1 : n.alpha) * 50) + (n.moving ? 'm' : '') + (n.speech || '');
+  return sg;
+}
+// il mouse sull'ufficio (la tela, o i fumetti e le bacheche sopra): con il Libro o le squadre aperti di lato, per un
+// secondo si torna a disegnare a ogni fotogramma
+let officePoke = -1e9;
+for (const el of [canvas, overlay]) for (const ev of ['mousemove', 'mousedown', 'wheel']) el.addEventListener(ev, () => { officePoke = performance.now(); wakeLoop(); }, { passive: true });
+// il ciclo fermo (P4 #11) si sveglia subito: il mouse che lascia la tela (si toglie l'evidenziato), tasti, clic e rotella
+// ovunque (mappa, pannelli, scorciatoie, zoom), la finestra che torna visibile
+canvas.addEventListener('mouseleave', wakeLoop);
+for (const ev of ['keydown', 'pointerdown', 'click', 'wheel']) window.addEventListener(ev, wakeLoop, { capture: true, passive: true });
+document.addEventListener('visibilitychange', wakeLoop);
+// il piano è fermo: nessuno cammina, compare o sfuma, niente coriandoli (P4 #11)
+function floorStill() {
+  if (confetti.length) return false;
+  for (const c of chars.values()) if (c.moving || (c.path && c.path.length) || c.errand || c.fading || c.fadeAway || c.teleport || c.fadeOut || (c.alpha < 1 && c.phase !== 'leave')) return false;
+  for (const n of npcs) if (n.moving || n.path.length || n.fading || n.alpha < 1) return false;
+  return true;
+}
+// il prossimo fotogramma disegna anche se l'ufficio va a un fotogramma al secondo: la tela è stata svuotata da una nuova
+// misura, o si è cambiato piano
+// La tela cambiata di misura è vuota: il prossimo fotogramma disegna senza aspettare il limite dei 60 (o dei 15 con il
+// risparmio energetico), così lo schermo non mostra mai la tela vuota (P7, V-1)
+function drawSoon() { frame.coveredDraw = -1e9; redraw.dirty = true; loop.force = true; wakeLoop(); }
 function frame(t) {
-  const dt = Math.min(0.05, (t - lastT) / 1000);
+  loop.raf = 0;
+  const resumed = loop.resume; // si riparte da una pausa del ciclo (P4 #11)
+  loop.resume = '';
+  // un fotogramma forzato (la tela svuotata) passa comunque, ma il limite lo conta: la sua stima del giro resta giusta
+  const forced = loop.force; loop.force = false;
+  const due = officeFrameDue(t, !!resumed || forced);
+  if (!forced && !due) {
+    const w = energy ? officeFrameDue.left(t) : 0; // risparmio energetico: si aspetta il prossimo fotogramma permesso con un timer
+    if (w > 0) pauseLoop(t + w, resumed || 'covered'); else loopRaf();
+    return;
+  }
+  // dopo una pausa a piano fermo il primo passo vale un fotogramma (non si è mosso niente, niente da recuperare); dopo
+  // una pausa da coperto vale il tempo passato, fino a 100 ms, così chi cammina sotto la mappa non rallenta
+  // A 15 fotogrammi al secondo (risparmio energetico, P5) un passo vale ~67 ms: il tetto dei 50 ms rallenterebbe chi cammina
+  const dt = resumed === 'still' ? 1 / 60 : Math.min(resumed || energy ? 0.1 : 0.05, Math.max(0, t - lastT) / 1000);
   lastT = t;
+  loop.inFrame = true;
+  let pause = 0, pauseKind = '';
   updateDress(t);
-  ctx.clearRect(0, 0, W, H);
+  // l'ufficio non si vede: lo copre la mappa della realtà (resta solo il bordo di 8 px) o la finestra è nella striscia
+  // mini, che nasconde #middle. Lo stato va avanti (chi cammina arriva dove deve), il disegno no: si riprende alla chiusura.
+  // Un fotogramma al secondo sì: se la finestra cambia misura, il bordo intorno alla mappa non resta nero.
+  // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
+  // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
+  const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || side;
+  const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
+  if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
   if (viewSid === 'archive') {
-    drawBasement(t);
+    if (!unseen) { ctx.clearRect(0, 0, W, H); drawBasement(t); }
   } else if (viewSid === 'relax') {
     if (relax) {
       updateRelax(dt, t);
-      drawRelax(t);
-      for (const n of relax.npcs) { const it = updateBalloon(n); if (it) items.push(it); }
-      placeBalloons(items);
+      if (!unseen) {
+        ctx.clearRect(0, 0, W, H);
+        drawRelax(t);
+        for (const n of relax.npcs) { const it = updateBalloon(n); if (it) items.push(it); }
+        placeBalloons(items);
+      }
     }
   } else if (floor && viewSid) {
     update(dt, t);
     updateNpcs(dt, t);
     updateConfetti(dt);
-    drawFloorScene(t);
-    updateBoardLabels();
-    for (const c of chars.values()) { const it = updateBalloon(c); if (it) items.push(it); }
-    for (const n of npcs) { if (n.npc === 'cat') continue; const it = updateBalloon(n); if (it) items.push(it); }
-    placeBalloons(items);
+    if (confetti.length) live();
+    if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa o pannello chiusi, striscia mini lasciata
+    let sig = '', changed = false;
+    if (!unseen && (covered || redraw.dirty || redraw.live || t >= redraw.next || t - redraw.at >= 250 || (sig = sceneSig(t)) !== redraw.sig)) {
+      const sg = sig || sceneSig(t);
+      changed = sg !== redraw.sig;
+      redraw.sig = sg;
+      redraw.dirty = redraw.live = false; redraw.next = Infinity; redraw.at = t;
+      ctx.clearRect(0, 0, W, H);
+      drawFloorScene(t);
+      updateBoardLabels();
+      for (const c of chars.values()) { const it = updateBalloon(c); if (it) items.push(it); }
+      for (const n of npcs) { if (n.npc === 'cat') continue; const it = updateBalloon(n); if (it) items.push(it); }
+      placeBalloons(items);
+    }
     if (t - lastList > 1000) { lastList = t; if (roomListKey) renderRoomList(); }
+    // P4 #11: il ciclo si ferma fino al prossimo appuntamento. Coperto: fino al disegno del secondo dopo, con il controllo
+    // ogni LOOP_POLL ms. Scoperto: solo se niente è vivo o si muove e la scena non è cambiata in questo giro
+    const toSec = 1000 - Date.now() % 1000; // il secondo dell'orologio della barra
+    const poll = energy ? energyGap() : LOOP_POLL; // con il risparmio energetico il controllo va al passo dei 15 fotogrammi
+    if (covered) { pause = Math.min(frame.coveredDraw + 1000, t + poll, t + toSec); pauseKind = floorStill() ? 'still' : 'covered'; }
+    else if (!redraw.live && !redraw.dirty && !changed && !transitioning && floorStill()) {
+      pause = Math.min(redraw.next, redraw.at + 250, t + poll, t + toSec);
+      if (energy) pause = Math.max(pause, t + energyGap()); // due scatti vicini non superano i 15 fotogrammi al secondo
+      pauseKind = 'still';
+    }
+    if (pause && pause - t < 20) pause = 0; // il prossimo disegno è entro un fotogramma da 60 Hz: tanto vale non fermarsi
   } else if (!viewSid) {
-    drawLobby(t);
+    if (!unseen) { ctx.clearRect(0, 0, W, H); drawLobby(t); }
   }
+  // Risparmio energetico (P5): anche quando qualcosa si muove il ciclo non chiede un fotogramma a ogni giro dello schermo
+  // (fino a 240 al secondo, scartandone 15 su 16) ma si ferma fino al prossimo dei 15 al secondo, come la pausa di P4 #11.
+  // Si riparte con il tempo vero trascorso ('covered'): chi cammina non rallenta
+  if (energy && !pause) { pause = t + energyGap(); pauseKind = 'covered'; }
   if (t - (frame.sweep || 0) > 1000) { frame.sweep = t; sweepBalloons(); }
-  $('#clock').textContent = new Date().toLocaleTimeString(LOCALE);
-  requestAnimationFrame(frame);
+  const sec = Math.floor(Date.now() / 1000); // l'orologio della barra: una volta al secondo, non a ogni fotogramma
+  if (sec !== frame.sec) { frame.sec = sec; $('#clock').textContent = new Date().toLocaleTimeString(LOCALE); }
+  loop.inFrame = false;
+  if (pause) pauseLoop(pause, pauseKind); else loopRaf();
 }
 
 // ================================================================ comandi
@@ -3126,7 +3344,7 @@ function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
 function toggleHelp() { $('#help').hidden = !$('#help').hidden; }
-function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); }
+function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); markDirty(); }
 function toggleFollow() { follow = !follow; save('follow', follow); updateHud(); }
 function setZoom(z) { zoom = Math.max(0.5, Math.min(2.5, z)); save('zoom', zoom); if (snap) reconcile(); }
 async function togglePin() {
@@ -3175,7 +3393,36 @@ function toggleWidget(force) {
   widgetOn = typeof force === 'boolean' ? force : !widgetOn;
   document.body.classList.toggle('widget', widgetOn);
   if (isApp && window.officeApp.setWidget) window.officeApp.setWidget(widgetOn);
+  energyCheck(); // in Automatico la striscia mini accende il risparmio energetico
   renderWidget();
+}
+
+// ---- risparmio energetico (P5 di docs/plans/2.16-performance.md, contratto in docs/plans/2.16-energy-contract.md)
+// Acceso: l'ufficio a 15 fotogrammi al secondo, cielo sereno alle finestre (niente pioggia, neve, temporale, nebbia o
+// nuvole che si muovono; i vestiti restano), niente coriandoli (lo striscione e i suoni della festa restano), ferme le
+// animazioni solo decorative (deco: pacchetti sui cavi, nuvole, stelle e luci della città alle finestre, la "Z" del gatto,
+// battiti di ciglia, fumo del caffè, scintille dei supereroi e dei monitor spenti, lucine dell'albero). Resta tutto quello
+// che dice qualcosa: chi cammina dove, stati, fumetti, avvisi, lavagne, ascensore, stati a tempo.
+// La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
+let battery = null; // dalla shell: true a batteria, false alla presa, null non si sa (browser, Linux, macOS senza supporto)
+let energy = false; // l'ultimo energyOn(), letto dal disegno
+function energyOn() {
+  const m = (snap && snap.settings && snap.settings.energySaving) || 'auto';
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  return widgetOn || battery === true; // Automatico: nella striscia mini, o a batteria quando il sistema lo dice
+}
+window.platypusEnergy = energyOn;
+// a ogni cambio (opzione, striscia mini, batteria) il ciclo si sveglia e ridisegna
+function energyCheck() { const on = energyOn(); if (on !== energy) { energy = on; markDirty(); } }
+function onPower(p) { battery = p && typeof p.battery === 'boolean' ? p.battery : null; energyCheck(); }
+// la batteria dalla shell (Electron e Tauri: officeApp.getPower); senza eventi (onPower) si richiede ogni minuto
+function watchPower() {
+  const app = window.officeApp;
+  if (!isApp || !app.getPower) return; // browser o shell più vecchia: battery resta null
+  const ask = () => { try { Promise.resolve(app.getPower()).then(onPower, () => {}); } catch {} };
+  ask();
+  if (app.onPower) app.onPower(onPower); else setInterval(ask, 60000);
 }
 function renderWidget() {
   const el = $('#widget');
@@ -3241,7 +3488,7 @@ const SETTINGS_GROUPS = [
   [tr('COSTI E REPORT'), ['pricePerMTok', 'reportHour']],
   [tr('LIBRO DELLA BOTTEGA'), ['bottegaLearn', 'elderEnabled']],
   [tr('PAURA E CICATRICI'), ['fearEnabled']],
-  [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'outfits', 'weatherCity']],
+  [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'energySaving', 'outfits', 'weatherCity']],
   [tr('LINGUA E CARTELLE'), ['lang', 'claudeDirs', 'coworkDirs']],
 ];
 function settingRow(k, st) {
@@ -3252,6 +3499,12 @@ function settingRow(k, st) {
   if (k === 'lang') return `<label title="${esc(tr('Lingua dell\'ufficio'))}"><span>${esc(tr('Lingua'))}</span><select name="lang">` +
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
+  if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
+    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente meteo alle finestre, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
+    return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
+      [['auto', tr('Automatico')], ['on', tr('Acceso')], ['off', tr('Spento')]]
+        .map(([v, l]) => `<option value="${v}" ${(st.energySaving || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + `</select></label><p class="note">${esc(hint)}</p>`;
+  }
   return '';
 }
 function settingsGroupsHtml(st) {
@@ -3372,6 +3625,7 @@ function toggleSettings() {
     for (const [k] of SETTINGS_CHECKS) body[k] = box.querySelector(`input[name=${k}]`).checked;
     for (const [k] of SETTINGS_TEXTS) body[k] = box.querySelector(`input[name=${k}]`).value;
     body.lang = box.querySelector('select[name=lang]').value;
+    body.energySaving = box.querySelector('select[name=energySaving]').value;
     for (const sel of box.querySelectorAll('select[data-fb]')) body[sel.name] = sel.value;
     if (window.embedOptionsCollect) embedOptionsCollect(box, body);
     const r = await api('/api/settings', body);
@@ -3393,6 +3647,7 @@ $('#btn-min').onclick = () => isApp && window.officeApp.minimize();
 function showMaximized(on) { $('#btn-max').classList.toggle('on', !!on); }
 $('#btn-max').onclick = async () => {
   if (!isApp || !window.officeApp.toggleMaximize) return;
+  if (widgetOn) toggleWidget(false); // dalla mini anche la pagina torna all'ufficio (la shell esce dalla mini da sé)
   showMaximized(await window.officeApp.toggleMaximize());
 };
 $('#btn-close').onclick = () => isApp && window.officeApp.close();
@@ -3449,8 +3704,9 @@ window.addEventListener('resize', () => { if (snap) reconcile(); });
   if (isApp && window.officeApp.onMaximized) window.officeApp.onMaximized(showMaximized);
   if (isApp && !window.officeApp.toggleMaximize) $('#btn-max').hidden = true; // shell più vecchia
   if (isApp && window.officeApp.onGoto) window.officeApp.onGoto(sid => { if (sessionById(sid)) goTo(sid); });
+  watchPower(); // senza aspettare: la risposta arriva quando arriva (P5)
   try { await Promise.all([document.fonts.load('10px PS2P'), document.fonts.load('16px VT')]); } catch {}
   layoutLobby();
   connect();
-  requestAnimationFrame(frame);
+  loopRaf();
 })();

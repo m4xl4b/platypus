@@ -9,6 +9,7 @@ const COMMANDS: &[&str] = &[
     "get_pin",
     "set_counts",
     "set_widget",
+    "office_power",
     "report",
 ];
 

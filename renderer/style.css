@@ -251,7 +251,7 @@ body.crt #crt-fx {
   background:
     repeating-linear-gradient(to bottom, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
     radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.45) 100%);
-  mix-blend-mode: multiply;
+  /* niente mix-blend-mode: multiply: con sorgenti nere e trasparenti dà lo stesso colore della fusione normale, ma costava un passaggio in più alla GPU a ogni fotogramma (P4 #7 di docs/plans/2.16-performance.md) */
 }
 
 /* ticker */

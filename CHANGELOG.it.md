@@ -4,6 +4,46 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.16.0: più leggero
+
+Un ufficio in pixel art non dovrebbe tenere occupato un computer. La 2.16 non aggiunge quasi niente che si veda: fa le stesse cose con molto meno. L'ufficio ora usa una frazione della CPU che usava, un po' meno memoria e un decimo del traffico tra il motore e la finestra; e una nuova modalità di risparmio energetico lo alleggerisce ancora nella modalità mini e a batteria.
+
+- **L'ufficio disegna solo quando qualcosa cambia.** Su un piano dove nessuno si muove, ridisegna solo quando tocca al passo successivo di un'animazione, e nel frattempo si ferma invece di ridisegnare lo stesso quadro a ogni aggiornamento dello schermo.
+- **Circa 60 fotogrammi al secondo sugli schermi veloci.** L'ufficio e la mappa della realtà disegnavano a ogni aggiornamento dello schermo, fino a 240 volte al secondo; ora circa 60 (qualcosa in più sugli schermi a 144 e 165 Hz, come prima a 100 Hz o meno). I personaggi camminano alla stessa velocità. La rotazione del cubo e della bolla della mappa e l'ondeggiare dei coriandoli dipendevano dallo schermo e andavano fino a quattro volte più veloci sugli schermi veloci; ora vanno alla stessa velocità dappertutto, quella di uno schermo a 60 Hz.
+- **La mappa della realtà, il Libro e la modalità mini costano molto meno.** L'ufficio non viene più disegnato sotto la mappa aperta né mentre la modalità mini lo nasconde (il bordino attorno alla mappa si ridisegna una volta al secondo). Nella mappa disegnano a ogni fotogramma solo il cubo e la bolla che ruotano; gli altri grafici si ridisegnano quando qualcosa in loro cambia, o una volta al secondo.
+- **Pioggia e neve a 10 fotogrammi al secondo** (scelta di Max), con la stessa velocità di caduta; un piano sotto la pioggia non si ridisegna più a ogni fotogramma. Il lampo del temporale dura 100 ms invece di 90.
+- **Accanto al Libro o al pannello SQUADRE, l'ufficio si ridisegna una volta al secondo** (scelta di Max). Torna a pieno ritmo per un secondo quando il mouse ci passa sopra, subito dopo un ridimensionamento o un cambio di piano, e quando il pannello si chiude.
+- **Il motore manda solo quello che è cambiato.** La finestra riceve lo stato intero una volta, quando si collega, e poi solo le differenze, invece dello stato intero circa due volte al secondo: il traffico con la demo piena passa da 82,5 a circa 8 KB/s. Senza nessuna finestra collegata, non prepara proprio niente.
+- **L'osservatore dei transcript non rilegge più tutto.** Rileggeva i dettagli di ogni sottoagente mai seguito ogni 2,5 secondi e rielencava ogni cartella di sessione ogni 4: con migliaia di vecchie sessioni sul disco poteva prendere più del 10% di un core e fermare il motore per un quarto di secondo ogni volta. Ora legge solo quello che può essere cambiato (in una prova con 3000 vecchie sessioni, 10–14% → 2,5–5,6% di un core, fermate 236–270 → 22–26 ms). Un caso è più lento, accettato da Max: una vecchia sessione ripresa senza l'elenco delle sessioni attive (Claude Code vecchio, WSL, una seconda cartella di Claude), quando il sistema perde l'avviso di modifica del file, può metterci fino a 30 secondi a comparire invece di circa 2. Claude Code recente scrive l'elenco delle sessioni attive, e allora la sessione compare entro 5 secondi.
+- **L'hook di Stop risponde prima.** Prima di giudicare un turno, l'hook di feedback leggeva ogni transcript seguito; ora legge solo la sua sessione: circa 1 ms invece di 11–100 ms, secondo quanti file sono seguiti. In una seconda cartella di Claude e in Cowork ora giudica il turno anche sulle sue ultimissime righe, pure quando l'osservatore dei file è in ritardo.
+- **Risparmio energetico**, in OPZ → VITA D'UFFICIO → *Risparmio energetico*: *Automatico* (di base), *Acceso* o *Spento*. Quando è acceso, l'ufficio disegna al massimo 15 fotogrammi al secondo; niente meteo alle finestre; niente coriandoli (lo striscione, le braccia alzate e il suono restano); le animazioni decorative stanno ferme (i pacchetti sui cavi, le nuvole, le stelle e le luci della città di notte, i battiti di ciglia, il vapore del caffè, i luccichii, le luci dell'albero di Natale); tutto quello che ti dice qualcosa continua a muoversi (le persone, gli stati, i monitor, i fumetti, gli allarmi, le lavagne, l'ascensore). La mappa della realtà si aggiorna ogni 6 secondi invece che ogni 2 e disegna al massimo 15 fotogrammi al secondo. *Automatico* lo accende nella modalità mini e, se il sistema lo dice, quando il computer va a batteria (Electron su ogni sistema, il guscio Tauri solo su Windows). Con la demo piena abbassa ancora la CPU di circa il 40% (47,7 → 27,1% di un core).
+- **Correzioni alla modalità mini.** Nel guscio Tauri entrare nella modalità mini non blocca più la finestra (si bloccava dalla 2.12). In tutti e due i gusci il pulsante di ingrandimento sulla striscia mini ora riporta l'ufficio intero, non solo la finestra intera.
+- **Per chi sviluppa:**
+  - `npm run perf` misura la finestra su scenari fissi (idle, busy, map, mind, book, hidden, widget, energy, energy-busy, soak, o il motore da solo), con un seme fisso, 3 giri e la mediana: memoria e CPU per processo, fotogrammi, traffico SSE, event loop, primo disegno. Gira isolato (porta, cartella dei dati e home temporanea sue) e scrive un file JSON e una tabella markdown. Vedi la sezione Prestazioni di [docs/ARCHITETTURA.md](docs/ARCHITETTURA.md#prestazioni);
+  - `npm test` ora comprende un budget: il motore fa girare la demo piena per 60 secondi e fallisce se lo stato, il traffico, la memoria o il ritardo dell'event loop vanno ben sopra quelli di oggi. Ci mette circa 70 s invece di 40;
+  - la CI ha un job `perf` su Windows che fa girare lo scenario busy, salva le tabelle e le confronta con `docs/plans/perf-reference.json`; per ora avvisa soltanto, finché il riferimento non ha i numeri delle macchine di GitHub;
+  - `/events` manda lo stato intero alla connessione e poi eventi `patch`; li applica `src/core/state-patch.js` (servito come `/state-patch.js`);
+  - `PLATYPUS_NO_WSL=1` salta le sessioni di WSL, e con `PLATYPUS_DATA_DIR` impostata Electron non riscrive più il collegamento nel menu Start, così le prove isolate lasciano stare quelli veri.
+
+**Prima e dopo**, misurato con `npm run perf` sullo stesso portatile Windows (Ryzen 9 9955HX, schermo a 240 Hz), Electron, la demo con un seme fisso, 3 giri, mediana. La CPU è in % di un core per tutta l'app (motore, finestra, GPU), quindi sopra il 100% usa più di un core.
+
+| | 2.15 | 2.16 |
+|---|---|---|
+| CPU, finestra ferma, niente in movimento | 84,0% | 9,0% |
+| CPU, demo piena | 137,1% | 47,7% |
+| CPU, mappa della realtà aperta | 167,2% | 34,4% |
+| CPU, Libro aperto | 140,5% | 22,5% |
+| CPU, modalità mini | 79,2% | 8,6% |
+| CPU, finestra ridotta a icona | 6,8% | 6,7% |
+| Traffico motore → finestra, demo piena | 82,5 KB/s | 8,4 KB/s |
+| Memoria, demo piena | 576,5 MB | 534,5 MB |
+
+- **Che cosa non è stato raggiunto, o non è stato misurato:**
+  - **La memoria è scesa meno di quanto sperato.** Una finestra Electron vuota prende già circa 350 MB, e quasi tutto quello che Platypus aggiunge è memoria del motore del browser per disegnare, non dati di Platypus (pochi MB); l'obiettivo è stato rivisto da −12% a −5%.
+  - **Con niente in movimento**, la finestra e il suo processo GPU prendono ancora qualche % di un core su uno schermo a 240 Hz, circa il 7,5%; l'obiettivo del 5% si raggiunge solo con il risparmio energetico acceso (4,3%). Ridotta a icona è il 4,5% invece del 4% sperato: il solo processo GPU tiene circa il 2–3%, qualunque cosa faccia la pagina.
+  - **La memoria in una sessione lunga** non è stata misurata: la prova di 30 minuti che mostrerebbe una crescita lenta è stata rimandata.
+  - Il guscio Tauri usa la stessa pagina e lo stesso motore, quindi valgono gli stessi cambiamenti; è stato misurato una volta con la demo piena, con un metodo più semplice di quello della tabella: 38,9% di CPU, 638 MB (solo indicativo). Il risparmio energetico in Tauri non è ancora stato provato a batteria.
+
 ## 2.15.0: l'interruzione
 
 La 2.14 ha insegnato a Platypus a vedere le azioni difficili da disfare e ad avvisare. La 2.15 gli lascia fermare la mano, se vuoi, progetto per progetto.

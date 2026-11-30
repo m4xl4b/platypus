@@ -1,7 +1,7 @@
 'use strict';
 // Platypus — finestra desktop (Electron) + icona nella barra di sistema.
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, dialog, nativeImage, Notification, net } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, dialog, nativeImage, Notification, net, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // il Node.js dentro Electron (44: Node 24) va sempre bene; un Electron più vecchio messo a mano no, e lo si dice
@@ -24,6 +24,8 @@ const { tr, trn } = require('./i18n');
 // blocco "una sola istanza", che dipende da questa cartella: così non si scontra con il Platypus già aperto.
 if (process.env.PLATYPUS_DATA_DIR) { try { app.setPath('userData', path.join(require('./paths').dataDir(), 'electron')); } catch {} }
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+// harness di prestazioni (scripts/perf, piano 2.16): le sonde si caricano solo se le chiede lui, altrimenti niente
+if (process.env.PLATYPUS_PERF) { try { require('../scripts/perf/probe-main').attach(); } catch (e) { console.error('[perf] ' + e.message); } } // nell'app impacchettata scripts/ non c'è
 app.setAppUserModelId('com.platypus.desktop');
 // Windows: un CLSID fisso per le notifiche, scritto anche nel collegamento del menu Start (ensureStartMenuShortcut).
 // Senza, Electron ne inventa uno a ogni avvio e crea un suo collegamento "Electron.lnk" con lo stesso ID e
@@ -190,6 +192,17 @@ function toggleMaximize() {
   return win.isMaximized();
 }
 
+// ---------------------------------------------------------------- batteria
+// Il risparmio energetico "Automatico" si accende quando il computer va a batteria (P5 di docs/plans/2.16-performance.md,
+// docs/plans/2.16-energy-contract.md): la pagina lo chiede con getPower() e riceve i cambi come office:power.
+// null = non si sa (app non ancora pronta, sistema che non lo dice).
+function powerState() {
+  if (!app.isReady()) return { battery: null };
+  try { return { battery: !!powerMonitor.isOnBatteryPower() }; } catch { return { battery: null }; }
+}
+// la mini (widget) è la stessa finestra: basta mandarlo a win
+function sendPower(battery) { if (win && !win.isDestroyed()) win.webContents.send('office:power', { battery }); }
+
 // ---------------------------------------------------------------- report giornaliero
 function openReport() { shell.openExternal(`http://127.0.0.1:${core.port}/report`); }
 // ---------------------------------------------------------------- hook di Claude Code
@@ -291,7 +304,9 @@ function canNotify() { return !process.env.PLATYPUS_SNAPSHOT && Notification.isS
 // Su Windows i toast di un'app non installata compaiono solo se esiste un collegamento
 // nel menu Start con lo stesso AppUserModelID: lo creiamo una volta (comodo anche per avviarla).
 function ensureStartMenuShortcut() {
-  if (process.platform !== 'win32') return;
+  // con PLATYPUS_DATA_DIR (prove, loop, harness) mai: su Windows app.getPath('appData') non legge %APPDATA%,
+  // quindi anche con una casa temporanea si riscriverebbe il collegamento vero (che resta valido per le notifiche)
+  if (process.platform !== 'win32' || process.env.PLATYPUS_DATA_DIR) return;
   try {
     const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
     const lnk = path.join(programs, 'Platypus.lnk');
@@ -318,6 +333,7 @@ ipcMain.on('office:close', () => { quitting = true; app.quit(); });
 ipcMain.handle('office:togglePin', () => setPin(!pinState()));
 ipcMain.handle('office:getPin', () => pinState());
 ipcMain.on('office:setWidget', (_e, on) => setWidget(!!on));
+ipcMain.handle('office:getPower', () => powerState());
 ipcMain.on('office:counts', (_e, c) => {
   const prevWaiting = counts.waiting;
   const changed = JSON.stringify(c) !== JSON.stringify(counts);
@@ -363,6 +379,8 @@ app.whenReady().then(async () => {
   core.state.on('lang', () => buildTrayMenu()); // lingua cambiata nelle opzioni
   createWindow();
   createTray();
+  powerMonitor.on('on-battery', () => sendPower(true));
+  powerMonitor.on('on-ac', () => sendPower(false));
   if (process.env.PLATYPUS_SNAPSHOT) { // solo per test automatici
     setTimeout(async () => {
       try {

@@ -93,6 +93,7 @@ const DEFAULT_SETTINGS = {
   coworkDirs: '',       // cartelle extra dove cercare le sessioni Cowork (separate da ;)
   claudeDirs: '',       // altre cartelle di configurazione di Claude Code (es. dentro WSL), separate da ;
   lang: 'auto',         // lingua: auto (quella del sistema), it, en
+  energySaving: 'auto', // risparmio energetico dell'ufficio: auto (striscia mini o a batteria), on, off (2.16, docs/plans/2.16-energy-contract.md)
   // significato con gli embedding (vedi embed/): auto | ollama | onnx | tfidf; Ollama solo su loopback.
   // Di base automatico (deciso da Max il 2026-11-18, dopo che sei modelli di Ollama hanno battuto il TF-IDF con
   // scripts/embed-eval.js): un Ollama locale se risponde, poi l'ONNX se installato, altrimenti il lessicale
@@ -218,6 +219,7 @@ class OfficeState extends EventEmitter {
       else if (typeof DEFAULT_SETTINGS[k] === 'string') {
         const str = String(v ?? '').replace(/[<>"]/g, '').trim().slice(0, LONG_STRINGS[k] || 40);
         if (k === 'lang') { this.settings.lang = str === 'auto' || i18n.LANGS[str] ? str : 'auto'; continue; }
+        if (k === 'energySaving') { this.settings.energySaving = ['auto', 'on', 'off'].includes(str) ? str : 'auto'; continue; }
         if (Object.values(feedback.FEATURES).includes(k)) { this.settings[k] = feedback.cleanMode(k, str); continue; }
         if (embedOpts.SETTINGS.includes(k)) { this.settings[k] = embedOpts.cleanSetting(k, str, this.settings[k]); continue; }
         this.settings[k] = str || (k === 'pestName' || k === 'hrName' ? DEFAULT_SETTINGS[k] : '');

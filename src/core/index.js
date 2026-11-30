@@ -37,6 +37,7 @@ const worldmap = require('./worldmap');
 const semantic = require('./semantic');
 const { Embedder } = require('./embed');
 const grounding = require('./grounding');
+const statePatch = require('./state-patch');
 const surprise = require('./surprise');
 const { Bottega, digest, hints, renderSection, projectKey, normDir } = require('./bottega');
 const claudemd = require('./claudemd');
@@ -162,7 +163,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // o in PLATYPUS_CLAUDE_DIRS, e su Windows le distribuzioni WSL accese (\\wsl.localhost\<distro>\home\<utente>\.claude)
   const extraWatchers = new Map();
   async function wslClaudeDirs() {
-    if (process.platform !== 'win32') return [];
+    // PLATYPUS_NO_WSL=1: le prove isolate (casa temporanea, harness di prestazioni) non leggono le sessioni vere in WSL
+    if (process.platform !== 'win32' || process.env.PLATYPUS_NO_WSL === '1') return [];
     const out = await new Promise(res => require('child_process').execFile('wsl.exe', ['-l', '--running', '-q'], { timeout: 5000, windowsHide: true, encoding: 'buffer' },
       (err, buf) => res(err ? '' : Buffer.from(buf).toString('utf16le').replace(/\0/g, ''))));
     const dirs = [];
@@ -278,8 +280,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     feedbackStats.calls++;
     try {
       const ev = j && j.hook_event_name;
-      // a fine turno le ultime righe del transcript possono non essere ancora lette: servono per giudicare il turno
-      if (ev === 'Stop' || ev === 'SubagentStop') { try { watcher.pollTracked(); } catch {} }
+      // a fine turno le ultime righe del transcript possono non essere ancora lette: servono per giudicare il turno.
+      // Solo i file della sessione dell'hook, in ogni cartella che seguiamo (altre installazioni e Cowork comprese):
+      // leggere tutti i file seguiti costava decine di ms con centinaia di file (P4 riga 10 di docs/plans/2.16-performance.md)
+      if (ev === 'Stop' || ev === 'SubagentStop') {
+        for (const w of [watcher, ...extraWatchers.values(), ...coworkWatchers.values()]) { try { w.pollSession(j.session_id); } catch {} }
+      }
       const s = (j && state.sessions.get(j.session_id)) || null;
       // la cartella del progetto è quella della sessione, se la conosciamo: quella dell'hook cambia quando l'agente fa cd
       cwd = (s && s.cwd) || (j && j.cwd) || '';
@@ -395,7 +401,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (Date.now() - hooksCache.t > 5000) hooksCache = { t: Date.now(), v: hooks.status({ base }), f: hooks.feedbackStatus({ base }), fo: hooks.feedbackOutdated({ base }) };
     return hooksCache.v;
   }
-  function payload() {
+  function fullState() {
     const snap = state.snapshot();
     snap.hooks.installed = hooksInstalled();
     snap.hooks.feedback = hooksCache.f; // gli hook di feedback, installati a parte
@@ -405,11 +411,28 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     snap.feedback = feedbackSaid;
     snap.replay = replay ? { key: replay.key } : null;
     snap.history = history.info();
-    return 'data: ' + JSON.stringify(snap) + '\n\n';
+    return snap;
   }
-  function broadcast(text) { for (const c of clients) c.write(text); }
-  state.on('change', () => broadcast(payload()));
-  const hb = setInterval(() => broadcast(payload()), 2000);
+  function broadcast(text) { for (const c of clients) c.write(text); sentAt = Date.now(); }
+  // Lo stream /events: lo stato intero solo a chi si collega, poi a tutti soltanto le differenze (evento "patch",
+  // src/core/state-patch.js, applicate dalla pagina). Lo stato intero è ~40 KB e cambia più volte al secondo, ma di solito
+  // in pochi campi di pochi agenti: così lo stream passa da ~84 a ~9 KB/s. "now" da solo non fa partire niente (la pagina
+  // guarda il suo orologio): viaggia insieme ai cambiamenti veri, come prima. Senza nessuno collegato non si prepara niente.
+  let sent = null, sentAt = 0; // l'ultimo stato mandato a tutti, già passato per JSON: la base delle differenze
+  function publish() {
+    if (!clients.size) { sent = null; return; }
+    const next = JSON.parse(JSON.stringify(fullState()));
+    if (!sent) { sent = next; return broadcast('data: ' + JSON.stringify(next) + '\n\n'); }
+    const d = statePatch.diff(sent, next);
+    sent = next;
+    if (!d || (!d.d && !d.r && Object.keys(d.s).every(k => k === 'now'))) return;
+    broadcast('event: patch\ndata: ' + JSON.stringify(d) + '\n\n');
+  }
+  state.on('change', publish);
+  const hb = setInterval(() => {
+    publish();
+    if (clients.size && Date.now() - sentAt > 15000) broadcast(': ping\n\n'); // la connessione resta viva anche se tutto è fermo
+  }, 2000);
   function sendReplayFrame(fr) { broadcast('event: replay\ndata: ' + JSON.stringify({ key: replay && replay.key, title: replay && replay.title, ...fr }) + '\n\n'); }
 
   // mappa della realtà di un agente (o di tutta la sessione): territorio + traiettoria
@@ -689,11 +712,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           // dal Libro della bottega: il replay parte poco prima del momento della prova, in pausa
           const at = Number(j.at);
           if (at > replay.start) { replay.seek(Math.max(0, (at - 5000 - replay.start) / Math.max(1, replay.end - replay.start))); replay.control('pause'); }
-          broadcast(payload());
+          publish();
           return json(res, 200, { ok: true, key: j.key });
         }
         if (!replay) return json(res, 409, { error: tr('Nessun replay in corso') });
-        if (j.action === 'stop') { replay.stop(); replay = null; broadcast('event: replay\ndata: null\n\n'); broadcast(payload()); return json(res, 200, { ok: true }); }
+        if (j.action === 'stop') { replay.stop(); replay = null; broadcast('event: replay\ndata: null\n\n'); publish(); return json(res, 200, { ok: true }); }
         replay.control(j.action, j.value);
         return json(res, 200, { ok: true });
       }
@@ -741,8 +764,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write('retry: 1500\n\n');
+      // chi è già collegato si mette in pari, poi il nuovo riceve lo stato intero da cui partono le differenze
+      publish();
+      if (!sent) sent = JSON.parse(JSON.stringify(fullState()));
       clients.add(res);
-      res.write(payload());
+      res.write('data: ' + JSON.stringify(sent) + '\n\n');
       if (replay) res.write('event: replay\ndata: ' + JSON.stringify({ key: replay.key, title: replay.title, ...replay.frame() }) + '\n\n');
       req.on('close', () => clients.delete(res));
       return;
@@ -755,6 +781,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       return res.end('window.AO_I18N=' + JSON.stringify({ lang, locale: i18n.localeTag(lang), dict: i18n.dict(lang), langs: i18n.LANGS }) + ';');
     }
     if (url.pathname === '/models.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(path.join(__dirname, 'models.js'))); } // nomi dei modelli, età e contesto: gli stessi del motore
+    if (url.pathname === '/state-patch.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(path.join(__dirname, 'state-patch.js'))); } // le differenze dello stream /events, le stesse del motore
     if (url.pathname === '/drift-rule.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return res.end(fs.readFileSync(path.join(__dirname, 'drift-rule.js'))); } // la regola della deriva, la stessa del motore
     if (url.pathname === '/api/settings') return json(res, 200, state.settings);
     if (url.pathname === '/api/store') return json(res, 200, storeInfo());

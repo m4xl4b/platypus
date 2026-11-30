@@ -4,7 +4,9 @@
 #  - "window": installs Electron like a user would, runs scripts/platform-test.js (shortcuts, autostart,
 #    osint, Cowork folders, in a temporary home), opens the app with the demo, takes a screenshot and
 #    saves it among the run's artifacts; on macOS it also checks the mini mode and screenshots the reality map
-# The two groups run independently, so a runner stuck in the queue on one system
+#  - "perf" (Windows only): the busy demo for 2 minutes with the perf harness, compared with
+#    docs/plans/perf-reference.json; it fails only on a big regression (plan 2.16, P6)
+# The groups run independently, so a runner stuck in the queue on one system
 # doesn't hold back the others. macOS uses Intel runners: the arm64 ones
 # (macos-latest) often never get a machine because of GitHub's capacity limits.
 # Actions are pinned to full commit hashes (a tag can be moved), with the version next to them.
@@ -107,4 +109,47 @@ jobs:
         with:
           name: snapshot-${{ runner.os }}
           path: snapshot-*.png
+          if-no-files-found: warn
+
+  # Regression guard of the 2.16 performance plan (P6). One run of the busy scenario (demo, the team floor, 2 minutes)
+  # with the harness (scripts/perf/run.js, Electron), never the soak; then scripts/perf/compare.js against the
+  # "ci-windows" profile of docs/plans/perf-reference.json: it fails only when a measure is more than +50% worse
+  # and above its floor. The runner has no GPU and a virtual display, so it cannot use the numbers of Max's machine:
+  # until "ci-windows" has its own numbers (seeded from this job's artifacts) the comparison only warns.
+  # Windows only, like the reference; nothing waits for this job. The Tauri shell is not measured here (tauri.yml).
+  perf:
+    name: Window · perf · busy (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # until "ci-windows" has its own numbers a failure of this job (the harness on a runner without a GPU) does not
+    # turn the run red: drop this line once the profile is seeded
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies like the launcher does
+        run: node scripts/launch.js --setup
+      # the harness isolates itself: its own port (47890), data in .platypus-dev/perf, a new temporary home per run
+      - name: Busy demo for 2 minutes with the perf harness (1 run)
+        shell: bash
+        run: npm run perf -- busy --runs 1 --out perf-out --note "CI $GITHUB_SHA"
+      - name: Compare with the reference (fails only on a big regression)
+        shell: bash
+        run: node scripts/perf/compare.js perf-out --profile ci-windows --out perf-out/compare.md
+      - name: Table in the run summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f perf-out/compare.md ]; then cat perf-out/compare.md >> "$GITHUB_STEP_SUMMARY"; else echo "no comparison table" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-busy-${{ runner.os }}
+          path: perf-out/
+          retention-days: 30
           if-no-files-found: warn

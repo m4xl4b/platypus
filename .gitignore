@@ -5,5 +5,7 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
-.claude/
+.claude/*
+!.claude/agents/
 .platypus-dev/
+.review/
