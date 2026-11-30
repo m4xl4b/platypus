@@ -467,7 +467,7 @@ function layoutLobby() {
   applySize(0);
   // altezza esatta della finestra: niente scorrimento nell'atrio
   H = Math.floor((stage.clientHeight || 500) / scale);
-  if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; }
+  if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; drawSoon(); }
   if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: '#E8B48A', hair: '#7E2553', style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
   receptionist.x = Math.round(W / 2) - 8;
   receptionist.y = H - 26;
@@ -3193,14 +3193,14 @@ const LOOP_POLL = 35;
 // con il risparmio energetico (P5): dal fotogramma disegnato al prossimo dei 15 al secondo, meno un giro dello schermo
 // (il fotogramma chiesto allo scadere arriva al giro dopo; se arriva prima, frameGate lo rimanda)
 const energyGap = () => officeFrameDue.wait(ENERGY_FPS);
-const loop = { raf: 0, timer: 0, inFrame: false, resume: '' };
+const loop = { raf: 0, timer: 0, inFrame: false, resume: '', force: false };
 function loopRaf() { if (!loop.raf) loop.raf = requestAnimationFrame(frame); }
 function wakeLoop() {
   if (loop.inFrame || !loop.timer) return; // il ciclo gira già: decide la fine del giro
   clearTimeout(loop.timer); loop.timer = 0;
   // con il risparmio energetico il prossimo fotogramma permesso può essere più in là: si aspetta quello con il timer,
   // invece di chiedere fotogrammi che frameGate rimanderebbe a ogni giro dello schermo (il mouse che si muove, P5)
-  const now = performance.now(), w = energy ? officeFrameDue.left(now) : 0;
+  const now = performance.now(), w = energy && !loop.force ? officeFrameDue.left(now) : 0;
   if (w > 0) { pauseLoop(now + w, loop.resume || 'covered'); return; }
   loopRaf();
 }
@@ -3249,12 +3249,17 @@ function floorStill() {
 }
 // il prossimo fotogramma disegna anche se l'ufficio va a un fotogramma al secondo: la tela è stata svuotata da una nuova
 // misura, o si è cambiato piano
-function drawSoon() { frame.coveredDraw = -1e9; wakeLoop(); }
+// La tela cambiata di misura è vuota: il prossimo fotogramma disegna senza aspettare il limite dei 60 (o dei 15 con il
+// risparmio energetico), così lo schermo non mostra mai la tela vuota (P7, V-1)
+function drawSoon() { frame.coveredDraw = -1e9; redraw.dirty = true; loop.force = true; wakeLoop(); }
 function frame(t) {
   loop.raf = 0;
   const resumed = loop.resume; // si riparte da una pausa del ciclo (P4 #11)
   loop.resume = '';
-  if (!officeFrameDue(t, !!resumed)) {
+  // un fotogramma forzato (la tela svuotata) passa comunque, ma il limite lo conta: la sua stima del giro resta giusta
+  const forced = loop.force; loop.force = false;
+  const due = officeFrameDue(t, !!resumed || forced);
+  if (!forced && !due) {
     const w = energy ? officeFrameDue.left(t) : 0; // risparmio energetico: si aspetta il prossimo fotogramma permesso con un timer
     if (w > 0) pauseLoop(t + w, resumed || 'covered'); else loopRaf();
     return;
