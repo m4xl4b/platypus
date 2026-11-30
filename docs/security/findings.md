@@ -44,14 +44,14 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 4. **SEC-PI-2 with SEC-MD-1 and SEC-MD-2** — M. One sanitiser for lessons and keys, and every value written as a safe code span; write exactly the previewed bytes.
 5. **SEC-HTTP-1 and SEC-HOOK-1** — M/L. Max approved the token on 2026-11-30.
 6. Mediums: SEC-SHELL-3, SEC-DATA-3, SEC-HTTP-2, SEC-SHELL-1 (S each, SHELL-1 identity check M).
-7. Cheap lows, in one pass per file: SEC-PI-1, SEC-MD-3, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2. SEC-SUPPLY-1..3 and SEC-MD-4 go with S5.
+7. Cheap lows, in one pass per file: SEC-PI-1, SEC-MD-3, SEC-DATA-6, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2. SEC-SUPPLY-1..3 and SEC-MD-4 go with S5.
 
 ## Decisions for Max
 
 1. **Decided by Max on 2026-11-30: yes, in S4.** **Per-install token** for the API (SEC-HTTP-1) and an answer the hooks can check (SEC-HOOK-1). For Max nothing changes if the office and the hooks take the token on their own: a random value in the data folder, readable only by him, sent by the page and by the hooks. Hooks already installed would be rewritten once at start, as the engine already does when they are outdated. It protects against other users on the same machine and against a process squatting the port; it does not protect against his own programs (out of scope).
 2. **Pinning the ONNX model** (SEC-SUPPLY-3) means a fixed revision and a hash check: upgrading the model becomes a code change.
 3. **Decided by Max on 2026-11-30.** SEC-SHELL-4 and the free-text part of SEC-DATA-2 are **accepted** for now, with the reasons in their rows, review on 2027-05-31. SEC-XSS-3 is **not** accepted: it is fixed in 2.17, where the visual review moves the panel styles into CSS classes and tokens; then the CSP drops `style-src 'unsafe-inline'`.
-4. **WSL reading** (SEC-DATA-6): keep the automatic discovery and document it, or add an option to switch it off and skip `/root/.claude` and other Linux users by default.
+4. **Decided by Max on 2026-11-30: skip `root` and the other Linux users by default.** WSL reading (SEC-DATA-6) keeps the automatic discovery, but only for each running distribution's default user; `/root/.claude` and the other users under `/home` are read only if the user turns on an option. Fixed in S4.
 
 ## Register
 
@@ -205,7 +205,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | SEC-DATA-2 | Error text is cut and normalised before the privacy guard scrubs it, so a cut token or e-mail survives | `bottega.js:54`, `store/privacy.js` | low × low | ran | Scrub before slicing (S). Free-text secrets with no known pattern stay by design: accept, documented, review 2027-05-31 | fix + accept · confirmed (fix in S4); free-text part **accepted** by Max 2026-11-30, review 2027-05-31 |
 | SEC-DATA-4 | The Ollama URL may be any loopback port, so embedding texts can be posted to another local service | `embed/ollama.js:16`, `embed/index.js:143` | low × low | ran | Accept only a server that answers `/api/tags` like Ollama (S) | fix · confirmed |
 | SEC-DATA-5 | "Forget" leaves the embedding cache, and a live session re-creates the project row | `history.js:190`, `embed/index.js:370` | low × low | ran | Clear the cache in forget; say in the confirmation that a live transcript re-creates it (S) | fix · confirmed |
-| SEC-DATA-6 | On Windows the engine reads the transcripts of every Linux user of the running WSL distributions, `root` included, without saying so | `index.js:164–192` | low × low | read | Document it; option to switch off; skip `root` and other users by default (S). **Decision: Max** | decide · confirmed (lead, by reading) |
+| SEC-DATA-6 | On Windows the engine reads the transcripts of every Linux user of the running WSL distributions, `root` included, without saying so | `index.js:164–192` | low × low | read | Max decided on 2026-11-30: by default read only the `.claude` of each running distribution's default user (its home from `wsl.exe -d <distro> -e printenv HOME`, 5 s timeout, nothing read if it fails); `/root` only when that user is `root`; a new option, off by default, reads every user as today; options help and docs say what is read. Engine only, so Electron and Tauri both get it; test with the `wsl.exe` stub (S) | fix · confirmed (lead, by reading) |
 | SEC-FUZZ-2 | A transcript line that is valid JSON but not an object (or with fields of the wrong type) drops the rest of that chunk, so a crafted file can hide later events | `sources.js` `readNew` (~240–262) | low × low | ran | Skip non-object lines with a per-line guard; read in capped slices (S). The suspected quadratic cost was refuted (64 MB partial line: 13 ms per read) | mitigate · confirmed |
 | SEC-FUZZ-3 | Quadratic regexes in `scrub()`/`excerpt()` and `errorPattern` (10k chars ≈ 0.2–0.3 s, 100k > 6 s); two callers pass uncapped input: the subagent type in `history.recordStep` and a `git tag` name in the daily releases (20k chars ≈ 1 s of blocked engine) | `store/privacy.js`, `bottega.js:54`, `history.js` | low × medium | ran | Cap the input inside `scrub()`, `excerpt()` and `errorPattern` (S) | fix · confirmed |
 | SEC-SUPPLY-1 | No Dependabot for npm, cargo and Actions | `.github/` | low × low | read | `dependabot.yml` (S5) | fix in S5 · confirmed |
@@ -228,6 +228,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 ## Change log
 
+- 2026-11-30 — Max decided SEC-DATA-6: skip `root` and the other Linux users by default, fixed in S4.
 - 2026-11-30 — Max decided: SEC-SHELL-4 and the free-text part of SEC-DATA-2 accepted for now (review 2027-05-31); SEC-XSS-3 fixed in 2.17 instead of accepted.
 - 2026-11-30 — Max confirmed: SEC-MD-1 and SEC-MD-2 are fixed in S4 together with SEC-PI-2.
 - 2026-11-30 — Markdown injection review, at Max's request after S3: SEC-MD-1 (medium), SEC-MD-2 and SEC-MD-3 (low), SEC-MD-4 and SEC-MD-5 (info). Proofs in-process with a throwaway home; Claude Code's import rules taken from its documentation, not run.
