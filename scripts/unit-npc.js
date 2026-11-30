@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+'use strict';
+// I personaggi dell'ufficio dal vivo, senza finestra (piano 2.17, V6): fino a qui nessuna prova faceva girare
+// updateNpcs o drawCat, e un gatto che non si alza mai dal pouf passava tutte le prove (UI-BUG-6).
+// Come scripts/unit-perf.js fa per frameGate, le funzioni vere si estraggono da renderer/game.js e girano in una vm,
+// con un piano finto: una sala creativa con il pouf, due scrivanie, due agenti seduti. Il tempo lo fa avanzare la prova,
+// a 60 passi al secondo. Si può lanciare anche da sola: node scripts/unit-npc.js
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+
+// le funzioni di game.js che servono, prese dal sorgente (finiscono alla prima "}" a inizio riga, come frameGate)
+const WANTED = ['settingOn', 'poufPlace', 'besidePlace', 'corridorEndPlace', 'npcGo', 'routeBetweenPlaces', 'makeNpc', 'dropNpc', 'catGo', 'catTurn', 'updateNpcs', 'drawCat', 'floorStill'];
+function extract(src) {
+  const out = [], missing = [];
+  for (const name of WANTED) {
+    // su una riga sola (function f() { ... }) oppure fino alla graffa di chiusura a inizio riga
+    const m = new RegExp('^function ' + name + '\\([^\\n]*\\}$', 'm').exec(src) || new RegExp('^function ' + name + '\\([\\s\\S]*?\\n\\}', 'm').exec(src);
+    if (m) out.push(m[0]); else missing.push(name);
+  }
+  const consts = /^const CAT_NAP_MS = [^\n]*$/m.exec(src);
+  return { code: (consts ? consts[0] + '\n' : '') + out.join('\n'), missing, idle: !!consts };
+}
+
+// il piano finto e quello che updateNpcs si aspetta intorno; alla fine un oggetto per guidarlo dalla prova
+const PRELUDE = `
+const ELEV = { x: 20, y: 37 }, W = 480, SPEED = 46;
+const C = new Proxy({}, { get: (_, k) => String(k) }), PAL = { cat: { brown: 'brown' }, shared: {}, npc: {} };
+const tr = s => s;
+const snap = { settings: { pestEnabled: false, hrEnabled: false, elderEnabled: false, nightAuto: false, catEnabled: true } };
+const chars = new Map();
+const confetti = [];
+let npcs = [], npcT0 = 0, energy = false;
+const DESKS = { a1: { agentId: 'a1', x: 100, top: 150, seatX: 110, seatY: 170 }, a2: { agentId: 'a2', x: 380, top: 150, seatX: 390, seatY: 170 } };
+const floor = { s: { id: 's1' }, lineYs: [60, 140], corridorY: line => 60 + line * 80, creative: { doorX: 300, line: 0, x: 260, y: 70, w: 100, h: 50 } };
+function deskFor(id) { const c = chars.get(id); return c && !c.noDesk && DESKS[id] || null; }
+function entryPath(desk) { const cy = floor.corridorY(1); return [{ x: ELEV.x, y: ELEV.y }, { x: ELEV.x, y: cy }, { x: desk.x, y: cy }, { x: desk.x, y: cy + 10 }, { x: desk.seatX, y: cy + 10 }, { x: desk.seatX, y: desk.seatY }]; }
+function placeEntry() { return { corr: { x: ELEV.x, y: floor.corridorY(0) }, inner: [{ x: ELEV.x, y: ELEV.y }] }; }
+function isNight() { return false; }
+function openElevator() {}
+function updateFear() {}
+function fearOn() { return false; }
+function hrName() { return ''; }
+const fearState = { queue: [] }, elder = { sid: null, hints: [], back: new Map(), last: new Map() };
+const drawn = [];
+function R(x, y, w, h) { drawn.push({ x, y, w, h }); }
+function pixText(s, x, y) { drawn.push({ text: s, x, y }); }
+function tk(t, n) { return t / n; }
+function deco(t, n) { return energy ? 0 : t / n; }
+`;
+const API = `
+({
+  chars, DESKS, snap, floor,
+  cat: () => npcs.find(n => n.npc === 'cat'),
+  npcs: () => npcs,
+  step: (dt, t) => updateNpcs(dt, t),
+  still: () => floorStill(),
+  pouf: () => { const p = poufPlace(); return p.inner[p.inner.length - 1]; },
+  beside: id => { const p = besidePlace(DESKS[id]); return p.inner[p.inner.length - 1]; },
+  draw: (t) => { drawn.length = 0; const c = npcs.find(n => n.npc === 'cat'); if (c) drawCat(c, t); return drawn.slice(); },
+  setRandom: f => { Math.random = f; },
+  setEnergy: on => { energy = on; },
+})`;
+
+function world(src) {
+  const ex = extract(src);
+  if (ex.missing.length) return { missing: ex.missing };
+  const w = vm.runInNewContext(PRELUDE + ex.code + API, {}, { filename: 'game.js (estratto)' });
+  w.idle = ex.idle;
+  w.t = 1000;
+  w.jump = 0; // il passo più lungo del gatto in un giro: se compare altrove senza camminare, si vede qui
+  // fa avanzare il tempo fino a `until` (al massimo `sec` secondi): un giro ogni 1/60 s, come il ciclo vero
+  w.run = (sec, until) => {
+    for (let i = 0; i < sec * 60; i++) {
+      const c0 = w.cat(), x0 = c0 && c0.x, y0 = c0 && c0.y;
+      w.t += 1000 / 60;
+      w.step(1 / 60, w.t);
+      const c = w.cat();
+      if (c && c0 === c) w.jump = Math.max(w.jump, Math.hypot(c.x - x0, c.y - y0));
+      if (until && until()) return true;
+    }
+    return !until;
+  };
+  w.seat = (id, extra = {}) => { const c = { id, phase: 'seated', x: w.DESKS[id].seatX, y: w.DESKS[id].seatY, alpha: 1, data: { status: 'working' }, ...extra }; w.chars.set(id, c); return c; };
+  return w;
+}
+const near = (a, b, d = 1.5) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) <= d;
+
+function run(ok) {
+  console.log('personaggi dell\'ufficio dal vivo (gatto)');
+  const src = fs.readFileSync(path.join(ROOT, 'renderer', 'game.js'), 'utf8');
+  const probe = world(src);
+  ok(!probe.missing, 'personaggi: le funzioni del gatto si estraggono da renderer/game.js' + (probe.missing ? ' (mancano: ' + probe.missing.join(', ') + ')' : ''));
+  if (probe.missing) return;
+
+  // ---- un agente bloccato: il gatto lascia il pouf, cammina fino alla sua scrivania, e torna quando l'avviso finisce
+  {
+    const w = world(src);
+    w.setRandom(() => 0.999); // il giretto senza avvisi il più tardi possibile: qui si guarda solo l'avviso
+    const a1 = w.seat('a1');
+    w.run(1);
+    const cat = w.cat(), pouf = w.pouf();
+    ok(cat && cat.phase === 'nap' && near(cat, { x: pouf.x, y: pouf.y - 6 }) && w.still(), 'gatto: senza avvisi dorme sul pouf della sala creativa, e il piano è fermo');
+    const napDraw = w.draw(w.t);
+    ok(napDraw.length > 5 && napDraw.some(d => d.text === 'Z') && napDraw.every(d => Math.abs(d.x - pouf.x) < 16), 'gatto: addormentato si disegna sul pouf, con la Z');
+    a1.alert = { kind: 'stuck', id: 'x' };
+    w.run(0.1);
+    const left = cat.phase === 'walk' && cat.path.length > 0 && !w.still();
+    w.run(1);
+    const walkDraw = w.draw(w.t), onTheWay = !near(cat, pouf, 20) && !near(cat, w.beside('a1'), 20);
+    const arrived = w.run(60, () => cat.phase === 'keys');
+    ok(left && onTheWay, 'gatto: con un agente bloccato si alza dal pouf e si mette in cammino (il piano non è più fermo)');
+    ok(arrived && near(cat, w.beside('a1')) && cat.target === 'a1' && !cat.path.length, `gatto: arriva alla scrivania di chi è bloccato (${Math.round(cat.x)},${Math.round(cat.y)})`);
+    ok(w.jump < 8, `gatto: ci arriva camminando, mai di colpo (passo più lungo ${w.jump.toFixed(1)} px)`);
+    const keysDraw = w.draw(w.t);
+    ok(walkDraw.length > 5 && !walkDraw.some(d => d.text) && keysDraw.some(d => d.text === 'Z') && keysDraw.filter(d => !d.text).every(d => Math.abs(d.x - (w.DESKS.a1.x + 12)) < 16 && Math.abs(d.y - (w.DESKS.a1.top + 24)) < 16),
+      'gatto: in cammino si disegna dov\'è, arrivato si disegna sulla tastiera');
+    w.run(20);
+    ok(cat.phase === 'keys' && w.still(), 'gatto: resta sulla tastiera finché l\'avviso dura, senza tenere sveglio il ciclo');
+    a1.alert = null;
+    w.jump = 0;
+    const home = w.run(60, () => cat.phase === 'nap');
+    ok(home && near(cat, pouf) && !cat.target && w.jump < 8, 'gatto: finito l\'avviso torna al pouf, camminando, e si riaddormenta');
+    // l'avviso «errors» vale come «stuck»; un agente che non è seduto no
+    a1.alert = { kind: 'errors', id: 'y' }; a1.phase = 'walk';
+    w.run(2);
+    const ignored = cat.phase === 'nap';
+    a1.phase = 'seated';
+    ok(ignored && w.run(60, () => cat.phase === 'keys'), 'gatto: va anche da chi sbaglia tre volte di fila, ma solo se è seduto');
+
+    // ---- UI-BUG-6b: l'avviso sparisce mentre cammina → torna indietro subito, senza arrivare fino in fondo
+    a1.alert = null; w.run(60, () => cat.phase === 'nap');
+    a1.alert = { kind: 'stuck', id: 'z' };
+    w.run(2.5); // a metà strada
+    const mid = { x: cat.x, y: cat.y }, walking = cat.phase === 'walk' && cat.path.length > 0;
+    a1.alert = null;
+    w.jump = 0;
+    let reached = false, t0 = w.t;
+    const back = w.run(60, () => { if (cat.phase === 'keys' || near(cat, w.beside('a1'), 3)) reached = true; return cat.phase === 'nap'; });
+    const took = (w.t - t0) / 1000;
+    ok(walking && !near(mid, pouf, 30) && back && !reached && near(cat, pouf) && w.jump < 8 && took < 4,
+      `gatto (UI-BUG-6b): se l'avviso sparisce mentre cammina torna subito sui suoi passi (${took.toFixed(1)} s per tornare, senza passare dalla scrivania)`);
+    // e se torna mentre sta rientrando, alla scrivania ci arriva lo stesso
+    a1.alert = { kind: 'stuck', id: 'k' }; w.run(2); a1.alert = null; w.run(0.5); a1.alert = { kind: 'stuck', id: 'k2' };
+    ok(w.run(90, () => cat.phase === 'keys') && near(cat, w.beside('a1')), 'gatto: un avviso che torna mentre rientra lo fa ripartire, e arriva');
+    // l'opzione spenta toglie il gatto, riaccesa lo rimette sul pouf
+    w.snap.settings.catEnabled = false; w.run(0.1);
+    const gone = !w.cat();
+    w.snap.settings.catEnabled = true; a1.alert = null; w.run(0.1);
+    ok(gone && w.cat() && w.cat().phase === 'nap', 'gatto: con «Gatto dell\'ufficio» spento non c\'è; riacceso riparte dal pouf');
+  }
+}
+
+module.exports = { run, world, near };
+
+if (require.main === module) {
+  let failed = 0;
+  run((cond, name) => { if (!cond) failed++; console.log((cond ? '  ok  ' : '  NO  ') + name); });
+  process.exit(failed ? 1 : 0);
+}

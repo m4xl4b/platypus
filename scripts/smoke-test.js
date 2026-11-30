@@ -125,6 +125,7 @@ process.on('exit', code => {
   await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
   require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
   require('./unit-mini').run(ok); // 2.17 (V6): la mini di Electron torna com'era (R3-1, R3-2)
+  require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
