@@ -1431,6 +1431,14 @@ function feedbackModeTests(ok, fb, inp) {
   st.setSettings({ fbElder: 'on', fbLoop: 'boh', fbClaims: 'on', fbDrift: 'shadow', fbSessionLessons: 'shadow' });
   ok(st.settings.fbElder === 'on' && st.settings.fbLoop === 'off' && st.settings.fbClaims === 'shadow' && st.settings.fbDrift === 'shadow', `feedback, opzioni: modi ripuliti (elder ${st.settings.fbElder}, loop ${st.settings.fbLoop}, claims ${st.settings.fbClaims})`);
   st.stop && st.stop();
+  // risparmio energetico (2.16, P5): auto di base, solo auto / on / off
+  const se = new OfficeState({});
+  const eDef = se.settings.energySaving;
+  se.setSettings({ energySaving: 'on' }); const eOn = se.settings.energySaving;
+  se.setSettings({ energySaving: 'boh' }); const eBad = se.settings.energySaving;
+  se.setSettings({ energySaving: 'off' });
+  ok(eDef === 'auto' && eOn === 'on' && eBad === 'auto' && se.settings.energySaving === 'off', `risparmio energetico: auto di base, valori ripuliti (${eDef}, ${eOn}, ${eBad}, ${se.settings.energySaving})`);
+  se.stop && se.stop();
   ok(fb.modeOf({ fbElder: 'on' }, 'elder') === 'on' && fb.modeOf({}, 'elder') === 'off' && fb.modeOf({ fbClaims: 'on' }, 'claims') === 'shadow' && fb.modeOf({ x: 'on' }, 'boh') === 'off', 'feedback: il modo di una funzione, spenta se manca o non esiste');
   // spenta, ombra, accesa
   let clock = Date.parse('2026-11-18T10:00:00Z'), ran = 0;
