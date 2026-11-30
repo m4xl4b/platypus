@@ -226,6 +226,43 @@ function run(ok) {
     const still39 = w4.cat().phase === 'keys';
     ok(late && goes && still39 && w4.run(5, () => w4.cat().phase === 'walk') && w4.t - t1 <= 41500, 'gatto (UI-BUG-6a): al più tardi dopo 3 minuti parte, e una visita dura al massimo 40 secondi');
   }
+  windowTests(ok, src);
+}
+
+// ---- UI-BUG-6c (scelta di Max, 2.17): il meteo alle finestre resta anche con il risparmio energetico (pioggia, neve,
+// sole e nuvole che si muovono), a scatti più radi: 5 al secondo invece di 10 per quello che cade
+function windowTests(ok, src) {
+  const fn = name => (new RegExp('^function ' + name + '\\([\\s\\S]*?\\n\\}', 'm').exec(src) || [''])[0];
+  const code = fn('drawDayWindow') + '\n' + fn('drawPrecip');
+  const prelude = `
+    const any = () => new Proxy({}, { get: (_, k) => String(k) });
+    const C = any(), PAL = new Proxy({}, { get: () => any() });
+    const dress = { wx: 'clear' }, ctx = { fillStyle: '', fillRect(x, y, w, h) { drawn.push({ x, y, w, h, c: 'fill' }); } };
+    let energy = false, drawn = [], steps = [];
+    function R(x, y, w, h, c) { drawn.push({ x, y, w, h, c }); }
+    function hash(s) { let h = 7; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
+    function tk(t, n) { steps.push(n); return t / n; }
+    function deco(t, n) { return energy ? 0 : tk(t, n); }
+  `;
+  const api = `({ shot: (wx, en, t) => { dress.wx = wx; energy = en; drawn = []; steps = []; drawDayWindow(10, 10, t, 1); return { drawn, steps }; } })`;
+  let w = null;
+  try { w = vm.runInNewContext(prelude + code + api, {}, { filename: 'game.js (finestre)' }); } catch (e) { ok(false, 'finestre: drawDayWindow e drawPrecip si estraggono da renderer/game.js (' + e.message + ')'); return; }
+  const drops = s => s.drawn.filter(d => d.w === 1 && d.h === 3).map(d => d.x + ',' + d.y).join(' ');
+  const flakes = s => s.drawn.filter(d => d.w === 1 && d.h === 1 && d.c === 'white').map(d => d.x + ',' + d.y).join(' ');
+  const cloud = s => { const c = s.drawn.find(d => d.w === 10 && d.h === 3); return c ? c.x : null; };
+  const rainOn = w.shot('rain', true, 10000), rainOn2 = w.shot('rain', true, 10900), rainOff = w.shot('rain', false, 10000);
+  ok(drops(rainOn).split(' ').length === 12 && drops(rainOn) !== drops(rainOn2), 'finestre (UI-BUG-6c): con il risparmio energetico la pioggia c\'è e scende');
+  ok(Math.min(...rainOn.steps) === 200 && Math.min(...rainOff.steps) === 100, `finestre (UI-BUG-6c): la pioggia chiede un ridisegno ogni 200 ms con il risparmio energetico (5 al secondo), ogni 100 senza (scatti: ${Math.min(...rainOn.steps)} e ${Math.min(...rainOff.steps)} ms)`);
+  // stessa velocità: dopo 1,8 s le gocce sono scese uguale, con o senza risparmio
+  ok(drops(w.shot('rain', true, 11800)) === drops(w.shot('rain', false, 11800)), 'finestre (UI-BUG-6c): la pioggia scende alla stessa velocità, solo a scatti più radi');
+  const snowOn = w.shot('snow', true, 10000), snowOn2 = w.shot('snow', true, 16000);
+  ok(flakes(snowOn).length > 0 && flakes(snowOn) !== flakes(snowOn2), 'finestre (UI-BUG-6c): con il risparmio energetico la neve c\'è e scende');
+  const sunOn = w.shot('clear', true, 10000), sunOn2 = w.shot('clear', true, 14000);
+  ok(cloud(sunOn) != null && cloud(sunOn) !== cloud(sunOn2) && Math.min(...sunOn.steps) === 400 && !drops(sunOn),
+    'finestre (UI-BUG-6c): con il sereno le nuvole si muovono anche con il risparmio energetico (uno scatto ogni 400 ms), e non piove');
+  const fogOn = w.shot('fog', true, 10000);
+  ok(fogOn.drawn.some(d => d.c === 'fill' && d.w === 44) && !/if \(energy\) return;[^\n]*meteo/.test(src) && !/energy \? 'clear' : dress\.wx/.test(src),
+    'finestre (UI-BUG-6c): anche la nebbia resta; il meteo non è più tra le cose che il risparmio energetico spegne');
 }
 
 module.exports = { run, world, near };

@@ -2374,10 +2374,11 @@ function drawWindow(x, y, t, wi) {
 }
 function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
-  const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
+  // il meteo resta anche con il risparmio energetico, e le nuvole si muovono (scelta di Max, 2.17, UI-BUG-6c):
+  // uno scatto ogni 400 ms costa meno del disegno di sicurezza dei 250 ms, che c'è comunque
+  const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
   R(x, y, 44, 26, grey ? PAL.window.blueLight : PAL.shared.bluePale); R(x, y, 44, 9, grey ? PAL.window.bluePale : PAL.window.bluePale_2);
-  const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
+  const cx = x + 2 + ((tk(t, 400) + wi * 13) | 0) % 32;
   R(cx, y + 4, 10, 3, grey ? PAL.window.bluePale_3 : C.white); R(cx + 2, y + 2, 6, 2, grey ? PAL.window.bluePale_3 : C.white);
   if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, PAL.window.bluePale_4); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
@@ -2396,11 +2397,13 @@ function drawDayWindow(x, y, t, wi) {
 }
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
-  if (energy) return; // risparmio energetico (P5): niente meteo alle finestre
   const wx = dress.wx;
   // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
-  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
-  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
+  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md).
+  // Con il risparmio energetico il meteo resta (scelta di Max, 2.17, UI-BUG-6c: pioggia, sole e nuvole anche a
+  // batteria), a 5 scatti al secondo: stessa velocità, e poco più del disegno di sicurezza dei 250 ms
+  const ms = energy ? 200 : 100;
+  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, ms)) * ms : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
     const col = night ? PAL.weather.blueLight : PAL.weather.bluePale;
     for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
@@ -3438,9 +3441,8 @@ function toggleWidget(force) {
 }
 
 // ---- risparmio energetico (P5 di docs/plans/2.16-performance.md, contratto in docs/plans/2.16-energy-contract.md)
-// Acceso: l'ufficio a 15 fotogrammi al secondo, cielo sereno alle finestre (niente pioggia, neve, temporale, nebbia o
-// nuvole che si muovono; i vestiti restano), niente coriandoli (lo striscione e i suoni della festa restano), ferme le
-// animazioni solo decorative (deco: pacchetti sui cavi, nuvole, stelle e luci della città alle finestre, la "Z" del gatto,
+// Acceso: l'ufficio a 15 fotogrammi al secondo, niente coriandoli (lo striscione e i suoni della festa restano), ferme le
+// animazioni solo decorative (deco: pacchetti sui cavi, stelle e luci della città alle finestre, la "Z" del gatto,
 // battiti di ciglia, fumo del caffè, scintille dei supereroi e dei monitor spenti, lucine dell'albero). Resta tutto quello
 // che dice qualcosa: chi cammina dove, stati, fumetti, avvisi, lavagne, ascensore, stati a tempo.
 // La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
@@ -3540,7 +3542,7 @@ function settingRow(k, st) {
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
   if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
-    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente meteo alle finestre, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
+    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Il meteo alle finestre resta, un po\' più a scatti. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
     return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
       [['auto', tr('Automatico')], ['on', tr('Acceso')], ['off', tr('Spento')]]
         .map(([v, l]) => `<option value="${v}" ${(st.energySaving || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + `</select></label><p class="note">${esc(hint)}</p>`;
