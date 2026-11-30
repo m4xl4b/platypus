@@ -10,8 +10,8 @@
 const SESSION_COLORS = [C.pink, C.blue, C.yellow, C.green, C.orange, C.lav, C.red, C.peach];
 const GROUP_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.peach, C.red];
 const TYPE_SHIRTS = { 'Explore': C.green, 'Plan': C.lav, 'general-purpose': C.blue };
-const SKINS = [C.peach, PAL.shared.orangeLight, PAL.shared.orangeLight_2, PAL.people.brown];
-const HAIRS = [PAL.people.greyDeep, PAL.shared.brownDark, C.brown, C.yellow, C.lgrey, C.plum, PAL.shared.blueDark];
+const SKINS = [C.peach, PAL.people.skinTan, PAL.people.skinBrown, PAL.people.skinDark];
+const HAIRS = [PAL.people.hairBlack, PAL.people.hairBrown, C.brown, C.yellow, C.lgrey, C.plum, PAL.people.hairBlue];
 const KIND_LABEL = { cli: tr('TERMINALE'), ide: 'IDE', desktop: 'DESKTOP', sdk: 'SDK', remote: tr('REMOTO'), cowork: 'COWORK', other: tr('ALTRO'), unknown: 'CODE' };
 // il colore di ogni origine sta nel CSS (.kind.k-… e .kindtag.k-… in style.css): qui solo la classe
 const kindCls = k => (KIND_LABEL[k] ? 'k-' + k : '');
@@ -130,8 +130,8 @@ function sessions() { return snap ? snap.sessions : []; }
 // per Cowork la cartella dice poco: meglio il titolo della sessione
 function projName(s) { return s.wing === 'cowork' ? (s.title || s.project) : s.project; }
 const THEMES = {
-  code: { wall: C.navy, stripe: PAL.themes.codeStripe, trim: PAL.themes.codeTrim, carpetA: PAL.themes.codeCarpetA, carpetB: PAL.themes.codeCarpetB, corridor: PAL.themes.codeCorridor },
-  cowork: { wall: PAL.themes.coworkWall, stripe: PAL.themes.coworkStripe, trim: PAL.themes.coworkTrim, carpetA: PAL.themes.coworkCarpetA, carpetB: PAL.themes.coworkCarpetB, corridor: PAL.themes.coworkCorridor },
+  code: { wall: C.navy, stripe: C.navy, trim: C.navy, carpetA: PAL.tint.raised, carpetB: PAL.tint.raised, corridor: PAL.tint.raised },
+  cowork: { wall: PAL.tint.raised, stripe: PAL.tint.raised, trim: C.plum, carpetA: PAL.tint.panel, carpetB: PAL.tint.panel, corridor: C.dgrey },
 };
 function themeOf(s) { return THEMES[s && s.wing === 'cowork' ? 'cowork' : 'code']; }
 function sessionById(id) { return sessions().find(s => s.id === id) || null; }
@@ -209,11 +209,11 @@ function historySvg(hist, w, h, opts = {}) {
     const hb = b * sc, hw = wt * sc, hi = Math.max(0, a - b - wt) * sc;
     let y = base;
     if (hb) { y -= hb; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hb.toFixed(1)}" fill="${C.green}"/>`; }
-    if (hi) { y -= hi; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hi.toFixed(1)}" fill="${PAL.chart.purple}"/>`; }
+    if (hi) { y -= hi; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hi.toFixed(1)}" fill="${C.lav}"/>`; }
     if (hw) { y -= hw; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hw.toFixed(1)}" fill="${C.red}"/>`; }
     if (d) { const dh = Math.max(1, Math.round(d / maxD * (h - base - 1))); r += `<rect x="${xx}" y="${base + 1}" width="${ww}" height="${dh}" fill="${C.yellow}"/>`; }
   });
-  r += `<rect x="0" y="${base}" width="${w}" height="0.6" fill="${PAL.shared.purple}"/>`;
+  r += `<rect x="0" y="${base}" width="${w}" height="0.6" fill="${PAL.tint.raised}"/>`;
   return `<svg class="hist" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-label="${esc(tr('Attività dell\'ultima ora'))}">${r}</svg>`;
 }
 function historyPeak(hist) { let m = 0; for (const x of hist || []) if (x) m = Math.max(m, x[0]); return m; }
@@ -390,18 +390,18 @@ function renderArchive() {
 
 function drawBasement(t) {
   // cemento, tubi, scaffali con le scatole dell'archivio
-  for (let y = 0; y < H; y += 10) for (let x = 0; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.basement.greyDark : PAL.basement.greyDark_2);
-  R(0, 0, W, WALL_H, PAL.basement.greyDark_3);
-  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.basement.greyDark_4);
-  R(0, 14, W, 4, C.dgrey); R(0, 14, W, 1, C.lav); R(0, 26, W, 3, PAL.shared.grey);
-  for (let x = 30; x < W; x += 140) { R(x, 10, 6, 12, C.lav); R(x + 60, 22, 6, 10, PAL.shared.grey); }
+  for (let y = 0; y < H; y += 10) for (let x = 0; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.tint.raised : PAL.tint.panel);
+  R(0, 0, W, WALL_H, PAL.tint.panel);
+  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.tint.panel);
+  R(0, 14, W, 4, C.dgrey); R(0, 14, W, 1, C.lav); R(0, 26, W, 3, C.lav);
+  for (let x = 30; x < W; x += 140) { R(x, 10, 6, 12, C.lav); R(x + 60, 22, 6, 10, C.lav); }
   const flick = Math.sin(t / 130) > -0.92;
-  for (let x = 80; x < W; x += 220) { R(x, 0, 2, 8, C.dgrey); R(x - 6, 8, 14, 3, flick ? C.yellow : PAL.shared.brown); }
+  for (let x = 80; x < W; x += 220) { R(x, 0, 2, 8, C.dgrey); R(x - 6, 8, 14, 3, flick ? C.yellow : C.dgrey); }
   for (let x = 20; x + 60 < W; x += 120) {
     R(x, WALL_H - 10, 60, H - WALL_H, C.dgrey);
     for (let y = WALL_H; y < H - 10; y += 26) {
       R(x, y, 60, 2, C.lav);
-      for (let k = 0; k < 4; k++) { const c = [C.brown, PAL.shared.orange, PAL.shared.brown_2, PAL.basement.orangeLight][(x + y + k) % 4]; R(x + 4 + k * 14, y - 12, 12, 12, c); R(x + 8 + k * 14, y - 9, 4, 2, C.white); }
+      for (let k = 0; k < 4; k++) { const c = [C.brown, C.brown, C.brown, C.peach][(x + y + k) % 4]; R(x + 4 + k * 14, y - 12, 12, 12, c); R(x + 8 + k * 14, y - 9, 4, 2, C.white); }
     }
   }
   pixText(tr('ARCHIVIO'), 12, 34, C.yellow, 7);
@@ -465,7 +465,7 @@ function layoutLobby() {
   // altezza esatta della finestra: niente scorrimento nell'atrio
   H = Math.floor((stage.clientHeight || 500) / scale);
   if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; drawSoon(); }
-  if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: PAL.shared.orangeLight, hair: C.plum, style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
+  if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: PAL.people.skinTan, hair: C.plum, style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
   receptionist.x = Math.round(W / 2) - 8;
   receptionist.y = H - 26;
 }
@@ -657,13 +657,13 @@ function honorsHtml() {
 function drawLobby(t) {
   // pavimento in marmo
   for (let y = WALL_H; y < H; y += 16) for (let x = 0; x < W; x += 16) {
-    R(x, y, 16, 16, ((x + y) / 16) % 2 ? PAL.lobby.purple : PAL.lobby.purple_2);
-    R(x, y, 16, 1, PAL.lobby.purple_3);
+    R(x, y, 16, 16, ((x + y) / 16) % 2 ? PAL.tint.raised : PAL.tint.raised);
+    R(x, y, 16, 1, C.lav);
   }
   // parete
   R(0, 0, W, WALL_H, C.navy);
-  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, PAL.themes.codeStripe);
-  R(0, 0, W, 2, PAL.themes.codeTrim); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
+  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, C.navy);
+  R(0, 0, W, 2, C.navy); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
   // finestre
   let wi = 0;
   const door = relaxDoor();
@@ -674,23 +674,23 @@ function drawLobby(t) {
   [['CODE', -40, C.green], ['COWORK', 8, C.pink]].forEach(([lbl, dx, col]) => {
     const ex = cx + dx;
     R(ex - 2, WALL_H - 38, 36, 38, C.dgrey);
-    R(ex, WALL_H - 36, 32, 36, PAL.shared.greyLight); R(ex + 15, WALL_H - 36, 2, 36, PAL.shared.grey);
+    R(ex, WALL_H - 36, 32, 36, C.lgrey); R(ex + 15, WALL_H - 36, 2, 36, C.lav);
     R(ex + 16 - lbl.length * 2 - 2, WALL_H - 46, lbl.length * 4 + 3, 8, C.black); pixText(lbl, ex + 16 - lbl.length * 2, WALL_H - 45, col, 4);
   });
   R(cx - 4, WALL_H - 22, 3, 5, C.dgrey); R(cx - 3, WALL_H - 21, 1, 1, ((t / 500) | 0) % 2 ? C.yellow : C.dgrey);
   // insegna
   const label = 'PLATYPUS';
   const tw = label.length * 8;
-  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.shared.purpleDeep);
-  pixText(label, cx - tw / 2, 2, Math.sin(t / 900) > -0.97 ? C.pink : PAL.shared.magentaDark, 7);
+  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.tint.panel);
+  pixText(label, cx - tw / 2, 2, Math.sin(t / 900) > -0.97 ? C.pink : C.plum, 7);
   // tappeto, piante, reception
-  R(cx - 70, H - 46, 140, 44, C.plum); R(cx - 66, H - 42, 132, 36, PAL.lobby.magenta);
+  R(cx - 70, H - 46, 140, 44, C.plum); R(cx - 66, H - 42, 132, 36, C.plum);
   drawDecor(16, H - 40); drawDecor(W - 32, H - 40);
   if (receptionist) drawChar(receptionist, t);
   drawEmployeePortrait(t);
   drawDoor(door, 'RELAX', C.green, t);
   const dx = cx - 48, dy = H - 30;
-  R(dx, dy, 96, 6, PAL.shared.orangeLight_3); R(dx, dy + 6, 96, 18, PAL.shared.brown_2); R(dx + 4, dy + 9, 88, 1, PAL.shared.brown_3);
+  R(dx, dy, 96, 6, C.peach); R(dx, dy + 6, 96, 18, C.brown); R(dx + 4, dy + 9, 88, 1, C.brown);
   pixText('RECEPTION', dx + 30, dy + 13, C.yellow, 4);
   R(dx + 70, dy - 3, 5, 3, C.yellow); R(dx + 72, dy - 4, 1, 1, C.yellow);
 }
@@ -700,17 +700,17 @@ function drawEmployeePortrait(t) {
   const emp = honorsData && honorsData.employee;
   if (!emp) { loadHonors(); return; }
   const x = Math.round(W / 2) + 64, y = 8;
-  R(x - 3, y - 3, 34, 44, PAL.portrait.orange); R(x - 1, y - 1, 30, 40, PAL.portrait.brown); R(x, y, 28, 38, PAL.shared.purpleDeep_2);
-  const look = { skin: PAL.shared.orangeLight, hair: PAL.shared.brownDark, style: 1, ...uniformFor(emp.type) };
+  R(x - 3, y - 3, 34, 44, C.orange); R(x - 1, y - 1, 30, 40, C.brown); R(x, y, 28, 38, PAL.tint.panel);
+  const look = { skin: PAL.people.skinTan, hair: PAL.people.hairBrown, style: 1, ...uniformFor(emp.type) };
   drawChar({ key: 'portrait', x: x + 14, y: y + 34, phase: 'stand', alpha: 1, dir: 'down', moving: false, look, data: { status: 'idle', kind: 'sub' } }, t);
-  R(x + 2, y + 30, 24, 7, PAL.portrait.orange); pixText('TOP', x + 8, y + 31, PAL.portrait.brownDeep, 4);
+  R(x + 2, y + 30, 24, 7, C.orange); pixText('TOP', x + 8, y + 31, C.dgrey, 4);
   const nm = String(emp.type).toUpperCase().slice(0, 9);
   pixText(nm, x + 14 - nm.length * 2, y + 44, C.yellow, 4);
   if (((t / 900) | 0) % 2) R(x + 25, y + 2, 2, 2, C.white);
 }
 
 function drawPlant(x, y) {
-  R(x + 2, y + 14, 10, 10, C.brown); R(x + 1, y + 14, 12, 2, PAL.shared.orange_2);
+  R(x + 2, y + 14, 10, 10, C.brown); R(x + 1, y + 14, 12, 2, C.brown);
   R(x + 5, y + 2, 4, 12, C.dgreen); R(x, y + 4, 6, 4, C.green); R(x + 8, y, 6, 5, C.green); R(x + 3, y - 4, 6, 6, C.dgreen); R(x + 9, y + 7, 5, 4, C.dgreen);
 }
 
@@ -719,8 +719,8 @@ function drawPlant(x, y) {
 // il caffè, si siedono, giocano ai cabinati. Uno mangia sempre una banana, e chi gli passa vicino commenta.
 const ARCADES = [
   { id: 'pacman', name: 'PAC-MAN', col: C.yellow, body: C.navy, scr: C.black },
-  { id: 'tetris', name: 'TETRIS', col: C.red, body: C.plum, scr: PAL.plant.blueDeep },
-  { id: 'invaders', name: 'SPACE INVADERS', col: C.green, body: PAL.shared.blueDark, scr: C.black },
+  { id: 'tetris', name: 'TETRIS', col: C.red, body: C.plum, scr: PAL.tint.panel },
+  { id: 'invaders', name: 'SPACE INVADERS', col: C.green, body: PAL.tint.raised, scr: C.black },
   { id: 'frogger', name: 'FROGGER', col: C.blue, body: C.dgreen, scr: C.navy },
 ];
 const PAC_ICON = ['01110', '11100', '11000', '11100', '01110'];
@@ -744,11 +744,11 @@ let relax = null;
 function relaxDoor() { return { x: Math.round(W / 2) + 104, y: WALL_H - 36, w: 22, h: 36 }; }
 function drawDoor(d, sign, col, t) {
   R(d.x - 2, d.y - 2, d.w + 4, d.h + 2, C.dgrey);
-  R(d.x, d.y, d.w, d.h, PAL.shared.brown_2); R(d.x + 3, d.y + 14, d.w - 6, 18, PAL.shared.brown_3);
+  R(d.x, d.y, d.w, d.h, C.brown); R(d.x + 3, d.y + 14, d.w - 6, 18, C.brown);
   // oblò con la luce calda: ogni tanto di là passa qualcuno
-  R(d.x + 6, d.y + 3, d.w - 12, 8, PAL.door.orangeLight);
+  R(d.x + 6, d.y + 3, d.w - 12, 8, C.peach);
   const p = ((t / 70) | 0) % 140, a = Math.max(d.x + 6, d.x + 2 + p), b = Math.min(d.x + d.w - 6, d.x + 6 + p);
-  if (b > a) R(a, d.y + 5, b - a, 6, PAL.door.brownDark);
+  if (b > a) R(a, d.y + 5, b - a, 6, C.dgrey);
   R(d.x + d.w - 5, d.y + 19, 2, 3, C.yellow);
   const tw = sign.length * 4;
   R(d.x + d.w / 2 - tw / 2 - 2, d.y - 11, tw + 3, 8, C.black);
@@ -892,7 +892,7 @@ function drawCabinet(c, t) {
   else if (c.id === 'tetris') { R(x + 3, y + 2, 6, 2, C.red); R(x + 5, y + 4, 2, 2, C.red); R(x + 10, y + 4, 4, 2, C.blue); R(x + 12, y + 2, 4, 2, C.blue); }
   else if (c.id === 'frogger') drawIcon(FROG_ICON, x + 5, y + 2, C.green);
   else drawIcon(INV_ICON, x + 5, y + 2, C.green);
-  R(x + 2, y + 9, 14, 12, PAL.shared.greyDeep); R(x + 3, y + 10, 12, 10, c.scr);
+  R(x + 2, y + 9, 14, 12, PAL.tint.bg); R(x + 3, y + 10, 12, 10, c.scr);
   drawArcadeScreen(c, x + 3, y + 10, t);
   // comandi: il joystick si muove solo se c'è qualcuno
   R(x - 1, y + 21, 20, 4, shade(c.body, 1.5)); R(x - 1, y + 25, 20, 1, C.black);
@@ -900,30 +900,30 @@ function drawCabinet(c, t) {
   R(x + 5, y + 20, 1, 2, C.black); R(x + 4 + j, y + 18, 3, 2, C.red);
   R(x + 10, y + 22, 2, 1, play && ((t / 150) | 0) % 2 ? C.white : C.yellow); R(x + 13, y + 22, 2, 1, C.blue);
   // gettoniera
-  R(x + 6, y + 28, 6, 7, PAL.shared.greyDeep); R(x + 8, y + 30, 2, 2, ((t / 600) | 0) % 2 ? C.orange : PAL.cabinet.brownDark);
+  R(x + 6, y + 28, 6, 7, PAL.tint.bg); R(x + 8, y + 30, 2, 2, ((t / 600) | 0) % 2 ? C.orange : C.brown);
   R(x, y + 37, 18, 1, C.black);
 }
 function drawKitchen(t) {
   const x = relax.kx, at = relax.spots.find(s => s.kind === 'coffee').by;
   const brewing = at && at.act === 'brew' && !at.moving;
   // pensili e piastrelle
-  R(x, 14, 76, 13, PAL.kitchen.orangeLight);
-  for (let i = 0; i < 4; i++) { R(x + 1 + i * 19, 15, 17, 11, PAL.kitchen.orangeLight_2); R(x + 9 + i * 19, 22, 2, 1, PAL.shared.brownDark_2); }
-  for (let yy = 28; yy < WALL_H - 4; yy += 4) for (let xx = 0; xx < 76; xx += 4) R(x + xx, yy, 4, 4, ((xx + yy) / 4) % 2 ? PAL.shared.orangePale : PAL.kitchen.tealLight);
+  R(x, 14, 76, 13, C.peach);
+  for (let i = 0; i < 4; i++) { R(x + 1 + i * 19, 15, 17, 11, C.peach); R(x + 9 + i * 19, 22, 2, 1, C.dgrey); }
+  for (let yy = 28; yy < WALL_H - 4; yy += 4) for (let xx = 0; xx < 76; xx += 4) R(x + xx, yy, 4, 4, ((xx + yy) / 4) % 2 ? C.white : C.lgrey);
   // bancone
-  R(x, WALL_H - 4, 78, 4, PAL.kitchen.greyPale); R(x, WALL_H, 78, 14, PAL.shared.brown_2);
-  for (let i = 1; i < 4; i++) R(x + i * 19, WALL_H + 2, 1, 10, PAL.kitchen.brownDark);
+  R(x, WALL_H - 4, 78, 4, C.lgrey); R(x, WALL_H, 78, 14, C.brown);
+  for (let i = 1; i < 4; i++) R(x + i * 19, WALL_H + 2, 1, 10, C.brown);
   R(x, WALL_H + 13, 78, 1, C.black);
   // macchina del caffè: lucina verde e tazzina sotto quando c'è qualcuno che aspetta
   const m = x + 8;
   R(m - 1, WALL_H - 24, 18, 3, C.dgrey); R(m, WALL_H - 21, 16, 17, C.dgrey);
-  R(m + 2, WALL_H - 19, 12, 3, brewing && ((t / 250) | 0) % 2 ? C.green : PAL.kitchen.greenDark);
-  R(m + 6, WALL_H - 14, 4, 2, PAL.shared.greyDeep);
-  if (brewing) { R(m + 6, WALL_H - 9, 4, 5, C.white); R(m + 7, WALL_H - 12 + ((t / 120) | 0) % 3, 1, 1, PAL.kitchen.brownDark_2); }
-  if (brewing || ((t / 2000) | 0) % 4 === 0) R(m + 13, WALL_H - 28 - ((t / 200) | 0) % 3, 1, 2, PAL.shared.pureWhiteA53);
+  R(m + 2, WALL_H - 19, 12, 3, brewing && ((t / 250) | 0) % 2 ? C.green : C.dgreen);
+  R(m + 6, WALL_H - 14, 4, 2, PAL.tint.bg);
+  if (brewing) { R(m + 6, WALL_H - 9, 4, 5, C.white); R(m + 7, WALL_H - 12 + ((t / 120) | 0) % 3, 1, 1, C.brown); }
+  if (brewing || ((t / 2000) | 0) % 4 === 0) R(m + 13, WALL_H - 28 - ((t / 200) | 0) % 3, 1, 2, PAL.light.mid);
   [C.red, C.blue, C.yellow].forEach((c, i) => R(x + 30 + i * 4, WALL_H - 7, 3, 3, c));
   // microonde e frigorifero
-  R(x + 46, WALL_H - 14, 18, 10, C.lgrey); R(x + 48, WALL_H - 12, 10, 6, PAL.kitchen.greyDeep); R(x + 60, WALL_H - 12, 2, 1, C.red);
+  R(x + 46, WALL_H - 14, 18, 10, C.lgrey); R(x + 48, WALL_H - 12, 10, 6, PAL.tint.bg); R(x + 60, WALL_H - 12, 2, 1, C.red);
   R(x + 80, WALL_H - 34, 16, 48, C.white); R(x + 80, WALL_H - 14, 16, 1, C.lgrey);
   R(x + 93, WALL_H - 30, 1, 10, C.dgrey); R(x + 93, WALL_H - 10, 1, 8, C.dgrey); R(x + 82, WALL_H - 32, 3, 3, C.pink);
   R(x + 80, WALL_H + 13, 16, 1, C.black);
@@ -935,9 +935,9 @@ function drawSofaFront(s) {
   R(s.x, WALL_H + 10, 34, 4, d); R(s.x, WALL_H - 2, 4, 16, shade(s.col, 0.85)); R(s.x + 30, WALL_H - 2, 4, 16, shade(s.col, 0.85));
   R(s.x + 2, WALL_H + 14, 2, 1, C.black); R(s.x + 30, WALL_H + 14, 2, 1, C.black);
 }
-function drawChairs(tb) { for (const dx of [-7, 7]) { R(tb.x + dx - 4, tb.y - 17, 8, 9, PAL.shared.orange_2); R(tb.x + dx - 4, tb.y - 17, 8, 1, PAL.shared.orangeLight_3); R(tb.x + dx - 4, tb.y - 3, 1, 5, C.dgrey); R(tb.x + dx + 3, tb.y - 3, 1, 5, C.dgrey); } }
+function drawChairs(tb) { for (const dx of [-7, 7]) { R(tb.x + dx - 4, tb.y - 17, 8, 9, C.brown); R(tb.x + dx - 4, tb.y - 17, 8, 1, C.peach); R(tb.x + dx - 4, tb.y - 3, 1, 5, C.dgrey); R(tb.x + dx + 3, tb.y - 3, 1, 5, C.dgrey); } }
 function drawTable(tb) {
-  R(tb.x - 14, tb.y - 8, 28, 5, PAL.table.orangePale); R(tb.x - 14, tb.y - 3, 28, 1, PAL.table.orangeLight);
+  R(tb.x - 14, tb.y - 8, 28, 5, C.white); R(tb.x - 14, tb.y - 3, 28, 1, C.lgrey);
   R(tb.x - 1, tb.y - 2, 2, 6, C.dgrey); R(tb.x - 5, tb.y + 4, 10, 1, C.dgrey);
   R(tb.x - 1, tb.y - 10, 3, 2, C.white); // portatovaglioli
 }
@@ -949,26 +949,26 @@ function drawBanana(n, t) {
   const hx = x + 5, hy = up ? by - 12 : by - 8;
   if (p < 0.7) {
     const len = 6 - Math.floor(p / 0.7 * 5), curve = [0, 0, 1, 1, 1, 0];
-    for (let i = 0; i < len; i++) { R(hx + curve[i], hy - 1 - i, 2, 1, C.yellow); R(hx + curve[i] + 1, hy - 1 - i, 1, 1, PAL.shared.yellow); }
-    if (len === 6) R(hx, hy - 7, 1, 1, PAL.shared.brownDark_2);
-  } else if (p < 0.85) { R(hx - 1, hy - 3, 1, 3, C.yellow); R(hx + 2, hy - 3, 1, 3, C.yellow); R(hx, hy - 2, 2, 2, PAL.shared.yellow); }
+    for (let i = 0; i < len; i++) { R(hx + curve[i], hy - 1 - i, 2, 1, C.yellow); R(hx + curve[i] + 1, hy - 1 - i, 1, 1, C.yellow); }
+    if (len === 6) R(hx, hy - 7, 1, 1, C.dgrey);
+  } else if (p < 0.85) { R(hx - 1, hy - 3, 1, 3, C.yellow); R(hx + 2, hy - 3, 1, 3, C.yellow); R(hx, hy - 2, 2, 2, C.yellow); }
   R(hx, hy, 2, 2, n.look.skin);
 }
 
 function drawRelax(t) {
   const { kx, bx } = relax;
   // pavimento a scacchi da tavola calda, parete color mattone
-  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? PAL.relax.teal : PAL.relax.teal_2);
-  R(0, 0, W, WALL_H, PAL.relax.brown);
-  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, PAL.relax.brownDark);
-  R(0, 0, W, 2, PAL.shared.orangeLight_3); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
+  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? C.dgrey : C.dgrey);
+  R(0, 0, W, WALL_H, C.brown);
+  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, C.brown);
+  R(0, 0, W, 2, C.peach); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
   let wi = 7;
   for (let x = kx + 106; x + 46 <= bx - 6; x += 92, wi++) drawWindow(x, 16, t, wi);
   const name = tr('CAFFETTERIA'), tw = name.length * 8, cx = Math.round(W / 2);
-  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.shared.purpleDeep);
-  pixText(name, cx - tw / 2, 2, Math.sin(t / 800) > -0.96 ? C.orange : PAL.shared.brownDark_2, 7);
+  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.tint.panel);
+  pixText(name, cx - tw / 2, 2, Math.sin(t / 800) > -0.96 ? C.orange : C.dgrey, 7);
   drawDoor(relax.door, tr('ATRIO'), C.yellow, t);
-  R(bx + 5, 28, 25, 9, C.black); pixText('RELAX', bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : PAL.shared.magentaDark, 4);
+  R(bx + 5, 28, 25, 9, C.black); pixText('RELAX', bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : C.plum, 4);
   drawClock(bx + 150, 32);
   drawKitchen(t);
   for (const s of relax.sofas) drawSofaBack(s);
@@ -980,7 +980,7 @@ function drawRelax(t) {
   for (const n of relax.npcs) list.push({ y: n.phase === 'seated' ? n.y : n.y + 0.1, draw: () => {
     drawChar(n, t);
     if (n.banana) drawBanana(n, t);
-    else if (n.cup && n.phase === 'seated') { R(Math.round(n.x) + 5, Math.round(n.y) - 11, 3, 3, C.white); if (((t / 500) | 0) % 2) R(Math.round(n.x) + 6, Math.round(n.y) - 14, 1, 2, PAL.shared.pureWhiteA53); }
+    else if (n.cup && n.phase === 'seated') { R(Math.round(n.x) + 5, Math.round(n.y) - 11, 3, 3, C.white); if (((t / 500) | 0) % 2) R(Math.round(n.x) + 6, Math.round(n.y) - 14, 1, 2, PAL.light.mid); }
   } });
   list.push({ y: H, draw: () => { drawDecor(4, H - 28); drawDecor(W - 18, H - 28); } });
   list.sort((a, b) => a.y - b.y);
@@ -1310,7 +1310,7 @@ function updateFloorLabels() {
 // ================================================================ personaggi
 // Divise: tutti gli agenti dello stesso tipo hanno lo stesso colore, accessorio e motivo,
 // così una squadra si riconosce a colpo d'occhio; viso e capelli restano personali.
-const UNIFORM_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.red, PAL.uniform.teal, C.lgrey, PAL.uniform.purpleLight, PAL.uniform.green, PAL.uniform.blueLight];
+const UNIFORM_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.red, C.dgreen, C.lgrey, C.plum, C.peach, C.brown];
 const EXTRA_ACC = ['cap', 'beret', 'bowtie', 'visor', 'badge', 'scarf', 'headset', 'none'];
 const uniformCache = new Map();
 function shade(hex, k) {
@@ -1338,7 +1338,7 @@ function uniformFor(type) {
   const u = {
     shirt, acc, accColor,
     pattern: ['plain', 'stripes', 'vest', 'plain'][(h >>> 9) % 4],
-    pants: [C.navy, C.dgrey, PAL.uniform.brownDark, PAL.shared.blueDark][(h >>> 13) % 4],
+    pants: [C.navy, C.dgrey, C.dgrey, C.brown][(h >>> 13) % 4],
   };
   uniformCache.set(key, u);
   return u;
@@ -1651,11 +1651,11 @@ function drawCreativeBack(cr, t) {
   ctx.globalAlpha = 0.14; R(cr.x, cr.y, cr.w, cr.h, C.yellow); ctx.globalAlpha = 1;
   R(cr.x - 2, cr.y - 2, 14, 5, C.dgrey); R(cr.x + 30, cr.y - 2, cr.w - 28, 5, C.dgrey);
   R(cr.x - 2, cr.y - 2, cr.w + 3, 1, C.lav);
-  R(cr.x + 12, cr.y - 2, 18, 2, PAL.shared.purpleDeep_3);
+  R(cr.x + 12, cr.y - 2, 18, 2, PAL.tint.panel);
   R(cr.x - 2, cr.y - 2, 3, cr.h + 2, C.dgrey); R(cr.x + cr.w - 1, cr.y - 2, 3, cr.h + 2, C.dgrey);
   // pouf e pianta: è pur sempre la sala creativa
   const px = cr.x + cr.w - 22, py = cr.y + cr.h - 16;
-  R(px, py, 14, 9, C.pink); R(px + 2, py - 2, 10, 3, PAL.creative.magentaPale); R(px + 1, py + 8, 12, 2, PAL.creative.magenta);
+  R(px, py, 14, 9, C.pink); R(px + 2, py - 2, 10, 3, C.pink); R(px + 1, py + 8, 12, 2, C.pink);
 }
 
 function drawBoard(g, t) {
@@ -1670,12 +1670,12 @@ function drawBoard(g, t) {
     const hh = Math.max(7, Math.round(h * (1 - k) + 7 * k));
     const yy = Math.round(y * (1 - k) + (y + h + 6) * k) + Math.round((h - hh) * (1 - k) * 0);
     const ww = Math.round(w + k * 8), xx = x - Math.round(k * 4);
-    R(xx - 1, yy - 1, ww + 2, hh + 2, C.lav); R(xx, yy, ww, hh, PAL.whiteboard.orangePale);
+    R(xx - 1, yy - 1, ww + 2, hh + 2, C.lav); R(xx, yy, ww, hh, C.white);
     if (k > 0.8) { // gambe all'aria, pennarelli sparsi
       R(x + 6, yy - 8, 2, 8, C.dgrey); R(x + w - 8, yy - 8, 2, 8, C.dgrey);
       R(x + 4, yy - 10, 6, 2, C.black); R(x + w - 10, yy - 10, 6, 2, C.black);
       R(x + 20, yy + hh + 2, 5, 1, C.red); R(x + 40, yy + hh + 4, 5, 1, C.blue); R(x + 58, yy + hh + 1, 5, 1, C.dgreen);
-      for (let i = 0; i < 4; i++) R(x + 12 + i * 16, yy + 2, 7, 1, PAL.whiteboard.greyLight);
+      for (let i = 0; i < 4; i++) R(x + 12 + i * 16, yy + 2, 7, 1, C.lgrey);
     }
     return;
   }
@@ -1684,8 +1684,8 @@ function drawBoard(g, t) {
   R(x + 2, y + h + 13, 10, 2, C.dgrey); R(x + w - 12, y + h + 13, 10, 2, C.dgrey);
   R(x + 3, y + h + 15, 2, 2, C.black); R(x + 9, y + h + 15, 2, 2, C.black); R(x + w - 11, y + h + 15, 2, 2, C.black); R(x + w - 5, y + h + 15, 2, 2, C.black);
   R(x - 2, y - 2, w + 4, h + 4, C.lgrey); R(x - 2, y - 2, w + 4, 1, C.white);
-  R(x, y, w, h, PAL.whiteboard.orangePale_2);
-  R(x + 4, y + h, w - 8, 3, PAL.whiteboard.greyLight_2); R(x + 10, y + h, 6, 2, C.red); R(x + 18, y + h, 6, 2, C.blue); R(x + 26, y + h, 6, 2, C.dgreen);
+  R(x, y, w, h, C.white);
+  R(x + 4, y + h, w - 8, 3, C.lav); R(x + 10, y + h, 6, 2, C.red); R(x + 18, y + h, 6, 2, C.blue); R(x + 26, y + h, 6, 2, C.dgreen);
   const legTxt = g.key === 'A' ? tr('CAPO') : tr('LIBERA');
   pixText(legTxt, Math.round(x + (w - legTxt.length * 4) / 2), y + h + 6, C.dgrey, 4); // in mezzo, tra le gambe
   // contenuto disegnato a pixel (i testi sono etichette HTML)
@@ -1810,10 +1810,10 @@ function routeBetweenPlaces(a, b) {
 
 function makeNpc(kind) {
   const base = { key: 'npc:' + kind, id: 'npc:' + kind, npc: kind, x: ELEV.x, y: ELEV.y, path: [], dir: 'down', moving: false, alpha: 0, phase: 'walk', state: 'enter', until: 0, speech: '', role: 'npc' };
-  if (kind === 'pest') return { ...base, look: { skin: PAL.shared.orangeLight, hair: PAL.shared.brownDark, style: 3, shirt: PAL.npc.brown, pants: C.navy, acc: 'bowtie', accColor: C.red, pattern: 'stripes' }, data: { status: 'idle', kind: 'sub', type: tr('collega'), name: (snap.settings && snap.settings.pestName) || 'Ugo Pignolo', action: '', description: '' } };
-  if (kind === 'hr') return { ...base, look: { skin: PAL.npc.orangePale, hair: PAL.npc.brownDeep, style: 1, shirt: C.white, pants: C.navy, acc: 'badge', accColor: C.plum, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('risorse umane'), name: hrName(), action: '', description: '' } };
-  if (kind === 'elder') return { ...base, age: 3, look: { skin: PAL.shared.orangeLight, hair: PAL.shared.greyPale, style: 0, shirt: PAL.npc.brown_2, pants: C.dgrey, acc: 'none', accColor: PAL.npc.brown_2, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('memoria del progetto'), name: tr('Nonno'), action: '', description: '' } };
-  if (kind === 'janitor') return { ...base, look: { skin: PAL.shared.orangeLight_2, hair: C.lgrey, style: 0, shirt: PAL.npc.green, pants: PAL.npc.greenDark, acc: 'cap', accColor: PAL.npc.green, pattern: 'plain' }, data: { status: 'idle', kind: 'sub', type: tr('pulizie'), name: tr('Pulizie'), action: '', description: '' } };
+  if (kind === 'pest') return { ...base, look: { skin: PAL.people.skinTan, hair: PAL.people.hairBrown, style: 3, shirt: C.orange, pants: C.navy, acc: 'bowtie', accColor: C.red, pattern: 'stripes' }, data: { status: 'idle', kind: 'sub', type: tr('collega'), name: (snap.settings && snap.settings.pestName) || 'Ugo Pignolo', action: '', description: '' } };
+  if (kind === 'hr') return { ...base, look: { skin: C.peach, hair: PAL.tint.bg, style: 1, shirt: C.white, pants: C.navy, acc: 'badge', accColor: C.plum, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('risorse umane'), name: hrName(), action: '', description: '' } };
+  if (kind === 'elder') return { ...base, age: 3, look: { skin: PAL.people.skinTan, hair: C.white, style: 0, shirt: C.brown, pants: C.dgrey, acc: 'none', accColor: C.brown, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('memoria del progetto'), name: tr('Nonno'), action: '', description: '' } };
+  if (kind === 'janitor') return { ...base, look: { skin: PAL.people.skinBrown, hair: C.lgrey, style: 0, shirt: C.dgreen, pants: C.dgreen, acc: 'cap', accColor: C.dgreen, pattern: 'plain' }, data: { status: 'idle', kind: 'sub', type: tr('pulizie'), name: tr('Pulizie'), action: '', description: '' } };
   // gatto
   return { ...base, x: 0, y: 0, alpha: 1, state: 'nap', place: null };
 }
@@ -1986,7 +1986,7 @@ function updateNpcs(dt, t) {
 
 function drawCat(n, t) {
   let x = Math.round(n.x), y = Math.round(n.y);
-  const O = C.orange, D = PAL.cat.brown;
+  const O = C.orange, D = C.orange;
   if (n.phase === 'keys') { // sulla tastiera di chi è bloccato
     const d = deskFor(n.target);
     if (d) { x = d.x + 12; y = d.top + 24; }
@@ -2066,16 +2066,16 @@ function drawConfetti() { for (const p of confetti) R(p.x, p.y, p.w, p.w === 2 ?
 
 // ================================================================ notte in ufficio
 function drawNight(t) {
-  ctx.fillStyle = PAL.night.purpleDeepA38;
+  ctx.fillStyle = PAL.night.dim;
   ctx.fillRect(0, WALL_H, W, H - WALL_H);
   // lampade da tavolo accese per chi lavora tardi
   const lit = d => { const o = occupantOf(d); return o && o.phase === 'seated' && o.data && o.data.status !== 'idle'; };
   const desks = [floor.bossDesk, ...floor.rooms.flatMap(r => r.desks)];
   for (const d of desks) {
     if (!lit(d)) continue;
-    ctx.fillStyle = PAL.night.orangeLightA13;
+    ctx.fillStyle = PAL.night.lamp;
     ctx.beginPath(); ctx.ellipse(d.x + 20, d.top + 22, 30, 18, 0, 0, Math.PI * 2); ctx.fill();
-    R(d.x + 26, d.top + 9, 12, 9, PAL.shared.greenA18);
+    R(d.x + 26, d.top + 9, 12, 9, PAL.wash.green);
   }
 }
 
@@ -2087,7 +2087,7 @@ function drawFloorScene(t) {
   for (let y = WALL_H; y < H; y += 12) for (let x = 0; x < W; x += 12) R(x, y, 12, 12, ((x + y) / 12) % 2 ? th.carpetA : th.carpetB);
   // corridoio verticale verso l'ascensore
   R(ELEV.x - 9, WALL_H, 18, H - WALL_H, th.corridor);
-  for (let y = WALL_H + 4; y < H; y += 10) R(ELEV.x, y, 1, 4, PAL.shared.purple);
+  for (let y = WALL_H + 4; y < H; y += 10) R(ELEV.x, y, 1, 4, PAL.tint.raised);
   drawWallFloor(t, s);
   drawOfficeBack(t);
   for (const r of floor.rooms) drawRoomBack(r);
@@ -2145,12 +2145,12 @@ function drawElevator(t, s) {
   const k = Math.max(0, Math.min(1, elevOpenness(t)));
   R(ex - 2, top - 2, w + 4, h + 2, C.dgrey);
   // cabina
-  R(ex, top, w, h, PAL.elevator.purpleDark); R(ex, top, w, 2, k > 0 ? C.yellow : PAL.elevator.purpleDark_2);
-  R(ex + 3, top + 4, w - 6, 1, PAL.elevator.purpleDark_2);
+  R(ex, top, w, h, PAL.tint.panel); R(ex, top, w, 2, k > 0 ? C.yellow : PAL.tint.raised);
+  R(ex + 3, top + 4, w - 6, 1, PAL.tint.raised);
   // porte scorrevoli
   const dw = Math.round(14 * (1 - k * 0.86));
-  R(ex, top, dw, h, PAL.shared.greyLight); R(ex + w - dw, top, dw, h, PAL.shared.greyLight);
-  R(ex + dw - 1, top, 1, h, PAL.shared.grey); R(ex + w - dw, top, 1, h, PAL.shared.grey);
+  R(ex, top, dw, h, C.lgrey); R(ex + w - dw, top, dw, h, C.lgrey);
+  R(ex + dw - 1, top, 1, h, C.lav); R(ex + w - dw, top, 1, h, C.lav);
   // indicatore del piano e pulsante
   R(ex + 7, top - 11, 14, 8, C.black);
   pixText(String(floorLabel(s)).slice(-2), ex + 9, top - 10, k > 0 ? C.yellow : C.red, 5);
@@ -2161,10 +2161,10 @@ function drawElevator(t, s) {
 function drawOfficeBack(t) {
   const o = floor.office;
   // parquet
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? PAL.office.brown : PAL.office.brownDark);
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, PAL.office.brownDark_2);
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? C.brown : C.brown);
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, C.dgrey);
   // tappeto
-  R(o.x + 8, o.y + 8, 64, 52, colorFor(floor.s.id)); ctx.globalAlpha = 0.6; R(o.x + 10, o.y + 10, 60, 48, PAL.shared.purpleDeep_2); ctx.globalAlpha = 1;
+  R(o.x + 8, o.y + 8, 64, 52, colorFor(floor.s.id)); ctx.globalAlpha = 0.6; R(o.x + 10, o.y + 10, 60, 48, PAL.tint.panel); ctx.globalAlpha = 1;
   // pareti a vetri (fondo e lati)
   glassWall(o.x, o.y - 2, o.w, 3);
   glassWall(o.x - 2, o.y - 2, 3, o.h + 2);
@@ -2174,22 +2174,22 @@ function drawOfficeBack(t) {
   R(fx, o.y + 6, 14, 20, C.lgrey); R(fx + 1, o.y + 8, 12, 1, C.dgrey); R(fx + 1, o.y + 14, 12, 1, C.dgrey); R(fx + 1, o.y + 20, 12, 1, C.dgrey);
   R(fx + 6, o.y + 10, 3, 1, C.dgrey); R(fx + 6, o.y + 16, 3, 1, C.dgrey);
   drawDecor(o.x + o.w - 18, o.y + 6);
-  pixText(tr('CAPO'), o.x + o.w - 40, o.bottom - 22, PAL.shared.pureWhiteA33, 4);
+  pixText(tr('CAPO'), o.x + o.w - 40, o.bottom - 22, PAL.light.soft, 4);
 }
 function glassWall(x, y, w, h) {
-  ctx.globalAlpha = 0.55; R(x, y, w, h, PAL.shared.bluePale); ctx.globalAlpha = 1;
-  if (w > h) for (let i = 6; i < w; i += 22) R(x + i, y, 4, h, PAL.glass.bluePale);
-  else for (let i = 6; i < h; i += 22) R(x, y + i, w, 4, PAL.glass.bluePale);
+  ctx.globalAlpha = 0.55; R(x, y, w, h, C.blue); ctx.globalAlpha = 1;
+  if (w > h) for (let i = 6; i < w; i += 22) R(x + i, y, 4, h, C.white);
+  else for (let i = 6; i < h; i += 22) R(x, y + i, w, 4, C.white);
 }
 function drawOfficeFront(t) {
   const o = floor.office;
   const d0 = o.doorX - 10, d1 = o.doorX + 10;
   ctx.globalAlpha = 0.65;
-  R(o.x - 2, o.bottom - 2, d0 - o.x + 2, 4, PAL.shared.bluePale); R(d1, o.bottom - 2, o.x + o.w + 1 - d1, 4, PAL.shared.bluePale);
+  R(o.x - 2, o.bottom - 2, d0 - o.x + 2, 4, C.blue); R(d1, o.bottom - 2, o.x + o.w + 1 - d1, 4, C.blue);
   ctx.globalAlpha = 1;
   R(d0 - 1, o.bottom - 4, 2, 6, C.lgrey); R(d1 - 1, o.bottom - 4, 2, 6, C.lgrey);
-  for (let i = o.x + 4; i < d0 - 4; i += 20) R(i, o.bottom - 2, 3, 4, PAL.glass.bluePale);
-  for (let i = d1 + 6; i < o.x + o.w - 4; i += 20) R(i, o.bottom - 2, 3, 4, PAL.glass.bluePale);
+  for (let i = o.x + 4; i < d0 - 4; i += 20) R(i, o.bottom - 2, 3, 4, C.white);
+  for (let i = d1 + 6; i < o.x + o.w - 4; i += 20) R(i, o.bottom - 2, 3, 4, C.white);
 }
 
 function drawRoomBack(r) {
@@ -2200,12 +2200,12 @@ function drawRoomBack(r) {
   top(r.x - 2, 14);
   top(r.x + 30, r.w - 28);
   // porta aperta
-  R(r.x + 12, r.y - 2, 18, 2, PAL.shared.purpleDeep_3);
+  R(r.x + 12, r.y - 2, 18, 2, PAL.tint.panel);
   if (glass) { glassWall(r.x - 2, r.y - 2, 3, r.h + 2); glassWall(r.x + r.w - 1, r.y - 2, 3, r.h + 2); }
   else { R(r.x - 2, r.y - 2, 3, r.h + 2, wallC); R(r.x + r.w - 1, r.y - 2, 3, r.h + 2, wallC); }
 }
 function drawRoomFront(r) {
-  if (r.g.kind === 'mgr') { ctx.globalAlpha = 0.65; R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, PAL.shared.bluePale); ctx.globalAlpha = 1; }
+  if (r.g.kind === 'mgr') { ctx.globalAlpha = 0.65; R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, C.blue); ctx.globalAlpha = 1; }
   else { R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, C.dgrey); R(r.x - 2, r.y + r.h - 1, r.w + 3, 1, C.lav); }
 }
 
@@ -2250,8 +2250,8 @@ function deskDrawables(desk, t) {
     { y: desk.seatY - 0.5, draw: () => {
       const x = desk.seatX, y = desk.top;
       R(x - 7, y + 8, 14, 12, chief ? C.plum : C.navy);
-      R(x - 6, y + 9, 12, 2, chief ? PAL.desk.magenta : PAL.desk.blue);
-      R(x - 8, y + 18, 16, 3, PAL.shared.greyDeep);
+      R(x - 6, y + 9, 12, 2, chief ? C.plum : C.navy);
+      R(x - 8, y + 18, 16, 3, PAL.tint.bg);
     } },
     { y: desk.top + 40, draw: () => drawDesk(desk, occ, seated, chief, t) },
   ];
@@ -2260,12 +2260,12 @@ function deskDrawables(desk, t) {
 function drawDesk(desk, occ, seated, chief, t) {
   const x = desk.x, y = desk.top;
   const st = occ && occ.data ? occ.data.status : null;
-  R(x - 1, y + 20, 42, 2, PAL.shared.orangeLight_3);
-  R(x - 1, y + 22, 42, 6, PAL.shared.orange);
-  R(x - 1, y + 28, 42, 10, PAL.shared.brown_2);
-  R(x + 1, y + 30, 18, 6, PAL.desk.brown); R(x + 9, y + 32, 2, 1, C.yellow);
-  R(x - 1, y + 38, 3, 2, PAL.desk.brownDeep); R(x + 38, y + 38, 3, 2, PAL.desk.brownDeep);
-  if (chief) { R(x + 22, y + 30, 16, 5, desk.color); R(x + 23, y + 31, 14, 3, PAL.shared.blackA20); }
+  R(x - 1, y + 20, 42, 2, C.peach);
+  R(x - 1, y + 22, 42, 6, C.brown);
+  R(x - 1, y + 28, 42, 10, C.brown);
+  R(x + 1, y + 30, 18, 6, C.brown); R(x + 9, y + 32, 2, 1, C.yellow);
+  R(x - 1, y + 38, 3, 2, C.black); R(x + 38, y + 38, 3, 2, C.black);
+  if (chief) { R(x + 22, y + 30, 16, 5, desk.color); R(x + 23, y + 31, 14, 3, PAL.shade.soft); }
   R(x + 6, y + 22, 12, 4, C.lgrey); for (let k = 0; k < 5; k++) R(x + 7 + k * 2, y + 23, 1, 1, C.dgrey);
   if (seated && occ) {
     const typing = st === 'working' || st === 'writing';
@@ -2276,27 +2276,27 @@ function drawDesk(desk, occ, seated, chief, t) {
     else { R(x + 7, y + 23, 3, 2, sk); R(x + 14, y + 23, 3, 2, sk); }
   }
   const mx = x + 24, my = y + 7;
-  R(mx, my, 16, 13, PAL.desk.yellowPale); R(mx + 15, my + 1, 1, 12, PAL.desk.greyLight); R(mx + 5, my + 13, 6, 2, PAL.desk.greyLight); R(mx + 3, my + 15, 10, 1, PAL.desk.grey);
+  R(mx, my, 16, 13, C.white); R(mx + 15, my + 1, 1, 12, C.lgrey); R(mx + 5, my + 13, 6, 2, C.lgrey); R(mx + 3, my + 15, 10, 1, C.dgrey);
   const sx = mx + 2, sy = my + 2, sw = 11, sh = 8;
   const seed = hash(desk.key) % 97;
   if (!occ || !seated) {
-    R(sx, sy, sw, sh, PAL.desk.blueDeep);
+    R(sx, sy, sw, sh, PAL.tint.bg);
     if (((deco(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((deco(t, 200)) | 0) % sw, sy + ((deco(t, 300)) | 0) % sh, 1, 1, C.white);
   } else if (st === 'working' || st === 'writing') {
-    R(sx, sy, sw, sh, PAL.desk.greenDeep);
+    R(sx, sy, sw, sh, C.black);
     const off = ((tk(t, 160)) | 0);
     for (let l = 0; l < 4; l++) R(sx + 1, sy + 1 + l * 2, 2 + (hash('l' + (l + off) + seed) % 8), 1, C.green);
   } else if (st === 'thinking' || st === 'supervising') {
-    R(sx, sy, sw, sh, PAL.desk.brownDeep_2);
+    R(sx, sy, sw, sh, C.black);
     for (let l = 0; l < 3; l++) R(sx + 1, sy + 1 + l * 2, 4 + (hash('t' + l + seed) % 5), 1, C.orange);
     if (((tk(t, 400)) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
   } else if (st === 'waiting') {
     R(sx, sy, sw, sh, ((tk(t, 350)) | 0) % 2 ? C.red : C.plum);
     R(sx + 5, sy + 1, 1, 4, C.white); R(sx + 5, sy + 6, 1, 1, C.white);
   } else if (st === 'done') {
-    R(sx, sy, sw, sh, PAL.desk.greenDeep_2); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
+    R(sx, sy, sw, sh, C.dgreen); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
   } else {
-    R(sx, sy, sw, sh, PAL.desk.blueDeep_2);
+    R(sx, sy, sw, sh, C.navy);
     const ph = (tk(t, 250)) | 0;
     R(sx + Math.abs((ph % 20) - 10), sy + Math.abs(((ph * 0.6 | 0) % 14) - 7), 2, 1, C.blue);
   }
@@ -2306,7 +2306,7 @@ function drawDesk(desk, occ, seated, chief, t) {
   } else if (desk.role === 'manager') {
     R(x + 1, y + 13, 1, 8, C.dgrey); R(x - 1, y + 11, 6, 3, C.blue); R(x, y + 19, 4, 2, C.dgrey);
   } else if (seed % 2) {
-    R(x + 19, y + 19, 4, 2, C.white); R(x + 20, y + 18, 4, 2, PAL.shared.orangePale);
+    R(x + 19, y + 19, 4, 2, C.white); R(x + 20, y + 18, 4, 2, C.white);
   }
 }
 
@@ -2314,9 +2314,9 @@ function drawDesk(desk, occ, seated, chief, t) {
 function drawWindow(x, y, t, wi) {
   if (typeof isNight === 'function' && !isNight() && snap) return drawDayWindow(x, y, t, wi);
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  R(x, y, 44, 26, PAL.window.blueDeep);
-  R(x, y, 44, 10, PAL.window.purpleDeep);
-  if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, PAL.window.blueDeep); R(x + 34, y + 3, 2, 4, C.white); }
+  R(x, y, 44, 26, PAL.tint.panel);
+  R(x, y, 44, 10, PAL.tint.raised);
+  if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, PAL.tint.panel); R(x + 34, y + 3, 2, 4, C.white); }
   const sr = hash('stars' + wi);
   for (let i = 0; i < 5; i++) if (((deco(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
   const hs = hash('city' + wi);
@@ -2324,7 +2324,7 @@ function drawWindow(x, y, t, wi) {
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? C.navy : PAL.window.blueDark);
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.navy : C.navy);
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
       if ((hash(wi + ':' + wx + ':' + wy) + ((deco(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
@@ -2338,18 +2338,18 @@ function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
   // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
   const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
-  R(x, y, 44, 26, grey ? PAL.window.blueLight : PAL.shared.bluePale); R(x, y, 44, 9, grey ? PAL.window.bluePale : PAL.window.bluePale_2);
+  R(x, y, 44, 26, grey ? C.lgrey : C.blue); R(x, y, 44, 9, grey ? C.lgrey : C.blue);
   const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
-  R(cx, y + 4, 10, 3, grey ? PAL.window.bluePale_3 : C.white); R(cx + 2, y + 2, 6, 2, grey ? PAL.window.bluePale_3 : C.white);
-  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, PAL.window.bluePale_4); }
+  R(cx, y + 4, 10, 3, grey ? C.lgrey : C.white); R(cx + 2, y + 2, 6, 2, grey ? C.lgrey : C.white);
+  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, C.lgrey); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? PAL.window.blue : PAL.window.blue_2);
-    for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) R(wx, wy, 1, 1, PAL.window.bluePale_5);
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.lav : C.lav);
+    for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) R(wx, wy, 1, 1, C.lgrey);
     bx += bw + 1;
   }
   drawPrecip(x, y, t, wi, false);
@@ -2364,13 +2364,13 @@ function drawPrecip(x, y, t, wi, night) {
   // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
   const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
-    const col = night ? PAL.weather.blueLight : PAL.weather.bluePale;
+    const col = night ? C.lav : C.white;
     for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
-    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = PAL.weather.pureWhiteA70; ctx.fillRect(x, y, 44, 26); }
+    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = PAL.light.strong; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
     for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
     R(x, y + 25, 44, 1, C.white);
-  } else if (wx === 'fog') { ctx.fillStyle = night ? PAL.weather.blueA35 : PAL.weather.pureWhiteA45; ctx.fillRect(x, y + 10, 44, 16); }
+  } else if (wx === 'fog') { ctx.fillStyle = night ? PAL.wash.lav : PAL.light.mid; ctx.fillRect(x, y + 10, 44, 16); }
 }
 function drawPoster(x, y, i) {
   if (i % 3 === 0) { R(x, y, 30, 22, C.yellow); R(x + 1, y + 1, 28, 20, C.orange); pixText('SHIP', x + 4, y + 3, C.navy, 5); pixText('IT!', x + 7, y + 11, C.red, 5); }
@@ -2379,11 +2379,11 @@ function drawPoster(x, y, i) {
     const d = new Date();
     pixText(p2(d.getDate()), x + 7, y + 9, C.black, 7);
     pixText(tr('GEN FEB MAR APR MAG GIU LUG AGO SET OTT NOV DIC').split(' ')[d.getMonth()] || '', x + 4, y + 1, C.white, 4);
-  } else { R(x, y, 28, 22, C.navy); R(x + 1, y + 1, 26, 20, PAL.poster.blueDark); [16, 13, 14, 9, 7, 3].forEach((h, k) => R(x + 3 + k * 4, y + 2 + h, 3, 18 - h, C.green)); }
+  } else { R(x, y, 28, 22, C.navy); R(x + 1, y + 1, 26, 20, C.navy); [16, 13, 14, 9, 7, 3].forEach((h, k) => R(x + 3 + k * 4, y + 2 + h, 3, 18 - h, C.green)); }
 }
 function drawClock(x, y) {
   const d = new Date();
-  R(x - 7, y - 6, 14, 13, C.white); R(x - 6, y - 7, 12, 15, C.white); R(x - 5, y - 5, 10, 11, PAL.clock.orangePale);
+  R(x - 7, y - 6, 14, 13, C.white); R(x - 6, y - 7, 12, 15, C.white); R(x - 5, y - 5, 10, 11, C.white);
   R(x - 7, y - 6, 1, 13, C.dgrey); R(x + 6, y - 6, 1, 13, C.dgrey);
   const hA = ((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2, mA = d.getMinutes() / 60 * Math.PI * 2;
   for (let i = 1; i <= 4; i++) R(x + Math.sin(mA) * i, y - Math.cos(mA) * i, 1, 1, C.black);
@@ -2464,8 +2464,8 @@ function drawHeroFront(c, x, by, hy, back, t) {
 }
 function drawAge(c, x, by, hy, back, seated, L) {
   if (!c.age) return;
-  if (c.age === 1) { R(x - 4, hy + 1, 1, 2, PAL.age.greyLight); R(x + 3, hy + 1, 1, 2, PAL.age.greyLight); return; } // tempie grigie
-  const grey = c.age >= 3 ? PAL.shared.greyPale : PAL.age.greyLight_2;
+  if (c.age === 1) { R(x - 4, hy + 1, 1, 2, C.lgrey); R(x + 3, hy + 1, 1, 2, C.lgrey); return; } // tempie grigie
+  const grey = c.age >= 3 ? C.white : C.lgrey;
   // ricolora i capelli: copre la forma di base con il grigio
   if (back) R(x - 4, hy, 8, 6, grey);
   else if (c.age >= 3) { R(x - 4, hy + 1, 1, 3, grey); R(x + 3, hy + 1, 1, 3, grey); R(x - 3, hy, 6, 1, shade(L.skin, 0.9)); } // pelato sopra
@@ -2550,24 +2550,24 @@ function drawOutfitBody(c, o, x, by, back, seated) {
   if (!back) {
     if (o.chest === 'heart') { R(x + 1, by - 6, 1, 1, C.red); R(x + 3, by - 6, 1, 1, C.red); R(x + 1, by - 5, 3, 1, C.red); R(x + 2, by - 4, 1, 1, C.red); }
     else if (o.chest === 'mimosa') { R(x + 2, by - 5, 1, 3, C.dgreen); R(x + 1, by - 7, 1, 1, C.yellow); R(x + 3, by - 7, 1, 1, C.yellow); R(x + 2, by - 8, 1, 1, C.yellow); R(x + 2, by - 6, 1, 1, C.yellow); R(x + 3, by - 5, 1, 1, C.yellow); }
-    else if (o.chest === 'flag') { R(x + 1, by - 7, 1, 2, PAL.outfit.greenDark); R(x + 2, by - 7, 1, 2, C.white); R(x + 3, by - 7, 1, 2, PAL.outfit.red); }
+    else if (o.chest === 'flag') { R(x + 1, by - 7, 1, 2, C.dgreen); R(x + 2, by - 7, 1, 2, C.white); R(x + 3, by - 7, 1, 2, C.red); }
   }
   if (o.chest === 'hawaii') { R(x - 4, by - 6, 1, 1, C.pink); R(x - 1, by - 3, 1, 1, C.yellow); R(x + 2, by - 7, 1, 1, C.yellow); R(x + 3, by - 4, 1, 1, C.pink); R(x - 3, by - 2, 1, 1, C.white); }
   if (o.back === 'fish' && !seated) { // pesce d'aprile attaccato alla schiena
     const fx = back ? x - 3 : c.dir === 'left' ? x + 3 : c.dir === 'right' ? x - 7 : null;
-    if (fx != null) { R(fx, by - 6, 4, 3, C.white); R(fx + 4, by - 7, 2, 1, C.white); R(fx + 4, by - 3, 2, 1, C.white); R(fx + 4, by - 6, 1, 3, C.white); R(fx + 1, by - 5, 1, 1, C.black); R(fx, by - 6, 6, 1, PAL.shared.blackA20); }
+    if (fx != null) { R(fx, by - 6, 4, 3, C.white); R(fx + 4, by - 7, 2, 1, C.white); R(fx + 4, by - 3, 2, 1, C.white); R(fx + 4, by - 6, 1, 3, C.white); R(fx + 1, by - 5, 1, 1, C.black); R(fx, by - 6, 6, 1, PAL.shade.soft); }
   }
 }
 function drawOutfitHead(c, o, x, hy, back, t) {
   if (o.head === 'pumpkin') {
-    R(x - 5, hy - 1, 10, 8, C.orange); R(x - 2, hy - 1, 1, 8, PAL.shared.brown_4); R(x + 1, hy - 1, 1, 8, PAL.shared.brown_4); R(x - 1, hy - 3, 2, 2, C.dgreen);
+    R(x - 5, hy - 1, 10, 8, C.orange); R(x - 2, hy - 1, 1, 8, C.orange); R(x + 1, hy - 1, 1, 8, C.orange); R(x - 1, hy - 3, 2, 2, C.dgreen);
     if (!back) { const g = isNight() ? C.yellow : C.black; R(x - 3, hy + 2, 2, 2, g); R(x + 1, hy + 2, 2, 2, g); R(x - 3, hy + 5, 6, 1, g); R(x - 1, hy + 4, 1, 1, g); }
   }
   if (o.face === 'mask' && !back) { R(x - 4, hy + 2, 8, 3, o.col); R(x - 5, hy + 2, 1, 1, C.yellow); R(x + 4, hy + 2, 1, 1, C.yellow); R(x - 2, hy + 3, 1, 1, C.black); R(x + 1, hy + 3, 1, 1, C.black); }
-  if (o.face === 'shades' && !back) { R(x - 3, hy + 3, 3, 2, C.black); R(x, hy + 3, 3, 2, C.black); R(x - 4, hy + 3, 8, 1, C.black); R(x - 2, hy + 3, 1, 1, PAL.shared.pureWhiteA33); }
+  if (o.face === 'shades' && !back) { R(x - 3, hy + 3, 3, 2, C.black); R(x, hy + 3, 3, 2, C.black); R(x - 4, hy + 3, 8, 1, C.black); R(x - 2, hy + 3, 1, 1, PAL.light.soft); }
   switch (o.hat) {
     case 'santa': R(x - 3, hy - 4, 7, 3, C.red); R(x, hy - 6, 4, 2, C.red); R(x + 3, hy - 7, 2, 2, C.white); R(x - 5, hy - 1, 10, 2, C.white); break;
-    case 'antlers': { const b = PAL.outfit.brown; R(x - 4, hy - 4, 1, 4, b); R(x - 5, hy - 6, 1, 2, b); R(x - 3, hy - 5, 1, 1, b); R(x + 3, hy - 4, 1, 4, b); R(x + 4, hy - 6, 1, 2, b); R(x + 2, hy - 5, 1, 1, b); if (!back) R(x - 1, hy + 4, 2, 2, C.red); break; }
+    case 'antlers': { const b = C.brown; R(x - 4, hy - 4, 1, 4, b); R(x - 5, hy - 6, 1, 2, b); R(x - 3, hy - 5, 1, 1, b); R(x + 3, hy - 4, 1, 4, b); R(x + 4, hy - 6, 1, 2, b); R(x + 2, hy - 5, 1, 1, b); if (!back) R(x - 1, hy + 4, 2, 2, C.red); break; }
     case 'party': R(x - 3, hy - 2, 6, 2, C.pink); R(x - 2, hy - 4, 4, 2, C.yellow); R(x - 1, hy - 6, 2, 2, C.blue); R(x - 1, hy - 7, 2, 1, C.white); break;
     case 'jester': R(x - 5, hy - 2, 5, 2, C.red); R(x, hy - 2, 5, 2, C.green); R(x - 7, hy - 4, 3, 2, C.red); R(x + 4, hy - 4, 3, 2, C.green); R(x - 8, hy - 5, 1, 1, C.yellow); R(x + 7, hy - 5, 1, 1, C.yellow); break;
     case 'bunny': R(x - 3, hy - 6, 2, 6, C.white); R(x - 2, hy - 5, 1, 4, C.pink); R(x + 1, hy - 6, 2, 6, C.white); R(x + 1, hy - 5, 1, 4, C.pink); break;
@@ -2582,14 +2582,14 @@ function drawUmbrella(c, o, x, hy) {
   R(ux - 8, hy - 8, 17, 1, shade(o.col, 0.7));
 }
 function drawXmasTree(x, y) {
-  R(x + 6, y + 22, 4, 4, PAL.xmas.brownDark); R(x + 2, y + 24, 12, 6, C.red);
-  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? PAL.xmas.greenDark : PAL.xmas.green);
+  R(x + 6, y + 22, 4, 4, C.brown); R(x + 2, y + 24, 12, 6, C.red);
+  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? C.dgreen : C.dgreen);
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
-  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : PAL.xmas.green));
+  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : C.dgreen));
 }
 function drawPumpkin(x, y) {
-  R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, PAL.shared.brown_4); R(x + 3, y, 2, 2, C.dgreen);
+  R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, C.orange); R(x + 3, y, 2, 2, C.dgreen);
   if (isNight()) { R(x + 1, y + 4, 2, 1, C.yellow); R(x + 5, y + 4, 2, 1, C.yellow); R(x + 2, y + 6, 4, 1, C.yellow); }
   else { R(x + 1, y + 4, 2, 1, C.black); R(x + 5, y + 4, 2, 1, C.black); R(x + 2, y + 6, 4, 1, C.black); }
 }
@@ -2606,7 +2606,7 @@ function drawDecor(x, y) {
 function drawFearStamp(c, t) {
   if (!c.stamp || !(c.stamp.until > t) || !fearOn()) return;
   const txt = c.stamp.text, w = txt.length * 4 + 3, x = Math.round(c.x), sx = Math.round(x - w / 2), sy = Math.round(c.y) + (c.phase === 'seated' ? 4 : 2);
-  const red = c.stamp.level >= 3 ? C.red : PAL.shared.red;
+  const red = c.stamp.level >= 3 ? C.red : C.red;
   if (t - c.stamp.from < 150 || c.stamp.until - t < 400) live(); // il timbro compare o svanisce
   else redrawAt(c.stamp.until - 400); // da lì comincia a svanire
   ctx.globalAlpha = Math.max(0, Math.min(1, (t - c.stamp.from) / 150, (c.stamp.until - t) / 400));
@@ -2635,7 +2635,7 @@ function drawChar(c, t) {
   R(x - 5, by - 8, 10, 8, L.shirt);
   if (L.pattern === 'stripes') for (let k = 0; k < 3; k++) R(x - 5, by - 6 + k * 2, 10, 1, shade(L.shirt, 0.72));
   else if (L.pattern === 'vest' && c.dir !== 'up') { R(x - 5, by - 8, 3, 8, shade(L.accColor, 0.8)); R(x + 2, by - 8, 3, 8, shade(L.accColor, 0.8)); }
-  R(x - 5, by - 8, 10, 1, PAL.char.pureWhiteA13);
+  R(x - 5, by - 8, 10, 1, PAL.light.faint);
   if (c.dir !== 'up') {
     if (L.acc === 'bowtie') { R(x - 2, by - 8, 2, 2, L.accColor); R(x + 1, by - 8, 2, 2, L.accColor); R(x, by - 8, 1, 1, shade(L.accColor, 0.6)); }
     else if (L.acc === 'badge') { R(x + 1, by - 6, 3, 3, C.white); R(x + 1, by - 6, 3, 1, L.accColor); }
@@ -2660,7 +2660,7 @@ function drawChar(c, t) {
     const sw = c.moving ? (f ? 1 : -1) : 0;
     R(x - 7, by - 7 + sw, 2, 6, L.shirt); R(x + 5, by - 7 - sw, 2, 6, L.shirt);
     R(x - 7, by - 1 + sw, 2, 2, L.skin); R(x + 5, by - 1 - sw, 2, 2, L.skin);
-    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, PAL.shared.pureWhiteA53); }
+    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, PAL.light.mid); }
     if (c.npc === 'pest') { R(x + 5, by - 4, 3, 3, C.white); R(x + 6, by - 3, 1, 1, C.red); } // la sua tazza
     if (c.npc === 'elder' && c.hint && c.hint.kind === 'fear' && c.state === 'tell') { R(x + 5, by - 9, 6, 2, L.shirt); R(x + 11, by - 9, 2, 2, L.skin); } // la mano sulla spalla
     else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, C.plum); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
@@ -2686,13 +2686,13 @@ function drawChar(c, t) {
     if (!blink) { R(x - 2 + ex + look, hy + 3, 1, 2, C.black); R(x + 1 + ex + look, hy + 3, 1, 2, C.black); }
     else { R(x - 2 + ex, hy + 4, 1, 1, C.black); R(x + 1 + ex, hy + 4, 1, 1, C.black); }
   }
-  if (L.acc === 'safari') { R(x - 6, hy, 12, 1, PAL.char.brown); R(x - 4, hy - 3, 8, 3, PAL.char.brown_2); R(x - 4, hy - 1, 8, 1, PAL.char.brownDark); }
-  else if (L.acc === 'glasses' && !back) { R(x - 3, hy + 3, 3, 2, PAL.char.blackA67); R(x + 0, hy + 3, 3, 2, PAL.char.blackA67); R(x - 3, hy + 3, 6, 1, C.black); }
-  else if (L.acc === 'hardhat') { R(x - 5, hy - 2, 10, 3, C.yellow); R(x - 6, hy + 1, 12, 1, PAL.shared.yellow); }
+  if (L.acc === 'safari') { R(x - 6, hy, 12, 1, C.brown); R(x - 4, hy - 3, 8, 3, C.peach); R(x - 4, hy - 1, 8, 1, C.dgrey); }
+  else if (L.acc === 'glasses' && !back) { R(x - 3, hy + 3, 3, 2, PAL.shade.hard); R(x + 0, hy + 3, 3, 2, PAL.shade.hard); R(x - 3, hy + 3, 6, 1, C.black); }
+  else if (L.acc === 'hardhat') { R(x - 5, hy - 2, 10, 3, C.yellow); R(x - 6, hy + 1, 12, 1, C.yellow); }
   else if (L.acc === 'headset') { R(x - 5, hy - 1, 10, 1, C.dgrey); R(x - 5, hy + 2, 1, 3, C.dgrey); R(x + 4, hy + 2, 1, 3, C.dgrey); if (!back) R(x - 4, hy + 5, 3, 1, C.dgrey); }
   else if (L.acc === 'cap') { R(x - 4, hy - 2, 8, 3, L.accColor || C.red); if (!back) R(x - 6, hy, 4, 1, L.accColor || C.red); }
   else if (L.acc === 'beret') { R(x - 5, hy - 2, 9, 2, L.accColor); R(x - 4, hy - 3, 6, 1, L.accColor); R(x + 1, hy - 4, 1, 1, L.accColor); }
-  else if (L.acc === 'visor') { R(x - 5, hy, 10, 1, PAL.char.greenDark); if (!back) R(x - 6, hy + 1, 12, 1, C.green); }
+  else if (L.acc === 'visor') { R(x - 5, hy, 10, 1, C.dgreen); if (!back) R(x - 6, hy + 1, 12, 1, C.green); }
   if (c.age) drawAge(c, x, by, hy, back, seated, L);
   if (c.hero >= 3 && !back) { const [cape] = heroColors(c); R(x - 4, hy + 2, 8, 2, cape); R(x - 2, hy + 3, 1, 1, C.white); R(x + 1, hy + 3, 1, 1, C.white); } // maschera
   if (outfit) {
@@ -2710,11 +2710,11 @@ function drawChar(c, t) {
     R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((tk(t, 200)) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
   }
   if (sweat) { // gocce di sudore da tutte e due le parti: ha avuto paura, e ha fatto bene
-    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, PAL.char.tealPale); R(dx, dy - 1, 1, 1, PAL.char.tealPale); R(dx + 1, dy + 1, 1, 1, PAL.char.tealLight); };
+    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, C.blue); R(dx, dy - 1, 1, 1, C.blue); R(dx + 1, dy + 1, 1, 1, C.blue); };
     drop(x - 9, hy + d); drop(x + 7, hy + 1 + ((d + 1) % 3)); drop(x - 7, hy - 3 + ((d + 2) % 3));
   }
   const fearData = fearOn() && !c.npc && a.fear;
-  if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, C.plum); R(x + 2, hy + 3, 1, 1, C.plum); R(x + 3, hy + 4, 1, 1, C.plum); R(x + 1, hy + 4, 1, 1, PAL.shared.red); R(x + 3, hy + 2, 1, 1, PAL.shared.red); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
+  if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, C.plum); R(x + 2, hy + 3, 1, 1, C.plum); R(x + 3, hy + 4, 1, 1, C.plum); R(x + 1, hy + 4, 1, 1, C.red); R(x + 3, hy + 2, 1, 1, C.red); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
   if (c.scoldedUntil > t) { // goccia di sudore: le risorse umane lo stanno richiamando
     const d = ((tk(t, 250)) | 0) % 3;
     R(ix + 1, iy - 2 + d, 2, 3, C.blue); R(ix + 2, iy - 3 + d, 1, 1, C.blue);
@@ -3707,7 +3707,7 @@ window.addEventListener('resize', () => { if (snap) reconcile(); });
   if (isApp && !window.officeApp.toggleMaximize) $('#btn-max').hidden = true; // shell più vecchia
   if (isApp && window.officeApp.onGoto) window.officeApp.onGoto(sid => { if (sessionById(sid)) goTo(sid); });
   watchPower(); // senza aspettare: la risposta arriva quando arriva (P5)
-  try { await Promise.all([document.fonts.load('10px PS2P'), document.fonts.load('16px VT')]); } catch {}
+  try { await Promise.all([document.fonts.load('8px PS2P'), document.fonts.load('16px VT')]); } catch {}
   layoutLobby();
   connect();
   loopRaf();

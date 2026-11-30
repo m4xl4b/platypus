@@ -344,7 +344,7 @@
   function drawTerritory(t, box = '.wm-terr') {
     const cv = el().querySelector(box + ' canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const d = W.data;
     if (!d) { ctx.fillStyle = C.lav; ctx.font = '18px VT, monospace'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
     const g = box === '.wm-gterr' ? W.ground : null;
@@ -378,7 +378,7 @@
       if (lv === 0) { ctx.fillStyle = fogPat; ctx.fillRect(x, y, ww, hh); continue; }
       let col;
       if (lv === 1) col = C.navy;
-      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix(PAL.map.blue, PAL.map.bluePale, k); }
+      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix(C.navy, C.blue, k); }
       else if (lv === 3) col = C.yellow;
       else col = C.green;
       ctx.fillStyle = col; ctx.fillRect(x, y, ww, hh);
@@ -387,10 +387,10 @@
       if (W.T == null && last && Date.now() - last < 15000 && ((stepT(t, 250)) | 0) % 2) { ctx.strokeStyle = C.white; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
       // il nome resta dentro la parte visibile della casella (ingrandita può uscire dal bordo)
       const lx = Math.max(x, 0), ly = Math.max(y, 0), lw = Math.min(x + ww, w) - lx;
-      if (lw > 46 && y + hh - ly > 12) { ctx.fillStyle = lv >= 3 ? C.black : lv === 1 ? C.lav : PAL.map.purpleDeep; ctx.font = '13px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 11); }
+      if (lw > 46 && y + hh - ly > 12) { ctx.fillStyle = lv >= 3 ? C.black : lv === 1 ? C.lav : PAL.tint.bg; ctx.font = '13px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 11); }
     }
     for (const b of boxes) {
-      ctx.strokeStyle = b.special ? C.plum : b.depth === 1 ? C.dgrey : PAL.map.purpleDark;
+      ctx.strokeStyle = b.special ? C.plum : b.depth === 1 ? C.dgrey : PAL.tint.raised;
       ctx.lineWidth = 1;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
       if (b.w > 40 && b.h > 26 && b.y >= 0) { ctx.fillStyle = b.special ? C.pink : C.lgrey; ctx.font = '13px VT, monospace'; const bx = Math.max(b.x, 0); ctx.fillText(clipText(ctx, b.name + '/', Math.min(b.x + b.w, w) - bx - 6), bx + 3, b.y + 10); }
@@ -418,7 +418,7 @@
       ctx.save();
       for (const [key, x] of ghostAt) {
         const tl = byKey.get(key); if (!tl) continue;
-        ctx.fillStyle = x.createdLater ? PAL.map.purpleA35 : PAL.map.magentaA75;
+        ctx.fillStyle = x.createdLater ? PAL.wash.lav : PAL.wash.plum;
         ctx.fillRect(tl.x + 0.5, tl.y + 0.5, Math.max(0.5, tl.w - 1), Math.max(0.5, tl.h - 1));
         ctx.setLineDash([3, 2]); ctx.strokeStyle = C.pink; ctx.lineWidth = 1.5;
         ctx.strokeRect(tl.x + 1, tl.y + 1, Math.max(1, tl.w - 2), Math.max(1, tl.h - 2));
@@ -521,7 +521,7 @@
   function drawSeismo(t) {
     const cv = el().querySelector('.wm-seis canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const g = W.ground;
     ctx.font = '15px VT, monospace';
     if (!g) { ctx.fillStyle = C.lav; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
@@ -538,9 +538,9 @@
     const rowH = (h - 10) / rows.length;
     rows.forEach(([id, name], ri) => {
       const base = 6 + (ri + 1) * rowH - 4;
-      ctx.strokeStyle = PAL.map.purpleDark; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, base + 0.5); ctx.lineTo(w - 6, base + 0.5); ctx.stroke();
+      ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, base + 0.5); ctx.lineTo(w - 6, base + 0.5); ctx.stroke();
       // soglia della sorpresa forte (0,7)
-      ctx.setLineDash([2, 4]); ctx.strokeStyle = PAL.map.purpleDark_2; ctx.beginPath(); ctx.moveTo(pad, base - 0.7 * (rowH - 12) + 0.5); ctx.lineTo(w - 6, base - 0.7 * (rowH - 12) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+      ctx.setLineDash([2, 4]); ctx.strokeStyle = PAL.tint.raised; ctx.beginPath(); ctx.moveTo(pad, base - 0.7 * (rowH - 12) + 0.5); ctx.lineTo(w - 6, base - 0.7 * (rowH - 12) + 0.5); ctx.stroke(); ctx.setLineDash([]);
       if (many) { ctx.fillStyle = C.lgrey; ctx.fillText(clipText(ctx, name, pad - 8), 4, base - 2); }
       // ingrandito, le punte non invadono la colonna dei nomi
       ctx.save(); ctx.beginPath(); ctx.rect(pad - 4, 0, w - pad + 4, h); ctx.clip();
@@ -619,8 +619,8 @@
     if (fogCache) return ctx.createPattern(fogCache, 'repeat');
     const c = document.createElement('canvas'); c.width = 4; c.height = 4;
     const g = c.getContext('2d');
-    g.fillStyle = PAL.map.purpleDeep_2; g.fillRect(0, 0, 4, 4);
-    g.fillStyle = PAL.map.purpleDeep_3; g.fillRect(0, 0, 1, 1); g.fillRect(2, 2, 1, 1);
+    g.fillStyle = PAL.tint.bg; g.fillRect(0, 0, 4, 4);
+    g.fillStyle = PAL.tint.panel; g.fillRect(0, 0, 1, 1); g.fillRect(2, 2, 1, 1);
     fogCache = c;
     return ctx.createPattern(c, 'repeat');
   }
@@ -649,19 +649,19 @@
   function drawTrajectory(t) {
     const cv = el().querySelector('.wm-traj canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.greenDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = C.black; ctx.fillRect(0, 0, w, h);
     W.pz = zoomOf('traj');
     if (!W.drag && W.pz.k === 1) W.yaw += 0.0025 * W.dt * 60; // ingrandito non gira da solo: quello che guardi resta lì. Per tempo, alla velocità di uno schermo a 60 Hz
     // cubo e pavimento a griglia (grafica vettoriale verde)
     const CUBE = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
     const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
     ctx.lineWidth = 1;
-    ctx.strokeStyle = PAL.map.greenA12;
+    ctx.strokeStyle = PAL.wash.green;
     for (let i = -1; i <= 1.001; i += 0.5) {
       line(ctx, project([i, -1, -1], w, h), project([i, -1, 1], w, h));
       line(ctx, project([-1, -1, i], w, h), project([1, -1, i], w, h));
     }
-    ctx.strokeStyle = PAL.map.greenA35;
+    ctx.strokeStyle = PAL.wash.greenStrong;
     for (const [a, b] of E) line(ctx, project(CUBE[a], w, h), project(CUBE[b], w, h));
     // etichette degli assi
     ctx.font = '13px VT, monospace'; ctx.fillStyle = C.green;
@@ -679,7 +679,7 @@
       const pts = st.map(s => ({ p: [axisVal(W.axes[0], s[5]), axisVal(W.axes[1], s[5]), axisVal(W.axes[2], s[5])], ph: s[6], err: s[4] === 1 }));
       const col0 = multi ? AGENT_COLS[ai % AGENT_COLS.length] : null;
       // ombra sul pavimento: aiuta a capire la profondità
-      ctx.strokeStyle = PAL.shared.greenA18;
+      ctx.strokeStyle = PAL.wash.green;
       ctx.beginPath();
       pts.forEach((q, i) => { const s = project([q.p[0], -1, q.p[2]], w, h); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
       ctx.stroke();
@@ -715,10 +715,10 @@
   function drawRadar() {
     const cv = el().querySelector('.wm-radar canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const cx = w / 2, cy = h / 2 + 4, R = Math.min(w * 0.3, h * 0.36), n = 7;
     const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
-    ctx.strokeStyle = PAL.map.purpleDark; ctx.lineWidth = 1;
+    ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1;
     for (const k of [0.25, 0.5, 0.75, 1]) {
       ctx.beginPath();
       for (let i = 0; i <= n; i++) { const a = ang(i % n); const x = cx + Math.cos(a) * R * k, y = cy + Math.sin(a) * R * k; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
@@ -727,7 +727,7 @@
     ctx.font = '13px VT, monospace'; ctx.fillStyle = C.lgrey;
     for (let i = 0; i < n; i++) {
       const a = ang(i);
-      ctx.strokeStyle = PAL.map.purpleDark; line(ctx, [cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
+      ctx.strokeStyle = PAL.tint.raised; line(ctx, [cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
       const lx = cx + Math.cos(a) * (R + 8), ly = cy + Math.sin(a) * (R + 8);
       ctx.textAlign = Math.cos(a) > 0.2 ? 'left' : Math.cos(a) < -0.2 ? 'right' : 'center';
       ctx.fillText(DIM_LABELS[i], lx, ly + 4);
@@ -765,7 +765,7 @@
     const e = el();
     const cv = e.querySelector('.wm-band');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const d = W.data;
     if (!d && W.view !== 'mind') return;
     const [a, b] = span();
@@ -802,7 +802,7 @@
 
 
   // ================================================================ BOLLA DEL CONTESTO E STELLA POLARE (sperimentale)
-  const KIND_COL = { prompt: C.yellow, file: C.blue, search: PAL.map.blue_2, output: C.green, web: C.pink, reply: C.white, thinking: PAL.map.purplePale, report: C.orange, action: C.lav, result: C.lav, summary: PAL.map.pureWhite };
+  const KIND_COL = { prompt: C.yellow, file: C.blue, search: C.blue, output: C.green, web: C.pink, reply: C.white, thinking: C.lav, report: C.orange, action: C.lav, result: C.lav, summary: C.white };
   const KIND_NAME = { prompt: tr('compito'), file: tr('file letto'), search: tr('risultati di ricerca'), output: tr('output di un comando'), web: tr('pagina web'), reply: tr('sua risposta'), thinking: tr('suo ragionamento'), report: tr('rapporto di un sottoagente'), action: tr('azione'), result: tr('risultato'), summary: tr('riassunto della compattazione') };
   const CLUSTER_COLS = [C.green, C.blue, C.yellow, C.pink, C.orange, C.lgrey];
   // la finestra di contesto: 1M con [1m] nel nome del modello, o quando il contesto visto supera 200k (src/core/models.js)
@@ -823,7 +823,7 @@
     const e = el();
     const cv = e.querySelector('.wm-bub canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep_4; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const m = W.mind;
     srcLabel(e, m);
     if (!m || m.empty || !m.pieces) { ctx.fillStyle = C.lav; ctx.font = '18px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
@@ -891,7 +891,7 @@
       const len = Math.hypot(g[2], g[3], g[4]) || 1, k = Math.min(1, 0.95 / Math.max(1, len)) * R * 0.95;
       const q = proj([g[2] * k, g[3] * k, g[4] * k]);
       const cur = curGoal.get(g[5]) === g;
-      drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? C.yellow : PAL.shared.brown);
+      drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? C.yellow : C.dgrey);
       if (cur && single) { ctx.fillStyle = C.yellow; ctx.font = '14px VT, monospace'; ctx.fillText(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4); }
     });
     // percentuale di riempimento
@@ -934,7 +934,7 @@
     const e = el();
     const cv = e.querySelector('.wm-star canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = PAL.map.purpleDeep; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const info = e.querySelector('.wm-starinfo');
     const m = W.mind;
     const setInfo = html => { if (info._h !== html) { info.innerHTML = html; info._h = html; } };
