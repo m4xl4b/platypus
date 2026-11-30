@@ -41,13 +41,13 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 2. **SEC-CMD-2** — S. Absolute path to `claude` when resuming.
 3. **SEC-CMD-1** — S. Pass the values to PowerShell outside the script text.
 4. **SEC-PI-2** — M. One sanitiser for lessons and keys; write exactly the previewed bytes.
-5. **SEC-HTTP-1 and SEC-HOOK-1** — M/L, after Max's decision on the token.
+5. **SEC-HTTP-1 and SEC-HOOK-1** — M/L. Max approved the token on 2026-11-30.
 6. Mediums: SEC-SHELL-3, SEC-DATA-3, SEC-HTTP-2, SEC-SHELL-1 (S each, SHELL-1 identity check M).
 7. Cheap lows, in one pass per file: SEC-PI-1, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2. SEC-SUPPLY-1..3 go with S5.
 
 ## Decisions for Max
 
-1. **Per-install token** for the API (SEC-HTTP-1) and an answer the hooks can check (SEC-HOOK-1). For Max nothing changes if the office and the hooks take the token on their own: a random value in the data folder, readable only by him, sent by the page and by the hooks. Hooks already installed would be rewritten once at start, as the engine already does when they are outdated. It protects against other users on the same machine and against a process squatting the port; it does not protect against his own programs (out of scope).
+1. **Decided by Max on 2026-11-30: yes, in S4.** **Per-install token** for the API (SEC-HTTP-1) and an answer the hooks can check (SEC-HOOK-1). For Max nothing changes if the office and the hooks take the token on their own: a random value in the data folder, readable only by him, sent by the page and by the hooks. Hooks already installed would be rewritten once at start, as the engine already does when they are outdated. It protects against other users on the same machine and against a process squatting the port; it does not protect against his own programs (out of scope).
 2. **Pinning the ONNX model** (SEC-SUPPLY-3) means a fixed revision and a hash check: upgrading the model becomes a code change.
 3. **Accept** SEC-SHELL-4, SEC-XSS-3 and the free-text part of SEC-DATA-2, with the reasons in their rows, review on 2027-05-31.
 4. **WSL reading** (SEC-DATA-6): keep the automatic discovery and document it, or add an option to switch it off and skip `/root/.claude` and other Linux users by default.
@@ -101,8 +101,8 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | Likelihood × impact | low × critical → **high** |
 | Description | Requests without an `Origin` header are accepted on purpose (the hooks send none), so any local principal can read the state, answer a pending permission with "allow", change the options, install the feedback hooks, write a `CLAUDE.md` with the user's rights, export the history and trigger focus, resume and open-folder. On Windows the loopback interface is shared by every logged-on user. Browsers are blocked (see the answers above). |
 | Proof | Ran: a permission request posted to the hook endpoint was answered "allow" by a separate Origin-less request that read the id from the state stream; the settings change and the hook installation were also reproduced, in the temp home, and undone. |
-| Proposed fix | A per-install random token (32 bytes) in the data folder, readable only by the user; required on every state-changing request and on the state stream; the office gets it from the engine, the hooks get it in their command or header. Effort M. **Decision: Max** (see above). |
-| Treatment / owner / status | fix after decision · Max · confirmed |
+| Proposed fix | A per-install random token (32 bytes) in the data folder, readable only by the user; required on every state-changing request and on the state stream; the office gets it from the engine, the hooks get it in their command or header. Effort M. **Decided by Max on 2026-11-30: token approved for S4.** |
+| Treatment / owner / status | fix · loop · confirmed |
 
 #### SEC-HOOK-1 · When Platypus is closed, whoever owns its port receives the hooks and can answer permissions
 
@@ -113,8 +113,8 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | Likelihood × impact | low × critical → **high** |
 | Description | The hooks stay installed when Platypus is closed. Anything listening on the port then receives every hook payload (prompts, tool inputs, file paths) and its answer to the permission hook is trusted by Claude Code, including "allow". Distinct from SEC-SHELL-1, which is about the Tauri shell attaching to such a listener. |
 | Proof | Ran: the exact hook command, pointed at a fake listener on a spare test port, printed the listener's "allow" answer and delivered the tool input to it. Not run against Claude Code itself. |
-| Proposed fix | Let the hook check who answers: the permission hook only passes on an answer that carries a proof of the per-install secret (for example an HMAC of the request with the token of SEC-HTTP-1), otherwise it falls back to Claude Code's own prompt. Needs a small hook script instead of a bare `curl`. Effort M/L. **Decision: Max**, together with SEC-HTTP-1. |
-| Treatment / owner / status | fix after decision · Max · confirmed |
+| Proposed fix | Let the hook check who answers: the permission hook only passes on an answer that carries a proof of the per-install secret (for example an HMAC of the request with the token of SEC-HTTP-1), otherwise it falls back to Claude Code's own prompt. Needs a small hook script instead of a bare `curl`. Effort M/L. **Decided by Max on 2026-11-30: approved with SEC-HTTP-1.** |
+| Treatment / owner / status | fix · loop · confirmed |
 
 ### Medium
 
@@ -211,4 +211,5 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 ## Change log
 
+- 2026-11-30 — Max approved the per-install token for S4 (SEC-HTTP-1, SEC-HOOK-1). The other decisions are still open.
 - 2026-11-30 — S3: register created from the S2 reviews and the verifier's pass (verifiers A, B, C).
