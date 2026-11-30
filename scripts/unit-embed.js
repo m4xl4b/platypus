@@ -332,11 +332,12 @@ async function ollamaTests(ok) {
     const rl = await p.ready(), vl = await p.embed(['uno', 'due', 'tre'], 'document');
     ok(rl && p.legacy && vl.length === 3 && srv.log.filter(x => x.url === '/api/embeddings').length === 4, 'embedding E3: Ollama vecchio (senza /api/embed) → /api/embeddings, un testo alla volta');
     srv.opts.legacy = false;
-    // tempo scaduto
-    srv.opts.delayMs = 400;
+    // tempo scaduto. Il margine è largo: dalla 2.16 il budget del motore gira in un altro processo durante le prove, e sui
+    // runner con due core un timer di 100 ms può arrivare in ritardo di qualche centinaio di ms
+    srv.opts.delayMs = 2000;
     p = ollama.create({ ollamaUrl: srv.url }, { timeoutMs: 100 });
     const t0 = Date.now(), rt = await p.ready();
-    ok(!rt && p.state === 'not-found' && /timeout/.test(p.detail) && Date.now() - t0 < 350, `embedding E3: Ollama troppo lento → non pronto in ${Date.now() - t0} ms («${p.detail}»)`);
+    ok(!rt && p.state === 'not-found' && /timeout/.test(p.detail) && Date.now() - t0 < 1500,`embedding E3: Ollama troppo lento → non pronto in ${Date.now() - t0} ms («${p.detail}»)`);
     srv.opts.delayMs = 0;
     p = ollama.create({ ollamaUrl: srv.url }, { timeoutMs: 100 });
     await p.ready(); srv.opts.delayMs = 400;
