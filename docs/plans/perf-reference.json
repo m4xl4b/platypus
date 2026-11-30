@@ -1,0 +1,42 @@
+{
+  "about": [
+    "Reference for the regression guard of the 2.16 performance plan (P6): scripts/perf/compare.js reads it, the CI job 'Window · perf' in .github/workflows/ci.yml uses it.",
+    "A measure fails when it is more than worseBy (+50%) above its profile's number AND the difference is larger than its floor (same units as the measure), so tiny numbers do not trip on noise. All measures here are 'higher is worse'.",
+    "The numbers are medians of the busy scenario (demo, the team lead's floor with subagents, 120 s). cpuRendererGpuPct is the renderer median plus the GPU median.",
+    "P7 refreshes these numbers at the end of the plan, together with docs/plans/perf-baseline.md."
+  ],
+  "worseBy": 0.5,
+  "floors": {
+    "cpuTotalPct": 10,
+    "cpuRendererGpuPct": 10,
+    "wsTotalMB": 50,
+    "wsRendererMB": 30,
+    "sseKBps": 2,
+    "eldP99Ms": 10,
+    "engineRssMB": 30,
+    "engineCpuPct": 2
+  },
+  "default": "local",
+  "profiles": {
+    "local": {
+      "about": "Max's machine: AMD Ryzen 9 9955HX (32 threads), 64 GB, Windows 11 Pro 10.0.26200, display 240 Hz at scale 1.25, Electron 44.9.3. From P4 checkpoint 2 (commit 67c3bb0, 2026-11-27, 3 runs, median): .review/2.16-perf/p4/checkpoint2/perf-20261127-122705.json (git-ignored). Busy CPU follows the display rate (42-50% after P4 #11/#12). Compare only runs made on this machine and monitor.",
+      "scenario": "busy",
+      "phase": "busy",
+      "measures": {
+        "cpuTotalPct": 42.0,
+        "cpuRendererGpuPct": 40.13,
+        "wsTotalMB": 544.2,
+        "wsRendererMB": 186.9,
+        "sseKBps": 8.35,
+        "eldP99Ms": 17.27
+      }
+    },
+    "ci-windows": {
+      "about": "GitHub's windows-latest runner: slower CPU, no GPU (Chromium draws in software) and a virtual display, so its numbers cannot be compared with 'local'. Until it has its own numbers it only warns (compared with 'local' for information). To seed it: take the 'reference format' block from the compare-*.md of 3 CI artifacts, use the median of each measure, put it in 'measures' (replacing null) and add the runs' dates here; from then on the job fails on a big regression.",
+      "scenario": "busy",
+      "phase": "busy",
+      "measures": null,
+      "warnAgainst": "local"
+    }
+  }
+}
