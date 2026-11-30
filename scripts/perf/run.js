@@ -3,7 +3,8 @@
 // Harness di prestazioni di Platypus (piano 2.16, P1). Windows, Linux e macOS.
 //
 //   node scripts/perf/run.js [scenari…|all] [opzioni]
-//     scenari         idle busy map mind book hidden widget soak (predefinito: busy); "all" = tutti
+//     scenari         idle busy map mind book hidden widget soak energy energy-busy (predefinito: busy); "all" = tutti
+//                     (energy ed energy-busy: idle e busy con il risparmio energetico acceso, P5)
 //     --runs N        giri per scenario (predefinito 3): nel rapporto la mediana
 //     --engine-only   solo il motore, senza finestra (per la CI): scenario "engine"
 //     --secs N        accorcia ogni fase a N secondi (prove veloci; i numeri non valgono come riferimento)
@@ -14,12 +15,16 @@
 //     --out DIR       dove scrivere (predefinito .review/2.16-perf/runs)
 //     --note "…"      una nota nel rapporto (es. cosa era aperto sul computer)
 //     --electron-arg A  un'opzione in più per Electron/Chromium (ripetibile), es. --electron-arg=--disable-gpu: per le prove, non per la baseline
+//     --port N        porta del Platypus di prova (predefinito 47890); la cartella dei dati ne deriva: .platypus-dev/perf-<porta>
+//                     (47890 resta .platypus-dev/perf), così più giri possono convivere
+//     --data-dir DIR  la cartella dei dati, se non va bene quella derivata dalla porta (viene svuotata a ogni giro)
 //     --verbose       una riga per campione
 //
-// Isolamento: porta 47890, dati in .platypus-dev/perf (svuotata a ogni giro), casa temporanea nuova per ogni giro
+// Isolamento: porta 47890 (o --port), dati in .platypus-dev/perf (svuotata a ogni giro), casa temporanea nuova per ogni giro
 // (USERPROFILE, HOME, APPDATA, LOCALAPPDATA, CLAUDE_CONFIG_DIR, XDG_*), niente sessioni WSL. La finestra è
 // sempre 1280×760, non in primo piano e non prende il fuoco. Si ferma solo il processo avviato qui, per PID.
-// Scrive <out>/perf-<data>.json (giri e mediane) e .md (tabelle); le tabelle anche sullo schermo.
+// Scrive <out>/perf-<data>.json (giri e mediane) e .md (tabelle); le tabelle anche sullo schermo. Con un'altra porta il
+// nome finisce in -p<porta>, e un nome già usato prende -n2, -n3…: un giro non scrive mai sopra un altro.
 
 const fs = require('fs');
 const os = require('os');
@@ -30,17 +35,22 @@ const { SCENARIOS, ENGINE } = require('./scenarios');
 const { median, round } = require('./stats');
 
 const ROOT = path.join(__dirname, '..', '..');
-const PORT = 47890;
+const DEFAULT_PORT = 47890;
+
+// la cartella dei dati di un giro: la porta predefinita tiene il nome di sempre, le altre ne derivano il proprio
+const dataDirFor = (port, dataDir) => dataDir || path.join(ROOT, '.platypus-dev', port === DEFAULT_PORT ? 'perf' : `perf-${port}`);
 
 // ---------------------------------------------------------------- argomenti
 function parseArgs(argv) {
-  const o = { names: [], runs: 3, seed: 1, out: path.join(ROOT, '.review', '2.16-perf', 'runs'), electronArgs: [] };
+  const o = { names: [], runs: 3, seed: 1, out: path.join(ROOT, '.review', '2.16-perf', 'runs'), electronArgs: [], port: DEFAULT_PORT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--runs') o.runs = Math.max(1, Number(next()) || 1);
     else if (a === '--secs') o.secs = Number(next());
     else if (a === '--seed') { const v = next(); o.seed = v === 'none' ? null : Number(v); }
     else if (a === '--interval') o.interval = Number(next());
+    else if (a === '--port' || a.startsWith('--port=')) { const v = Number(a === '--port' ? next() : a.slice(7)); if (!Number.isInteger(v) || v < 1 || v > 65535) throw new Error('--port: numero di porta non valido'); o.port = v; }
+    else if (a === '--data-dir') o.dataDir = path.resolve(next());
     else if (a === '--out') o.out = path.resolve(next());
     else if (a === '--note') o.note = next();
     else if (a === '--electron-arg') o.electronArgs.push(next());
@@ -80,12 +90,12 @@ function idleFixture(claudeDir) {
   ].map(x => JSON.stringify(x)).join('\n') + '\n');
 }
 
-function isolatedEnv(home, dataDir, extra) {
+function isolatedEnv(home, dataDir, port, extra) {
   const env = {};
   // niente variabili PLATYPUS_* ereditate (es. PLATYPUS_CLAUDE_DIRS verso cartelle vere, PLATYPUS_SNAPSHOT)
   for (const [k, v] of Object.entries(process.env)) if (!/^PLATYPUS_/.test(k) && k !== 'ELECTRON_RUN_AS_NODE') env[k] = v;
   Object.assign(env, {
-    PLATYPUS_PORT: String(PORT), PLATYPUS_DATA_DIR: dataDir, PLATYPUS_NO_WSL: '1',
+    PLATYPUS_PORT: String(port), PLATYPUS_DATA_DIR: dataDir, PLATYPUS_NO_WSL: '1',
     USERPROFILE: home, HOME: home,
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
@@ -113,11 +123,11 @@ const WEATHER = { settings: { weatherCity: '' }, label: 'off (weatherCity empty:
 
 // la cartella dei dati di un giro, svuotata e preparata: finestra sempre uguale, niente domanda sugli hook,
 // niente notifiche, niente primo piano, meteo fisso
-function prepareDataDir(dataDir) {
+function prepareDataDir(dataDir, extraSettings) {
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 60, y: 60, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: false }));
-  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify(WEATHER.settings, null, 2));
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ ...WEATHER.settings, ...(extraSettings || {}) }, null, 2));
 }
 
 // Ctrl+C: si ferma anche il giro in corso (su Linux e macOS Electron è staccato e terrebbe la porta)
@@ -125,17 +135,17 @@ let current = null;
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { if (current) killTree(current.pid); process.exit(130); });
 
 async function runOnce(name, i, o, stamp) {
-  if (!(await portFree(PORT))) throw new Error(`la porta ${PORT} è occupata: c'è ancora un Platypus di prova aperto?`);
+  if (!(await portFree(o.port))) throw new Error(`la porta ${o.port} è occupata: c'è ancora un Platypus di prova aperto?`);
   const sc = scenarioFor(name, o);
   const runDir = path.join(o.out, stamp, `${name}-${i}`);
   fs.mkdirSync(runDir, { recursive: true });
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-perf-'));
-  const dataDir = path.join(ROOT, '.platypus-dev', 'perf');
-  prepareDataDir(dataDir);
+  const dataDir = dataDirFor(o.port, o.dataDir);
+  prepareDataDir(dataDir, sc.settings);
   const out = path.join(runDir, 'result.json');
   const cfgFile = path.join(runDir, 'config.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ name, scenario: sc, seed: o.seed, interval: o.interval, out, artifacts: runDir, cpuProfile: !!o.cpuProfile, heapSnapshot: !!o.heapSnapshot, verbose: !!o.verbose }, null, 1));
-  const env = isolatedEnv(home, dataDir, name === 'engine' ? {} : { PLATYPUS_PERF: cfgFile });
+  const env = isolatedEnv(home, dataDir, o.port, name === 'engine' ? {} : { PLATYPUS_PERF: cfgFile });
   if (sc.fixture === 'idle') idleFixture(env.CLAUDE_CONFIG_DIR);
 
   let cmd, args;
@@ -155,7 +165,7 @@ async function runOnce(name, i, o, stamp) {
   current = null;
   fs.closeSync(log);
   // i processi figli (GPU, pagina) escono con l'app; se qualcuno restasse attaccato alla porta, si aspetta un attimo
-  for (let k = 0; k < 20 && !(await portFree(PORT)); k++) await new Promise(r => setTimeout(r, 500));
+  for (let k = 0; k < 20 && !(await portFree(o.port)); k++) await new Promise(r => setTimeout(r, 500));
   try { fs.rmSync(home, { recursive: true, force: true }); } catch {}
   let r = null;
   try { r = JSON.parse(fs.readFileSync(out, 'utf8')); } catch {}
@@ -213,6 +223,8 @@ function markdown(report) {
   const disp = Object.values(report.scenarios).find(s => s.refreshHz);
   if (disp) L.push(`- Display: ${disp.refreshHz} Hz, scale ${disp.scaleFactor} (fps and CPU follow the refresh rate: compare runs on the same monitor)`);
   if (report.weather) L.push(`- Weather: ${report.weather}`);
+  const forced = Object.entries(report.settings || {}).filter(([, v]) => v && Object.keys(v).length);
+  if (forced.length) L.push(`- Settings forced: ${forced.map(([n, v]) => `${n}: ${Object.entries(v).map(([k, x]) => `${k}=${x}`).join(', ')}`).join('; ')}`);
   L.push(`- Runs per scenario: ${report.opts.runs}, median shown; seed ${report.opts.seed ?? 'none'}${report.opts.secs ? `; phases shortened to ${report.opts.secs} s (not a reference)` : ''}`);
   if (report.opts.note) L.push(`- Note: ${report.opts.note}`);
   if (report.opts.electronArgs && report.opts.electronArgs.length) L.push(`- Electron options: ${report.opts.electronArgs.join(' ')} (not comparable with the baseline)`);
@@ -252,12 +264,16 @@ async function main() {
   const o = parseArgs(process.argv.slice(2));
   const names = o.engineOnly ? ['engine'] : o.names;
   const d = new Date(), p = n => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  // con un'altra porta il nome dice quale: due giri partiti nello stesso secondo non si sovrascrivono; e se la cartella
+  // c'è già (stesso secondo, stessa porta) si aggiunge un numero, mai si scrive sopra un giro
+  const base0 = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}` + (o.port !== DEFAULT_PORT ? `-p${o.port}` : '');
+  let stamp = base0;
+  for (let k = 2; fs.existsSync(path.join(o.out, stamp)) || fs.existsSync(path.join(o.out, `perf-${stamp}.json`)); k++) stamp = `${base0}-n${k}`;
   fs.mkdirSync(o.out, { recursive: true });
   let electronVersion = null;
   if (!o.engineOnly) { try { electronVersion = require(path.join(ROOT, 'node_modules', 'electron', 'package.json')).version; } catch { throw new Error('Electron non è installato: npm install'); } }
   const report = {
-    stamp, weather: WEATHER.label, opts: { runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null, electronArgs: o.electronArgs },
+    stamp, weather: WEATHER.label, settings: Object.fromEntries(names.filter(n => n !== 'engine' && SCENARIOS[n].settings).map(n => [n, SCENARIOS[n].settings])), opts: { port: o.port, dataDir: dataDirFor(o.port, o.dataDir), runs: o.runs, seed: o.seed, secs: o.secs || null, interval: o.interval || null, note: o.note || null, electronArgs: o.electronArgs },
     machine: { cpu: os.cpus()[0] && os.cpus()[0].model.trim(), cores: os.cpus().length, memGB: Math.round(os.totalmem() / 2 ** 30), os: `${os.type()} ${os.release()} ${os.arch()}`, node: process.versions.node, electron: electronVersion },
     runs: {}, scenarios: {},
   };
@@ -282,4 +298,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error('[perf] ' + (e && e.message || e)); process.exit(1); });
-module.exports = { aggregate, markdown, parseArgs, main, prepareDataDir, WEATHER };
+module.exports = { aggregate, markdown, parseArgs, main, prepareDataDir, dataDirFor, DEFAULT_PORT, WEATHER };

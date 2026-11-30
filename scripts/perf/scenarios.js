@@ -14,7 +14,10 @@ const MINI = "(() => { const b = document.getElementById('btn-mini'); if (b) b.c
 
 const SCENARIOS = {
   idle: { what: '1 floor, nothing moving (one finished session, no demo)', demo: false, fixture: 'idle', setup: FIRST, warmup: 10, phases: [{ name: 'idle', secs: 60 }] },
+  // risparmio energetico (piano 2.16, P5, docs/plans/2.16-energy-contract.md): le stesse messe in scena di idle e busy, con l'impostazione forzata su 'on'
+  energy: { what: 'idle setup with energySaving on', demo: false, fixture: 'idle', setup: FIRST, warmup: 10, settings: { energySaving: 'on' }, phases: [{ name: 'energy', secs: 60 }] },
   busy: { what: 'demo, the floor of the team lead with subagents', demo: true, setup: FLOOR, warmup: 20, phases: [{ name: 'busy', secs: 120 }] },
+  'energy-busy': { what: 'busy setup (demo, team floor) with energySaving on', demo: true, setup: FLOOR, warmup: 20, settings: { energySaving: 'on' }, phases: [{ name: 'energy-busy', secs: 120 }] },
   map: {
     what: 'demo, the reality map open on each view', demo: true, setup: FLOOR + ';' + MAP, warmup: 15,
     phases: [{ name: 'map', secs: 30 }, { name: 'map-mind', secs: 30, page: VIEW('mind') }, { name: 'map-ground', secs: 30, page: VIEW('ground') }, { name: 'map-surp', secs: 30, page: VIEW('surp') }],

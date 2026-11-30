@@ -68,6 +68,32 @@ function run(ok) {
     ok(/^- Weather: off \(weatherCity empty/m.test(mdw), 'harness: il meteo forzato è nell\'intestazione del rapporto');
   }
 
+  // porta e cartella dei dati configurabili (più giri possono convivere); i predefiniti restano quelli di sempre
+  {
+    const { dataDirFor, DEFAULT_PORT, prepareDataDir } = require('./perf/run');
+    const os = require('os');
+    const d = parseArgs([]), e = parseArgs(['--port', '47896', 'energy']), g = parseArgs(['--port=47897', '--data-dir', 'x']);
+    const tail = p => p.split(path.sep).slice(-2).join('/');
+    ok(d.port === 47890 && DEFAULT_PORT === 47890 && tail(dataDirFor(d.port, d.dataDir)) === '.platypus-dev/perf', 'argomenti: porta 47890 e cartella .platypus-dev/perf come prima');
+    ok(e.port === 47896 && tail(dataDirFor(e.port, e.dataDir)) === '.platypus-dev/perf-47896' && e.names[0] === 'energy', 'argomenti: --port N deriva .platypus-dev/perf-N');
+    ok(g.port === 47897 && dataDirFor(g.port, g.dataDir) === path.resolve('x'), 'argomenti: --port=N e --data-dir');
+    let bad = 0; for (const v of ['0', 'abc', '70000', '1.5']) { try { parseArgs(['--port', v]); } catch { bad++; } }
+    ok(bad === 4, 'argomenti: una porta non valida è rifiutata');
+
+    // scenari del risparmio energetico: l'impostazione va nel settings.json del giro, accanto al meteo spento
+    ok(SCENARIOS.energy.settings.energySaving === 'on' && SCENARIOS['energy-busy'].settings.energySaving === 'on'
+      && SCENARIOS.energy.fixture === 'idle' && !SCENARIOS.energy.demo && SCENARIOS['energy-busy'].demo && !SCENARIOS.busy.settings && !SCENARIOS.idle.settings, 'scenari energy e energy-busy: come idle e busy, con energySaving on');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-unit-perf-'));
+    try {
+      prepareDataDir(path.join(tmp, 'a'), SCENARIOS.energy.settings);
+      prepareDataDir(path.join(tmp, 'b'));
+      const A = JSON.parse(fs.readFileSync(path.join(tmp, 'a', 'settings.json'), 'utf8')), B = JSON.parse(fs.readFileSync(path.join(tmp, 'b', 'settings.json'), 'utf8'));
+      ok(A.energySaving === 'on' && A.weatherCity === '' && B.energySaving === undefined && B.weatherCity === '', 'harness: energySaving scritto nel settings.json solo per gli scenari energy, meteo sempre spento');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    const mde = markdown({ stamp: 'x', settings: { energy: { energySaving: 'on' } }, opts: { runs: 1, seed: 1 }, machine: { cpu: 'cpu', cores: 1, memGB: 1, os: 'os', node: '24' }, runs: {}, scenarios: {} });
+    ok(/^- Settings forced: energy: energySaving=on/m.test(mde), 'harness: le impostazioni forzate sono nella testata del rapporto');
+  }
+
   // la sonda della pagina: stesso seme, stessa sequenza; e conta byte e fotogrammi
   const seq = seed => {
     const rafs = [];
