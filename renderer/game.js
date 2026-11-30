@@ -135,8 +135,8 @@ function sessions() { return snap ? snap.sessions : []; }
 // per Cowork la cartella dice poco: meglio il titolo della sessione
 function projName(s) { return s.wing === 'cowork' ? (s.title || s.project) : s.project; }
 const THEMES = {
-  code: { wall: C.navy, stripe: C.navy, trim: C.navy, carpetA: PAL.tint.raised, carpetB: PAL.tint.raised, corridor: PAL.tint.raised },
-  cowork: { wall: PAL.tint.raised, stripe: PAL.tint.raised, trim: C.plum, carpetA: PAL.tint.panel, carpetB: PAL.tint.panel, corridor: C.dgrey },
+  code: { wall: C.navy, stripe: PAL.tint.raised, trim: C.lav, carpetA: PAL.tint.raised, carpetB: PAL.floor.weave, corridor: PAL.tint.panel },
+  cowork: { wall: PAL.tint.raised, stripe: C.plum, trim: C.pink, carpetA: C.navy, carpetB: PAL.tint.raised, corridor: PAL.tint.panel },
 };
 function themeOf(s) { return THEMES[s && s.wing === 'cowork' ? 'cowork' : 'code']; }
 function sessionById(id) { return sessions().find(s => s.id === id) || null; }
@@ -397,7 +397,7 @@ function drawBasement(t) {
   // cemento, tubi, scaffali con le scatole dell'archivio
   for (let y = 0; y < H; y += 10) for (let x = 0; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.tint.raised : PAL.tint.panel);
   R(0, 0, W, WALL_H, PAL.tint.panel);
-  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.tint.panel);
+  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.tint.bg);
   R(0, 14, W, 4, C.dgrey); R(0, 14, W, 1, C.lav); R(0, 26, W, 3, C.lav);
   for (let x = 30; x < W; x += 140) { R(x, 10, 6, 12, C.lav); R(x + 60, 22, 6, 10, C.lav); }
   const flick = Math.sin(t / 130) > -0.92;
@@ -664,8 +664,8 @@ function honorsHtml() {
 function drawLobby(t) {
   // pavimento in marmo
   for (let y = WALL_H; y < H; y += 16) for (let x = 0; x < W; x += 16) {
-    R(x, y, 16, 16, ((x + y) / 16) % 2 ? PAL.tint.raised : PAL.tint.raised);
-    R(x, y, 16, 1, C.lav);
+    R(x, y, 16, 16, ((x + y) / 16) % 2 ? PAL.tint.raised : PAL.floor.weave);
+    R(x, y, 16, 1, PAL.tint.panel);
   }
   // parete
   R(0, 0, W, WALL_H, C.navy);
@@ -965,7 +965,7 @@ function drawBanana(n, t) {
 function drawRelax(t) {
   const { kx, bx } = relax;
   // pavimento a scacchi da tavola calda, parete color mattone
-  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? C.dgrey : C.dgrey);
+  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? C.dgrey : PAL.floor.weave);
   R(0, 0, W, WALL_H, C.brown);
   for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, C.brown);
   R(0, 0, W, 2, C.peach); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
@@ -1316,7 +1316,8 @@ function updateFloorLabels() {
 
 // ================================================================ personaggi
 // Divise: tutti gli agenti dello stesso tipo hanno lo stesso colore, accessorio e motivo,
-// così una squadra si riconosce a colpo d'occhio; viso e capelli restano personali.
+// così una squadra si riconosce a colpo d'occhio; viso, capelli e pantaloni restano personali (2.17: due agenti
+// dello stesso tipo, seduti vicini, si distinguono anche da lontano: UI-LOOK-O7).
 const UNIFORM_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.red, C.dgreen, C.lgrey, C.plum, C.peach, C.brown];
 const EXTRA_ACC = ['cap', 'beret', 'bowtie', 'visor', 'badge', 'scarf', 'headset', 'none'];
 const uniformCache = new Map();
@@ -1354,7 +1355,7 @@ function makeLook(key, a, sid) {
   const h = hash(key);
   const personal = { skin: SKINS[h % SKINS.length], hair: HAIRS[(h >>> 3) % HAIRS.length], style: (h >>> 7) % 4 };
   if (a.kind === 'main') return { ...personal, shirt: colorFor(sid), pants: C.navy, acc: 'tie', pattern: 'plain', accColor: C.plum };
-  return { ...personal, ...uniformFor(a.type) };
+  return { ...personal, ...uniformFor(a.type), pants: [C.navy, C.dgrey, C.brown, C.plum][(h >>> 11) % 4] };
 }
 
 // percorso dall'ascensore alla scrivania (e al contrario per uscire)
@@ -2123,6 +2124,7 @@ function drawWallFloor(t, s) {
   R(0, 0, W, WALL_H, th.wall);
   for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, th.stripe);
   R(0, 0, W, 2, th.trim); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
+  drawGarland();
   drawElevator(t, s);
   // finestre e poster
   let wi = 0;
@@ -2168,8 +2170,8 @@ function drawElevator(t, s) {
 function drawOfficeBack(t) {
   const o = floor.office;
   // parquet
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? C.brown : C.brown);
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, C.dgrey);
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? PAL.floor.wood : PAL.floor.woodDark);
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, PAL.floor.woodSeam);
   // tappeto
   R(o.x + 8, o.y + 8, 64, 52, colorFor(floor.s.id)); ctx.globalAlpha = 0.6; R(o.x + 10, o.y + 10, 60, 48, PAL.tint.panel); ctx.globalAlpha = 1;
   // pareti a vetri (fondo e lati)
@@ -2331,7 +2333,7 @@ function drawWindow(x, y, t, wi) {
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? C.navy : C.navy);
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.navy : PAL.tint.raised);
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
       if ((hash(wi + ':' + wx + ':' + wy) + ((deco(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
@@ -2345,17 +2347,17 @@ function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
   // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
   const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
-  R(x, y, 44, 26, grey ? C.lgrey : C.blue); R(x, y, 44, 9, grey ? C.lgrey : C.blue);
+  R(x, y, 44, 26, grey ? C.lav : PAL.sky.day); R(x, y, 44, 9, grey ? C.lgrey : PAL.sky.dayHigh);
   const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
-  R(cx, y + 4, 10, 3, grey ? C.lgrey : C.white); R(cx + 2, y + 2, 6, 2, grey ? C.lgrey : C.white);
-  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, C.lgrey); }
+  R(cx, y + 4, 10, 3, C.white); R(cx + 2, y + 2, 6, 2, C.white);
+  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, C.white); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? C.lav : C.lav);
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.lav : C.dgrey);
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) R(wx, wy, 1, 1, C.lgrey);
     bx += bw + 1;
   }
@@ -2371,12 +2373,12 @@ function drawPrecip(x, y, t, wi, night) {
   // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
   const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
-    const col = night ? C.lav : C.white;
-    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
+    const col = night ? C.lgrey : C.white;
+    for (let i = 0; i < 16; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 23; R(px, py, 1, 4, col); } // 2.17: più gocce e più lunghe, si vedono anche da lontano
     if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = PAL.light.strong; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
-    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
-    R(x, y + 25, 44, 1, C.white);
+    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 24; R(px, py, i % 4 ? 1 : 2, 1, C.white); }
+    R(x, y + 24, 44, 2, C.white); R(x + 6 + wi % 5 * 4, y + 23, 12, 1, C.white); // 2.17: la neve si posa sul davanzale, con un mucchietto
   } else if (wx === 'fog') { ctx.fillStyle = night ? PAL.wash.lav : PAL.light.mid; ctx.fillRect(x, y + 10, 44, 16); }
 }
 function drawPoster(x, y, i) {
@@ -2590,7 +2592,7 @@ function drawUmbrella(c, o, x, hy) {
 }
 function drawXmasTree(x, y) {
   R(x + 6, y + 22, 4, 4, C.brown); R(x + 2, y + 24, 12, 6, C.red);
-  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? C.dgreen : C.dgreen);
+  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? C.dgreen : C.green);
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
   [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : C.dgreen));
@@ -2599,6 +2601,15 @@ function drawPumpkin(x, y) {
   R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, C.orange); R(x + 3, y, 2, 2, C.dgreen);
   if (isNight()) { R(x + 1, y + 4, 2, 1, C.yellow); R(x + 5, y + 4, 2, 1, C.yellow); R(x + 2, y + 6, 4, 1, C.yellow); }
   else { R(x + 1, y + 4, 2, 1, C.black); R(x + 5, y + 4, 2, 1, C.black); R(x + 2, y + 6, 4, 1, C.black); }
+}
+// Per le feste un filo di luci (o di bandierine) corre in cima alla parete: ferme, così il piano resta fermo, ma si vedono
+// anche da lontano, dove il solo cappello sui personaggi si perdeva (2.17, UI-LOOK-O8).
+const GARLANDS = { natale: [C.red, C.yellow, C.green, C.blue], halloween: [C.orange, C.plum], carnevale: [C.pink, C.yellow, C.blue, C.green, C.orange] };
+function drawGarland() {
+  const cols = dress.on && GARLANDS[dress.holiday];
+  if (!cols) return;
+  R(0, 4, W, 1, C.black);
+  for (let x = 4, i = 0; x < W - 2; x += 8, i++) R(x, 5 + (i % 2), 2, 2, cols[i % cols.length]);
 }
 // pianta, oppure l'albero di Natale, oppure la pianta con le zucche
 function drawDecor(x, y) {
@@ -3415,7 +3426,11 @@ function toggleWidget(force) {
 // La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
 let battery = null; // dalla shell: true a batteria, false alla presa, null non si sa (browser, Linux, macOS senza supporto)
 let energy = false; // l'ultimo energyOn(), letto dal disegno
+// Chi chiede al sistema meno movimento (prefers-reduced-motion) ha le stesse decorazioni ferme del risparmio energetico,
+// senza che l'opzione cambi: nelle opzioni resta quella scelta (UI-A11Y-5). Le animazioni dei pannelli le ferma style.css.
+const lessMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 function energyOn() {
+  if (lessMotion && lessMotion.matches) return true;
   const m = (snap && snap.settings && snap.settings.energySaving) || 'auto';
   if (m === 'on') return true;
   if (m === 'off') return false;
@@ -3424,6 +3439,7 @@ function energyOn() {
 window.platypusEnergy = energyOn;
 // a ogni cambio (opzione, striscia mini, batteria) il ciclo si sveglia e ridisegna
 function energyCheck() { const on = energyOn(); if (on !== energy) { energy = on; markDirty(); } }
+if (lessMotion && lessMotion.addEventListener) lessMotion.addEventListener('change', energyCheck);
 function onPower(p) { battery = p && typeof p.battery === 'boolean' ? p.battery : null; energyCheck(); }
 // la batteria dalla shell (Electron e Tauri: officeApp.getPower); senza eventi (onPower) si richiede ogni minuto
 function watchPower() {

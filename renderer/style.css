@@ -131,7 +131,7 @@ input[type=range] { accent-color: var(--acc); }
 #hookstate { padding: var(--sp-4); border: var(--bw-2) solid currentColor; line-height: 12px; }
 #hookstate.on { color: var(--green); }
 #hookstate.off { color: var(--lgrey); }
-#titlebar button { height: var(--hit); padding: 0 var(--sp-8); }
+#titlebar button { height: var(--hit); padding: 0 var(--sp-4); }
 #titlebar button:focus-visible { outline-offset: -4px; }
 .win { display: none; gap: var(--sp-4); margin-left: var(--sp-4); }
 body.app .win { display: flex; }

@@ -19,6 +19,10 @@ const PAL = {
   people: { // pelle e capelli (con C.peach, C.brown, C.yellow, C.lgrey, C.plum)
     skinTan: '#E8B48A', skinBrown: '#C68A5E', skinDark: '#8D5A3B', hairBlack: '#1a1a1a', hairBrown: '#5F3A1E', hairBlue: '#2b2b3a',
   },
+  // Colori di sprite tenuti fuori dai sedici perché la tavolozza non ha un marrone scuro e ha un solo azzurro: senza di loro
+  // il parquet del capo e il cielo alle finestre diventano una tinta piatta. Solo per questi disegni.
+  floor: { wood: '#7a4a2a', woodDark: '#6a3f24', woodSeam: '#4f2d18', weave: '#352d48' }, // parquet; la seconda tinta della trama di moquette e piastrelle
+  sky: { day: '#8fd8ff', dayHigh: '#b8e8ff' }, // il cielo di giorno, in due fasce
   shade: { soft: 'rgba(0,0,0,0.2)', mid: 'rgba(0,0,0,0.35)', hard: 'rgba(0,0,0,0.67)' }, // ombre: nero trasparente
   light: { faint: 'rgba(255,241,232,0.13)', soft: 'rgba(255,241,232,0.35)', mid: 'rgba(255,241,232,0.5)', strong: 'rgba(255,241,232,0.7)' }, // riflessi: C.white trasparente
   wash: { green: 'rgba(0,228,54,0.15)', greenStrong: 'rgba(0,228,54,0.35)', lav: 'rgba(131,118,156,0.35)', plum: 'rgba(126,37,83,0.75)' }, // veli di colore
