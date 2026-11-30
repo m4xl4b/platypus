@@ -1,0 +1,214 @@
+# Platypus security findings register
+
+Risk register of the 2.18 security review, kept the way an ISMS keeps one. Threats and actors are defined in [THREAT_MODEL.md](THREAT_MODEL.md). The plan is [docs/plans/2.18-security-review.md](../plans/2.18-security-review.md).
+
+- **Review state:** S0–S3 done on 2026-11-30, on `dev-2.18-security` (main at 22d6a9b). No fix has been made yet: fixes start at S4, from `main`, after 2.17 is merged; the areas that changed are reviewed again then.
+- **How severity is set:** the `verifier` reproduced each proof against a local test instance (port 47900, throwaway home and data folder) or read the code, tried to refute it, and rated likelihood × impact:
+  - likelihood: **high** (a web page or a hostile repository, no user action), **medium** (needs a user action or an unusual setting), **low** (needs another local user, or local code);
+  - impact: **critical** (code execution, approving permissions, writing hooks or `CLAUDE.md`), **high** (state change or data disclosure across a trust boundary), **medium** (denial of service of the office, limited disclosure), **low** (hardening).
+- **Disclosure rule:** findings rated high are described without a working exploit. The proofs stay outside the repository.
+- **Owner:** the 2.18 loop (lead + `implementer`, accepted by the `verifier`) unless a row says **Max**, for decisions that change how Platypus is used.
+- **Status values:** confirmed → fixed → verified, or accepted (with a reason and a review date).
+
+## Summary
+
+| Severity | Count | IDs |
+|---|---|---|
+| Critical | 0 | — |
+| High | 5 | SEC-CMD-2, SEC-CMD-1, SEC-PI-2, SEC-HTTP-1, SEC-HOOK-1 |
+| Medium | 5 | SEC-FUZZ-1, SEC-HTTP-2, SEC-SHELL-1, SEC-SHELL-3, SEC-DATA-3 |
+| Low | 14 | SEC-PI-1, SEC-CMD-3, SEC-SHELL-2, SEC-SHELL-4, SEC-DATA-1, SEC-DATA-2, SEC-DATA-4, SEC-DATA-5, SEC-DATA-6, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SUPPLY-1, SEC-SUPPLY-2, SEC-SUPPLY-3 |
+| Info | 7 | SEC-CMD-4, SEC-HTTP-4, SEC-XSS-1, SEC-XSS-2, SEC-XSS-3, SEC-SUPPLY-4, SEC-SUPPLY-5 |
+
+Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC-HTTP-1. Rejected: none. Not reproduced but confirmed by reading: marked "read" in the proof column.
+
+### Answers to the questions of the plan
+
+| Question | Answer |
+|---|---|
+| Can a web page approve a permission, change the options, turn on the interruption or read the state? | **No.** The Host allow-list and the Origin check hold against `text/plain` and form POSTs, `no-cors` fetch, `Origin: null` and DNS rebinding (403 in every case). JSON answers carry no CORS headers. |
+| Can a local process answer a pending permission? Is a token worth it? | **Yes** (SEC-HTTP-1). A per-install token closes it for other users and browsers; Max decides (see "Decisions for Max"). |
+| Can a window title, path or session name become a command? | **Yes, through a folder name** (SEC-CMD-1, typographic quotes in PowerShell) and **through a file in the project folder** (SEC-CMD-2, `claude.cmd`). Window titles are never interpolated. ASCII quotes, `$`, backticks and newlines are already blocked. |
+| Can a crafted transcript or Cowork title run script in the page? | **No.** About 25 marked fields were rendered in every panel and in `/report`; all came out as text. The CSP is strict on every HTML page. |
+| Can a hostile repository make Platypus deliver instructions to the agent? | **Yes, through lessons** (SEC-PI-2): an error line from a tool output can become a lesson that reaches later sessions and `CLAUDE.md`, and hidden Unicode characters survive the preview. The loop message echoes a short excerpt once (SEC-PI-1, low). |
+| Does the `CLAUDE.md` export show exactly what it will write? | **Almost.** The text is shown and a confirmation is required, but invisible characters are not shown or removed (part of SEC-PI-2). |
+| Is the hook command in `settings.json` safe with unusual ports, paths and `CLAUDE_CONFIG_DIR`? | **Yes.** It contains only fixed text and a numeric port; paths only choose which file is written. The risk is who answers on that port (SEC-HOOK-1), not the command text. |
+| Do the Electron and Tauri versions have known advisories? | **No** known advisory for Electron 44.9.3 or Tauri 2.12.7; `npm audit` is clean in the root and in `shells/tauri`. `cargo audit` was not installed, so the transitive crates were not audited (S5 adds it to CI). |
+
+## Fix order for S4
+
+1. **SEC-FUZZ-1** (medium, first because it is cheap and causes a crash loop) — S. A project folder with a prototype name stops the engine.
+2. **SEC-CMD-2** — S. Absolute path to `claude` when resuming.
+3. **SEC-CMD-1** — S. Pass the values to PowerShell outside the script text.
+4. **SEC-PI-2** — M. One sanitiser for lessons and keys; write exactly the previewed bytes.
+5. **SEC-HTTP-1 and SEC-HOOK-1** — M/L, after Max's decision on the token.
+6. Mediums: SEC-SHELL-3, SEC-DATA-3, SEC-HTTP-2, SEC-SHELL-1 (S each, SHELL-1 identity check M).
+7. Cheap lows, in one pass per file: SEC-PI-1, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2. SEC-SUPPLY-1..3 go with S5.
+
+## Decisions for Max
+
+1. **Per-install token** for the API (SEC-HTTP-1) and an answer the hooks can check (SEC-HOOK-1). For Max nothing changes if the office and the hooks take the token on their own: a random value in the data folder, readable only by him, sent by the page and by the hooks. Hooks already installed would be rewritten once at start, as the engine already does when they are outdated. It protects against other users on the same machine and against a process squatting the port; it does not protect against his own programs (out of scope).
+2. **Pinning the ONNX model** (SEC-SUPPLY-3) means a fixed revision and a hash check: upgrading the model becomes a code change.
+3. **Accept** SEC-SHELL-4, SEC-XSS-3 and the free-text part of SEC-DATA-2, with the reasons in their rows, review on 2027-05-31.
+4. **WSL reading** (SEC-DATA-6): keep the automatic discovery and document it, or add an option to switch it off and skip `/root/.claude` and other Linux users by default.
+
+## Register
+
+### High
+
+#### SEC-CMD-2 · Resuming a session can run a program shipped by the project
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/osint.js` `resumeWin()` (~276–287), reached from `/api/resume` (the office's "resume" action) |
+| Actor | X2 hostile repository (+ a click on "resume") |
+| Likelihood × impact | medium × critical → **high** |
+| Description | On Windows, resume opens a terminal in the session folder and runs `claude` by name. `cmd.exe` looks in the current folder before `PATH`, so a `claude.cmd` (or `.bat`, `.exe`) committed in the repository runs instead of Claude Code, as the user. It is hidden when testing from Claude Code's own shell, which sets `NoDefaultCurrentDirectoryInExePath`. Related, low: the same `cmd` line lets `%VAR%` in the folder name expand. |
+| Proof | Ran by the reviewer and the verifier: a planted harmless `.cmd` in a temp folder ran instead of the system program of the same name, with the same `cmd` invocation. No terminal was opened on the desktop. |
+| Proposed fix | Resolve `claude` to an absolute path (from `PATH`, excluding the session folder) or set `NoDefaultCurrentDirectoryInExePath=1` in the child environment; reject `%` in the folder for resume as `cmdArgs` already does. Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-CMD-1 · A folder name can become PowerShell code when focusing a window
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/osint.js:34` `psq()`, used at `:73–74` by `focusScriptWin()`; reached from `/api/focus` |
+| Actor | X2 hostile repository (+ a click on "focus"); X3 another local user (no click, through SEC-HTTP-1) |
+| Likelihood × impact | medium × critical → **high** |
+| Description | The project name and path go into a PowerShell script as single-quoted strings. `psq()` doubles only the ASCII apostrophe, but PowerShell also ends a single-quoted string at the typographic quotes U+2018, U+2019, U+201A and U+201B. `safeDir()` blocks `"`, `$`, backtick and newlines, not those. A folder whose name contains a typographic quote and a statement separator turns into code when the user focuses that session. Nothing calls focus automatically (a notification click only opens the office). |
+| Proof | Ran: the real script generated for such a folder name, with only its two assignment lines executed through `-EncodedCommand`, created a marker file in a temp folder. No window was focused. |
+| Proposed fix | Do not interpolate: pass name and path in environment variables (`$env:...`) or as a `param()` block, or at least map all four typographic quotes in `psq()`. Apply the same helper to `scripts/shortcut.js` (SEC-CMD-4). Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-PI-2 · Text from a tool output can become a lesson delivered to later sessions and to `CLAUDE.md`
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/bottega.js:54` `errorPattern`, `lessonLines` (~491–519), `renderSection`; `src/core/feedback.js` `say()` (~60–70); `src/core/claudemd.js`; merged SEC-PI-3 (lesson keys from file names and commands) and SEC-PI-4 (hidden characters) |
+| Actor | X2 hostile repository or anything that controls a tool's output (a dependency, a fixture, an upstream service) |
+| Likelihood × impact | medium × critical → **high** |
+| Description | An error line seen twice with a fix in between becomes a "known fix" lesson that keeps up to about 100 characters of the error verbatim; file names and commands become lesson keys. Lessons are delivered at session start (when the session lessons option and the feedback hooks are on, both off by default) and can be written into the project's `CLAUDE.md`, which is shared through git and read by every agent and developer. Filtering is limited to collapsing whitespace: newlines inside keys add Markdown lines, and zero-width, bidi-override and Unicode tag characters survive every stage, so the preview the user confirms can look harmless while carrying hidden text. Without hidden characters the preview and the confirmation would bring it down to medium. Breaking out of the Platypus section of `CLAUDE.md` is already prevented. |
+| Proof | Ran in-process with temp folders: a crafted error line produced a lesson that appeared verbatim in the session-start text and in the `CLAUDE.md` section; a version with tag characters rendered as an innocent sentence while keeping the hidden text. Whether a model acts on tag characters was not tested. |
+| Proposed fix | One sanitiser used by `learn()`, `lessonLines()`, `renderSection()` and `say()`: drop control, format and private-use characters (`\p{C}`, bidi, tags), cap length, refuse keys with whitespace other than single spaces or with backticks; never carry raw error text in a known-fix lesson (keep the error class and the file); present lessons as quoted data from Platypus; write exactly the previewed bytes and show a count of removed characters. Effort M. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-HTTP-1 · The local API has no authentication
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/index.js` request checks (~723–739); `/api/approve` (~566), `/api/settings` (~661), `/api/feedback/hooks` (~585), `/api/bottega/claudemd` (~596), `/api/store` (~604), `/api/focus`, `/api/resume`, `/api/open-folder` (~700–717); all GET routes |
+| Actor | X3 another local user (in scope); X4 a process of the same user (out of scope for the threat, in scope for the token decision) |
+| Likelihood × impact | low × critical → **high** |
+| Description | Requests without an `Origin` header are accepted on purpose (the hooks send none), so any local principal can read the state, answer a pending permission with "allow", change the options, install the feedback hooks, write a `CLAUDE.md` with the user's rights, export the history and trigger focus, resume and open-folder. On Windows the loopback interface is shared by every logged-on user. Browsers are blocked (see the answers above). |
+| Proof | Ran: a permission request posted to the hook endpoint was answered "allow" by a separate Origin-less request that read the id from the state stream; the settings change and the hook installation were also reproduced, in the temp home, and undone. |
+| Proposed fix | A per-install random token (32 bytes) in the data folder, readable only by the user; required on every state-changing request and on the state stream; the office gets it from the engine, the hooks get it in their command or header. Effort M. **Decision: Max** (see above). |
+| Treatment / owner / status | fix after decision · Max · confirmed |
+
+#### SEC-HOOK-1 · When Platypus is closed, whoever owns its port receives the hooks and can answer permissions
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/hooks.js` (~19–26, ~117–126): the hook commands written into Claude Code's `settings.json` post to `127.0.0.1:<port>`; both shells |
+| Actor | X3 another local user (or a process) that binds the port while Platypus is not running |
+| Likelihood × impact | low × critical → **high** |
+| Description | The hooks stay installed when Platypus is closed. Anything listening on the port then receives every hook payload (prompts, tool inputs, file paths) and its answer to the permission hook is trusted by Claude Code, including "allow". Distinct from SEC-SHELL-1, which is about the Tauri shell attaching to such a listener. |
+| Proof | Ran: the exact hook command, pointed at a fake listener on a spare test port, printed the listener's "allow" answer and delivered the tool input to it. Not run against Claude Code itself. |
+| Proposed fix | Let the hook check who answers: the permission hook only passes on an answer that carries a proof of the per-install secret (for example an HMAC of the request with the token of SEC-HTTP-1), otherwise it falls back to Claude Code's own prompt. Needs a small hook script instead of a bare `curl`. Effort M/L. **Decision: Max**, together with SEC-HTTP-1. |
+| Treatment / owner / status | fix after decision · Max · confirmed |
+
+### Medium
+
+#### SEC-FUZZ-1 · A project or session named like an Object property stops the engine
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/stats.js` `proj()` (~123), `collect()` (~152–154), `rename()` (~185) |
+| Actor | X2 hostile repository, when the user clones it into a folder with such a name; X3 another local user (forged hook session id) |
+| Likelihood × impact | medium × medium → **medium** (lowered from high: needs the user to clone into such a folder; no web-page path; nothing harmful is saved) |
+| Description | Statistics keep projects and sessions in plain objects keyed by name. A project name equal to `constructor`, `toString`, `valueOf`, `hasOwnProperty` or `__proto__` (the base name of the session folder, or a Cowork title), or a session id such as `toString`, returns a member of `Object.prototype`; the next access throws inside a timer and the engine process exits. It happens 3 s after every start while the session is live, so restarting does not help. In Tauri the engine child dies and is not restarted; Electron has no handler for main-process exceptions (default: an error dialog, the office stops updating; unproven). Pending permissions fail safe (the hook gets no answer and Claude Code shows its own prompt), but the guard's "ask" is not delivered while the engine is down. |
+| Proof | Ran: the shared test instance crashed during the hook fuzzing (uncaught `TypeError` at `stats.js:185`, log kept outside the repository); reproduced in-process with a synthetic transcript whose folder is named `constructor` (and each of the five names), and with session ids `toString`, `valueOf`, `hasOwnProperty`; a real Node process exited after 3 s and again on restart. The per-agent-type counters and the risk tables were checked and do not throw. |
+| Proposed fix | Use `Map` or `Object.create(null)` and own-property checks for every name-keyed collection in `stats.js` (`proj`, `rename`, `agentWeek`, the `prev` lookup in `collect`); catch errors in the stats timer so a bad record cannot stop the engine. Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-HTTP-2 · The history export writes into any folder
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/index.js` `/api/store` export with `dir` (~604–612), `src/core/history.js` |
+| Actor | X3 (through SEC-HTTP-1) |
+| Likelihood × impact | low × high → **medium** |
+| Description | The export takes an absolute folder from the request and writes fixed-name history files there, overwriting existing ones; UNC paths are accepted. |
+| Proof | Ran: export to a temp folder succeeded; a protected system folder failed only on permissions. |
+| Proposed fix | Export only under the user's Downloads or the data folder (or a folder picked in the shell's dialog); refuse UNC; never overwrite. Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-SHELL-1 · Tauri attaches to any program answering on the port, and opens a path it sends
+
+| Field | Value |
+|---|---|
+| Area / where | `shells/tauri/src-tauri/src/engine.rs` `probe()` (~117–150); `tray.rs` (menu "folder") → `open_path(base)`; `office.rs` (window and capability for that origin) |
+| Actor | X3 another local user that binds the port first |
+| Likelihood × impact | low × critical → **medium** (needs a click on the tray item; Electron is not affected) |
+| Description | The probe treats any answer to `/api/state` containing `"sessions"` as Platypus, loads that origin and grants it the page commands. The folder path sent on the shell event stream goes unvalidated to the system opener, so a squatter can make "Open the Claude Code folder" launch a program or a UNC path. |
+| Proof | Read, and the probe logic copied into a test against a fake listener on a spare port: it was accepted as Platypus. Opening was not run. |
+| Proposed fix | Compute the folder in the shell (or accept only an existing directory equal to the Claude config folder); pass a random token to the spawned engine and check it in `probe()`. Effort S + M. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-SHELL-3 · Opening a session folder accepts files and network paths
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/osint.js` `safeDir()` (~137–139), `openFolder()`, resume and focus; merged SEC-HTTP-3 (those actions reachable without Origin) |
+| Actor | X2 (+ a click), X3 (no click, through SEC-HTTP-1 and a forged hook `cwd`) |
+| Likelihood × impact | low × critical → **medium** |
+| Description | `safeDir()` checks only that the path exists. A session `cwd` that is a file (`.exe`, `.lnk`, `.desktop`) or a UNC path is handed to the file manager or `xdg-open`, which runs it or contacts the host. A forged hook can set any `cwd` for a session. |
+| Proof | Read; the forged `cwd` was reproduced on the test instance. Open-folder was not run. |
+| Proposed fix | Require `isDirectory()`, refuse UNC and `\\?\` paths and a leading `-`. Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+#### SEC-DATA-3 · Folders in the options can be network paths
+
+| Field | Value |
+|---|---|
+| Area / where | `src/core/state.js:219` (settings clean), `src/core/index.js:138` `scanCowork`, `:181` `scanExtraClaude`, `src/core/sources.js:427` |
+| Actor | X3 (through SEC-HTTP-1) |
+| Likelihood × impact | low × high → **medium** |
+| Description | `claudeDirs` and `coworkDirs` are saved verbatim apart from `<>"`; the engine then reads those folders every 90–120 s and walks up to 8000 directories. On Windows a `\\host\share` value makes the system contact that host, normally with automatic NTLM authentication. |
+| Proof | Ran for acceptance (a loopback UNC value was saved, then restored); the access is proven by reading. No remote host was contacted; NTLM itself is unproven. |
+| Proposed fix | Refuse UNC, `\\?\` and relative values; resolve with `realpath`; confirm in the options page before following a new folder. Effort S. |
+| Treatment / owner / status | fix · loop · confirmed |
+
+### Low
+
+| ID | Title | Where | L × I | Proof | Proposed fix (effort) | Treatment · status |
+|---|---|---|---|---|---|---|
+| SEC-PI-1 | The repeated-failure message echoes ~110 characters of the error to the agent | `feedback-rules.js:145`, `surprise.js:57` | medium × low | ran | Same sanitiser as SEC-PI-2; quote the error class, not the text (S) | fix · confirmed (lowered from high: options off by default, the agent already read the same text, nothing persists) |
+| SEC-CMD-3 | macOS resume types `cd "<cwd>"` into an interactive shell: `!` history expansion applies | `osint.js` `resumeSession` (macOS) | low × low | read | Single-quote the path (S) | fix · confirmed |
+| SEC-SHELL-2 | Electron has `will-navigate` but no `will-redirect`; IPC handlers do not check the sender frame | `src/main.js:108`, `src/preload.js` | low × low | read | Same rule on `will-redirect`; check `senderFrame.url` (S). Tauri already covers both | fix · confirmed |
+| SEC-SHELL-4 | Tauri finds `node` through `PLATYPUS_NODE` or `PATH` and runs from the first ancestor with `src/standalone.js` | `engine.rs` `find_node()`, `repo_root()` | low × low | read | Accept: a planted file needs the user's own write access (out of scope); review 2027-05-31 | accept · confirmed |
+| SEC-DATA-1 | Positional secrets in commands (`vault login <token>`) are stored in the history's command shapes | `history.js:80`, `search.js:20` `cmdShape` | low × low | ran | `scrub()` the shape and drop high-entropy words (S) | fix · confirmed |
+| SEC-DATA-2 | Error text is cut and normalised before the privacy guard scrubs it, so a cut token or e-mail survives | `bottega.js:54`, `store/privacy.js` | low × low | ran | Scrub before slicing (S). Free-text secrets with no known pattern stay by design: accept, documented, review 2027-05-31 | fix + accept · confirmed |
+| SEC-DATA-4 | The Ollama URL may be any loopback port, so embedding texts can be posted to another local service | `embed/ollama.js:16`, `embed/index.js:143` | low × low | ran | Accept only a server that answers `/api/tags` like Ollama (S) | fix · confirmed |
+| SEC-DATA-5 | "Forget" leaves the embedding cache, and a live session re-creates the project row | `history.js:190`, `embed/index.js:370` | low × low | ran | Clear the cache in forget; say in the confirmation that a live transcript re-creates it (S) | fix · confirmed |
+| SEC-DATA-6 | On Windows the engine reads the transcripts of every Linux user of the running WSL distributions, `root` included, without saying so | `index.js:164–192` | low × low | read | Document it; option to switch off; skip `root` and other users by default (S). **Decision: Max** | decide · confirmed (lead, by reading) |
+| SEC-FUZZ-2 | A transcript line that is valid JSON but not an object (or with fields of the wrong type) drops the rest of that chunk, so a crafted file can hide later events | `sources.js` `readNew` (~240–262) | low × low | ran | Skip non-object lines with a per-line guard; read in capped slices (S). The suspected quadratic cost was refuted (64 MB partial line: 13 ms per read) | mitigate · confirmed |
+| SEC-FUZZ-3 | Quadratic regexes in `scrub()`/`excerpt()` and `errorPattern` (10k chars ≈ 0.2–0.3 s, 100k > 6 s); two callers pass uncapped input: the subagent type in `history.recordStep` and a `git tag` name in the daily releases (20k chars ≈ 1 s of blocked engine) | `store/privacy.js`, `bottega.js:54`, `history.js` | low × medium | ran | Cap the input inside `scrub()`, `excerpt()` and `errorPattern` (S) | fix · confirmed |
+| SEC-SUPPLY-1 | No Dependabot for npm, cargo and Actions | `.github/` | low × low | read | `dependabot.yml` (S5) | fix in S5 · confirmed |
+| SEC-SUPPLY-2 | `dist:tools` pins electron-builder and resedit but not their dependencies | `package.json` | low × low | read | Small lockfile for the build tools, `npm ci` (S/M) | fix in S5 · confirmed |
+| SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). **Decision: Max** | decide · confirmed |
+
+### Info
+
+| ID | Title | Where | Note | Treatment · status |
+|---|---|---|---|---|
+| SEC-CMD-4 | `scripts/shortcut.js` has the same quoting helper as SEC-CMD-1, but only for the install folder the user chose | `scripts/shortcut.js` | Fix together with SEC-CMD-1 | fix · confirmed |
+| SEC-HTTP-4 | No limit on open event streams and pending approvals; bodies parsed as JSON whatever the content type | `index.js` (~737–744) | Prototype keys in settings are ignored (checked). Add limits with the token work | mitigate · confirmed |
+| SEC-XSS-1 | `nosniff` and CSP only on HTML; not on JSON, `/i18n.js` or 404 | `index.js` (~751–760, ~907) | One header helper for every response (S) | mitigate · confirmed |
+| SEC-XSS-2 | `esc()` does not escape `'`; one label printed without `esc()` | `renderer/game.js:73`, `:2930` | No single-quoted attribute and the label is a fixed value today (S) | fix · confirmed |
+| SEC-XSS-3 | CSP keeps `style-src 'unsafe-inline'` for panel styles | `index.js:73` | Only useful after an HTML injection, and none was found. Accept, review 2027-05-31 | accept · confirmed |
+| SEC-SUPPLY-4 | No real secret in the git history: only test fixtures of the redaction tests | history | — | none · confirmed |
+| SEC-SUPPLY-5 | No company e-mail address in files or commit authors | history, files | — | none · confirmed |
+
+## Change log
+
+- 2026-11-30 — S3: register created from the S2 reviews and the verifier's pass (verifiers A, B, C).
