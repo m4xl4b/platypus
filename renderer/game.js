@@ -1828,6 +1828,21 @@ function hrName() { return (snap.settings && snap.settings.hrName) || 'Dott.ssa 
 function dropNpc(n) { if (n && n.el) { n.el.remove(); n.el = null; } npcs = npcs.filter(x => x !== n); }
 function resetNpcs() { for (const n of npcs) if (n.el) n.el.remove(); npcs = []; npcT0 = performance.now(); }
 
+// I viaggi del gatto tengono tutta la strada, da dove parte a dove va: così a metà può tornare sui suoi passi
+function catGo(cat, place) {
+  const from = cat.place;
+  cat.phase = 'walk';
+  if (from && from.inner) cat.y = from.inner[from.inner.length - 1].y; // dal pouf: dormiva un po' più su
+  npcGo(cat, place);
+  cat.from = from; cat.way = [{ x: cat.x, y: cat.y }, ...cat.path];
+}
+function catTurn(cat) {
+  if (!cat.way || !cat.from) return;
+  const way = cat.way.slice().reverse();
+  cat.path = way.slice(cat.path.length); // le tappe già passate, all'indietro, fino al punto di partenza
+  cat.way = way;
+  const p = cat.place; cat.place = cat.from; cat.from = p;
+}
 function updateNpcs(dt, t) {
   if (!floor || !floor.creative) return;
   const fl = floor;
@@ -1838,13 +1853,16 @@ function updateNpcs(dt, t) {
     cat.x = last.x; cat.y = last.y - 6; cat.place = p; cat.phase = 'nap'; npcs.push(cat);
   }
   if (!settingOn('catEnabled') && cat) { dropNpc(cat); cat = null; }
-  if (cat && !cat.path.length) {
-    const stuck = [...chars.values()].find(c => c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
-    if (stuck && cat.target !== stuck.id) {
-      cat.target = stuck.id; cat.phase = 'walk'; cat.y = cat.place && cat.place.inner ? cat.place.inner[cat.place.inner.length - 1].y : cat.y;
-      npcGo(cat, besidePlace(deskFor(stuck.id)));
-    } else if (!stuck && cat.target) {
-      cat.target = null; cat.phase = 'walk'; npcGo(cat, poufPlace());
+  if (cat) {
+    const alerted = c => !!(c && c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
+    if (cat.path.length) {
+      // per strada verso una scrivania: se l'avviso sparisce il gatto torna subito sui suoi passi, invece di arrivare
+      // fino in fondo e ripartire (UI-BUG-6b)
+      if (cat.target && !alerted(chars.get(cat.target))) { cat.target = null; catTurn(cat); }
+    } else {
+      const stuck = [...chars.values()].find(alerted);
+      if (stuck && cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
+      else if (!stuck && cat.target) { cat.target = null; catGo(cat, poufPlace()); }
     }
   }
   // il collega fastidioso: arriva dall'ascensore, disturba un paio di persone, se ne va, poi torna
