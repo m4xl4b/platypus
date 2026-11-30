@@ -19,16 +19,16 @@
   "default": "local",
   "profiles": {
     "local": {
-      "about": "Max's machine: AMD Ryzen 9 9955HX (32 threads), 64 GB, Windows 11 Pro 10.0.26200, display 240 Hz at scale 1.25, Electron 44.9.3. From P4 checkpoint 2 (commit 67c3bb0, 2026-11-27, 3 runs, median): .review/2.16-perf/p4/checkpoint2/perf-20261127-122705.json (git-ignored). Busy CPU follows the display rate (42-50% after P4 #11/#12). Compare only runs made on this machine and monitor.",
+      "about": "Max's machine: AMD Ryzen 9 9955HX (32 threads), 64 GB, Windows 11 Pro 10.0.26200, display 240 Hz at scale 1.25, Electron 44.9.3, on mains. From the P7 final check (HEAD cbc7db9, 2026-11-30, 3 runs, median, weather off): .review/2.16-perf/p7/final/perf-20261130-143913.json (git-ignored); see docs/plans/perf-final-2.16.md. Busy CPU follows the display rate. Compare only runs made on this machine and monitor, on mains.",
       "scenario": "busy",
       "phase": "busy",
       "measures": {
-        "cpuTotalPct": 42.0,
-        "cpuRendererGpuPct": 40.13,
-        "wsTotalMB": 544.2,
-        "wsRendererMB": 186.9,
-        "sseKBps": 8.35,
-        "eldP99Ms": 17.27
+        "cpuTotalPct": 47.67,
+        "cpuRendererGpuPct": 45.71,
+        "wsTotalMB": 534.5,
+        "wsRendererMB": 183.7,
+        "sseKBps": 8.43,
+        "eldP99Ms": 23.09
       }
     },
     "ci-windows": {

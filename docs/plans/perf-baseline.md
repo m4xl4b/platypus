@@ -74,3 +74,7 @@ Postponed by Max on 2026-11-23 ("rimandiamo il soak a più tardi"). The targets 
 | SSE traffic with the busy demo | 82.5 KB/s (2.1 messages/s × 40 KB) | < 20 KB/s | **Confirmed.** |
 | Engine event-loop delay, p99 | 24.9 ms in the window, 23.7 ms engine only | < 50 ms | **Already met.** On Windows the timer tick (~15.6 ms) sets the mean; kept as a guard for P6. |
 | Start-up to the first useful paint | 0.32–0.70 s from launch | not worse than today (~1 s) | **Already met; tightened to "median not above 0.8 s"** on this machine, set on the slower group (0.69–0.70 s), so about 15% headroom on a noisy machine. |
+
+## After 2.16
+
+The plan's final numbers (P7, 2026-11-30, same machine on mains at 240 Hz, weather off) are in [perf-final-2.16.md](perf-final-2.16.md); they are the reference from now on. The CI and local comparisons use the machine-readable copy in [perf-reference.json](perf-reference.json) (`local`: the busy medians of that run).

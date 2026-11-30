@@ -4,6 +4,45 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.16.0: lighter
+
+A pixel-art office should not keep a computer busy. 2.16 adds almost nothing you can see: it does the same with much less. The office now uses a fraction of the CPU it used, a little less memory, and a tenth of the traffic between the engine and the window; and a new energy-saving mode lightens it further in mini mode and on battery.
+
+- **The office draws only when something changes.** On a floor where nobody moves, it draws again only when the next step of an animation is due, and pauses in between instead of redrawing the same picture at every refresh of the display.
+- **About 60 frames per second on fast displays.** The office and the map of reality used to draw at every refresh of the display, up to 240 times per second; now about 60 (a little more on 144 and 165 Hz displays, unchanged at 100 Hz or less). Characters walk at the same speed. The rotation of the map's cube and bubble and the sway of the confetti were tied to the display and ran up to four times faster on fast displays; they now run at the same speed everywhere, the one of a 60 Hz display.
+- **The map of reality, the Book and mini mode cost much less.** The office is no longer drawn under the open map or while mini mode hides it (the thin border around the map is redrawn once per second). In the map, only the rotating cube and bubble draw at every frame; the other charts redraw when something in them changes, or once per second.
+- **Rain and snow at 10 frames per second** (Max's choice), falling at the same speed; a rainy floor no longer redraws at every frame. The storm flash lasts 100 ms instead of 90.
+- **Beside the Book or the TEAMS panel, the office redraws once per second** (Max's choice). It goes back to the full rate for one second when the mouse moves over it, at once after a resize or a change of floor, and when the panel closes.
+- **The engine sends only what changed.** The window gets the whole state once, when it connects, and then only the differences, instead of the whole state about twice per second: the traffic with the busy demo goes from 82.5 to about 8 KB/s. With no window connected, nothing is prepared at all.
+- **The transcript watcher no longer re-reads everything.** It used to re-read the details of every subagent it ever followed every 2.5 seconds and re-list every session folder every 4: with thousands of old sessions on disk this could take more than 10% of one core and stall the engine for a quarter of a second each time. Now it reads only what can have changed (in a test with 3000 old sessions, 10–14% → 2.5–5.6% of one core, stalls 236–270 → 22–26 ms). One case is slower, accepted by Max: an old session resumed without the live session list (old Claude Code, WSL, a second Claude folder), when the system misses the file's change notification, can take up to 30 seconds to appear instead of about 2. Recent Claude Code writes the live list, and then the session appears within 5 seconds.
+- **The Stop hook answers faster.** Before judging a turn, the feedback hook read every followed transcript; now it reads only its own session: about 1 ms instead of 11–100 ms, depending on how many files are followed. In a second Claude folder and in Cowork it now also judges the turn on its very last lines, even when the file watcher is late.
+- **Energy saving**, in OPT → OFFICE LIFE → *Energy saving*: *Automatic* (the default), *On* or *Off*. When on, the office draws at most 15 frames per second; no weather at the windows; no confetti (the banner, the raised arms and the sound stay); the decorative animations stand still (cable packets, clouds, stars and city lights at night, blinks, coffee steam, sparkles, the Christmas-tree lights); everything that tells you something still moves (people, status, monitors, balloons, alerts, boards, the elevator). The map of reality updates every 6 seconds instead of 2 and draws at most 15 frames per second. *Automatic* turns it on in mini mode and, when the system reports it, on battery (Electron on every system, the Tauri shell on Windows only). With the busy demo it takes the CPU down again by about 40% (47.7 → 27.1% of one core).
+- **For developers:**
+  - `npm run perf` measures the window on fixed scenarios (idle, busy, map, mind, book, hidden, widget, energy, energy-busy, soak, or the engine alone), with a fixed seed, 3 runs and the median: memory and CPU per process, frames, SSE traffic, event loop, first paint. It runs in isolation (its own port, data folder and temporary home) and writes a JSON file and a markdown table. See the Performance section of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#performance);
+  - `npm test` now includes a budget: the engine runs the busy demo for 60 seconds and fails on a state, traffic, memory or event-loop delay well above today's. It takes about 70 s instead of 40;
+  - the CI has a `perf` job on Windows that runs the busy scenario, saves the tables and compares them with `docs/plans/perf-reference.json`; for now it only warns, until the reference has numbers from GitHub's machines;
+  - `/events` sends the whole state on connection and then `patch` events; `src/core/state-patch.js` (served as `/state-patch.js`) applies them;
+  - `PLATYPUS_NO_WSL=1` skips the WSL sessions, and with `PLATYPUS_DATA_DIR` set Electron no longer rewrites the Start-menu shortcut, so isolated runs leave the real ones alone.
+
+**Before and after**, measured with `npm run perf` on the same Windows laptop (Ryzen 9 9955HX, 240 Hz display), Electron, the demo with a fixed seed, 3 runs, median. CPU is in % of one core for the whole app (engine, window, GPU), so above 100% it uses more than one core.
+
+| | 2.15 | 2.16 |
+|---|---|---|
+| CPU, window still, nothing moving | 84.0% | 9.0% |
+| CPU, busy demo | 137.1% | 47.7% |
+| CPU, map of reality open | 167.2% | 34.4% |
+| CPU, Book open | 140.5% | 22.5% |
+| CPU, mini mode | 79.2% | 8.6% |
+| CPU, minimised | 6.8% | 6.7% |
+| Traffic engine → window, busy demo | 82.5 KB/s | 8.4 KB/s |
+| Memory, busy demo | 576.5 MB | 534.5 MB |
+
+- **What was not reached, or not measured:**
+  - **Memory went down less than hoped.** An empty Electron window already takes about 350 MB, and most of what Platypus adds is the browser engine's own memory for drawing, not Platypus's data (a few MB); the target was revised from −12% to −5%.
+  - **With nothing moving**, the window and its GPU process still take a few % of one core on a 240 Hz display, about 7.5%; the 5% target is met only with energy saving on (4.3%). Minimised it is 4.5% instead of the 4% hoped for: the GPU process alone keeps about 2–3%, whatever the page does.
+  - **Memory over a long session** was not measured: the 30-minute test that would show slow growth was postponed.
+  - The Tauri shell uses the same page and engine, so the same changes apply; it was measured once with the busy demo, with a simpler method than the table's: 38.9% CPU, 638 MB (indicative only). Energy saving in Tauri has not been tried on battery yet.
+
 ## 2.15.0: the interruption
 
 2.14 taught Platypus to see the actions that are hard to undo and to warn about them. 2.15 lets it stop the hand, if you want, project by project.
