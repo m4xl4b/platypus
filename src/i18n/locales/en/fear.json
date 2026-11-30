@@ -170,5 +170,7 @@
   "Interruzione SEMPRE: in una sessione dove nessuno può rispondere (script con claude -p, agenti in background) un'azione irreversibile senza prudenza non partirà. Confermi?": "Interruption ALWAYS: in a session where nobody can answer (scripts with claude -p, background agents) an irreversible action without prudence will not run. Do you confirm?",
   "Interruzione: {mode}": "Interruption: {mode}",
   "Non sono riuscito a cambiare l'interruzione": "I could not change the interruption",
-  "Non sono riuscito a cambiare la regola": "I could not change the rule"
+  "Non sono riuscito a cambiare la regola": "I could not change the rule",
+  "l'ultimo messaggio dell'utente è di {n} minuto fa": "the user's last message was {n} minute ago",
+  "sessione interattiva, ultimo messaggio dell'utente {n} minuto fa": "interactive session, the user's last message {n} minute ago"
 }
