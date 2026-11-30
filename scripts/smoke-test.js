@@ -93,6 +93,8 @@ process.on('exit', code => {
 
 (async () => {
   console.log(`Platypus smoke test · ${process.platform} ${process.arch} · Node ${process.versions.node}`);
+  // 2.16 (P6): il budget del motore misura per un minuto in un processo suo; parte subito e si legge alla fine
+  const budget = require('./unit-budget').start();
 
   console.log('sintassi');
   for (const f of walk(path.join(ROOT, 'src')).concat(walk(path.join(ROOT, 'renderer')), walk(path.join(ROOT, 'scripts')), walk(path.join(ROOT, 'optional')))) {
@@ -959,6 +961,8 @@ process.on('exit', code => {
   // Node 24 stampa l'avviso DEP0190 se si passano argomenti a un processo con shell: l'avvio non deve farlo
   const launchSrc = fs.readFileSync(path.join(__dirname, 'launch.js'), 'utf8');
   ok(!/spawnSync\([^;]*\[[^\]]*\][^;]*shell:\s*(IS_WIN|true)/.test(launchSrc), 'avvio: nessun argomento separato con shell (avviso DEP0190 di Node 24)');
+
+  await require('./unit-budget').run(ok, budget); // 2.16 (P6): stato, stream, memoria ed event loop del motore con la demo
 
   fs.rmSync(tmp, { recursive: true, force: true });
   finished = true;
