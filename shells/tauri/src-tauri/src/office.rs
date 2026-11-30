@@ -118,6 +118,8 @@ pub struct Shell {
     pub cfg: Mutex<Config>,
     /// position and size before mini mode; Some while the window is the small strip
     widget: Mutex<Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>>,
+    /// how the window was when it became the strip: maximized, full screen. Leaving mini mode puts them back.
+    widget_was: Mutex<(bool, bool)>,
     maximized: AtomicBool,
     shown: AtomicBool,
     /// increases at every move or resize: the position is saved 400 ms after the last one
@@ -144,6 +146,7 @@ impl Shell {
             data,
             cfg: Mutex::new(cfg),
             widget: Mutex::new(None),
+            widget_was: Mutex::new((false, false)),
             maximized: AtomicBool::new(false),
             shown: AtomicBool::new(false),
             moves: std::sync::atomic::AtomicU64::new(0),
@@ -355,7 +358,7 @@ fn restore_bounds(win: &WebviewWindow, shell: &Shell) {
 /// After a move or a resize, save the normal position and size (not the mini strip, not maximized or minimised).
 fn remember_bounds(win: &WebviewWindow) {
     let shell = win.state::<Shell>();
-    if shell.widget.lock().unwrap().is_some() || win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+    if shell.widget.lock().unwrap().is_some() || win.is_maximized().unwrap_or(false) || win.is_fullscreen().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
         return;
     }
     let (Ok(p), Ok(s)) = (win.outer_position(), win.inner_size()) else { return };
@@ -396,7 +399,8 @@ pub fn close(app: AppHandle) {
 #[tauri::command]
 pub fn toggle_maximize(window: WebviewWindow, shell: State<'_, Shell>) -> bool {
     if shell.widget.lock().unwrap().is_some() {
-        widget(&window, &shell, false); // from the mini strip, first back to the normal size
+        // from the mini strip, first back to the normal size (not maximized again: the lines below decide)
+        leave_widget(&window, &shell, true);
     }
     let was = window.is_maximized().unwrap_or(false);
     let _ = if was { window.unmaximize() } else { window.maximize() };
@@ -543,6 +547,9 @@ pub fn report(text: String) {
 pub trait StripWindow {
     fn maximized(&self) -> bool;
     fn leave_maximized(&self);
+    fn maximize(&self);
+    fn fullscreen(&self) -> bool;
+    fn set_full(&self, on: bool);
     /// outer position and inner size
     fn place(&self) -> (PhysicalPosition<i32>, PhysicalSize<u32>);
     /// the scale factor and the work area (physical pixels) of the window's screen
@@ -559,6 +566,15 @@ impl StripWindow for WebviewWindow {
     }
     fn leave_maximized(&self) {
         let _ = self.unmaximize();
+    }
+    fn maximize(&self) {
+        let _ = WebviewWindow::maximize(self);
+    }
+    fn fullscreen(&self) -> bool {
+        self.is_fullscreen().unwrap_or(false)
+    }
+    fn set_full(&self, on: bool) {
+        let _ = self.set_fullscreen(on);
     }
     fn place(&self) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
         (
@@ -585,17 +601,24 @@ impl StripWindow for WebviewWindow {
     }
 }
 
-/// Mini mode: a small strip in the bottom-right corner of the window's screen, always on top; back as before on exit.
+/// Mini mode: a small strip in the bottom-right corner of the window's screen, always on top. Leaving it puts the
+/// window back as it was before: same place and size, maximized (or full screen) if it was, with the normal place
+/// underneath. The same behaviour as Electron's src/mini.js.
 ///
 /// `shell.widget` is changed first and never held while the window changes: unmaximize, resize and move fire Moved
 /// and Resized on this same thread, and their handler (`remember_bounds`) locks it again. Holding it froze the
-/// window ("Not Responding") from 2.12 to 2.16. Electron does the same: `widgetMode` before `setBounds`.
+/// window ("Not Responding") from 2.12 to 2.16. Electron does the same: mini mode is on before `setBounds`.
 pub fn widget(window: &impl StripWindow, shell: &Shell, on: bool) {
     if on {
         if shell.widget.lock().unwrap().is_some() {
             return;
         }
-        if window.maximized() {
+        // a maximized window would keep its size: leave that state first, and remember it for the way back
+        let (was_max, was_full) = (window.maximized(), window.fullscreen());
+        if was_full {
+            window.set_full(false);
+        }
+        if was_max {
             window.leave_maximized();
         }
         let (pos, size) = window.place();
@@ -606,6 +629,7 @@ pub fn widget(window: &impl StripWindow, shell: &Shell, on: bool) {
             }
             *saved = Some((pos, size)); // before the resize: remember_bounds must not save the strip
         }
+        *shell.widget_was.lock().unwrap() = (was_max, was_full);
         window.min_size(300.0, 120.0);
         let screen = window.screen();
         let sf = screen.map(|(sf, _)| sf).unwrap_or(1.0);
@@ -616,13 +640,26 @@ pub fn widget(window: &impl StripWindow, shell: &Shell, on: bool) {
         }
         window.on_top(true);
     } else {
-        let saved = shell.widget.lock().unwrap().take();
-        let Some((pos, size)) = saved else { return };
-        window.min_size(380.0, 260.0);
-        window.resize(size);
-        window.move_to(pos);
-        window.on_top(shell.pin());
+        leave_widget(window, shell, false);
     }
+}
+
+/// Back from the strip. `plain`: only the normal place and size, not maximized again (the caller decides: the
+/// maximize button pressed while in mini mode).
+pub fn leave_widget(window: &impl StripWindow, shell: &Shell, plain: bool) {
+    let saved = shell.widget.lock().unwrap().take();
+    let Some((pos, size)) = saved else { return };
+    let (was_max, was_full) = std::mem::take(&mut *shell.widget_was.lock().unwrap());
+    window.min_size(380.0, 260.0);
+    window.resize(size);
+    window.move_to(pos);
+    if !plain && was_max {
+        window.maximize();
+    }
+    if !plain && was_full {
+        window.set_full(true);
+    }
+    window.on_top(shell.pin());
 }
 
 /// Automatic checks (like PLATYPUS_SNAPSHOT in Electron): after PLATYPUS_SNAPSHOT_DELAY ms run PLATYPUS_SNAPSHOT_JS in
@@ -697,12 +734,14 @@ mod tests {
     }
 
     mod mini {
-        use super::super::{widget, Area, Shell, StripWindow};
+        use super::super::{leave_widget, widget, Area, Shell, StripWindow};
         use std::cell::{Cell, RefCell};
         use tauri::{PhysicalPosition, PhysicalSize};
 
         type Place = (PhysicalPosition<i32>, PhysicalSize<u32>);
         const NORMAL: Place = (PhysicalPosition { x: 100, y: 80 }, PhysicalSize { width: 980, height: 620 });
+        const MAXIMIZED: Place = (PhysicalPosition { x: -8, y: -8 }, PhysicalSize { width: 2576, height: 1556 });
+        const FULL: Place = (PhysicalPosition { x: 0, y: 0 }, PhysicalSize { width: 2560, height: 1600 });
         /// 2560x1600 at 125%, taskbar at the bottom
         const SCREEN: (f64, Area) = (1.25, Area { x: 0, y: 0, width: 2560, height: 1540 });
 
@@ -712,17 +751,28 @@ mod tests {
             shell: &'a Shell,
             place: Cell<Place>,
             max: Cell<bool>,
+            full: Cell<bool>,
+            /// where the window goes back to when it leaves the maximized state (the system keeps it)
+            normal: Cell<Place>,
             top: Cell<bool>,
             saved: RefCell<Vec<Place>>,
         }
         impl<'a> FakeWindow<'a> {
             fn new(shell: &'a Shell) -> Self {
-                FakeWindow { shell, place: Cell::new(NORMAL), max: Cell::new(false), top: Cell::new(true), saved: RefCell::new(vec![]) }
+                FakeWindow {
+                    shell,
+                    place: Cell::new(NORMAL),
+                    max: Cell::new(false),
+                    full: Cell::new(false),
+                    normal: Cell::new(NORMAL),
+                    top: Cell::new(true),
+                    saved: RefCell::new(vec![]),
+                }
             }
             fn changed(&self) {
                 let lock = self.shell.widget.try_lock();
                 assert!(lock.is_ok(), "the window changed while shell.widget was locked: remember_bounds would wait for ever");
-                if lock.unwrap().is_none() && !self.max.get() {
+                if lock.unwrap().is_none() && !self.max.get() && !self.full.get() {
                     self.saved.borrow_mut().push(self.place.get());
                 }
             }
@@ -733,7 +783,24 @@ mod tests {
             }
             fn leave_maximized(&self) {
                 self.max.set(false);
-                self.place.set(NORMAL);
+                self.place.set(self.normal.get());
+                self.changed();
+            }
+            fn maximize(&self) {
+                self.normal.set(self.place.get());
+                self.max.set(true);
+                self.place.set(MAXIMIZED);
+                self.changed();
+            }
+            fn fullscreen(&self) -> bool {
+                self.full.get()
+            }
+            fn set_full(&self, on: bool) {
+                if on {
+                    self.normal.set(self.place.get());
+                }
+                self.full.set(on);
+                self.place.set(if on { FULL } else { self.normal.get() });
                 self.changed();
             }
             fn place(&self) -> Place {
@@ -783,16 +850,65 @@ mod tests {
         }
 
         #[test]
-        fn from_maximized_mini_mode_remembers_the_normal_place() {
+        fn from_maximized_mini_mode_comes_back_maximized_over_the_normal_place() {
             let s = shell();
             let w = FakeWindow::new(&s);
-            w.max.set(true);
-            w.place.set((PhysicalPosition::new(-8, -8), PhysicalSize::new(2576, 1556)));
+            w.maximize();
             widget(&w, &s, true);
+            assert!(!w.max.get(), "the strip is not a maximized window");
+            assert_eq!(*s.widget.lock().unwrap(), Some(NORMAL));
+            assert_eq!(w.place.get().1, PhysicalSize::new(475, 187));
+            widget(&w, &s, false);
+            assert!(w.max.get(), "back as it was before mini mode: maximized");
+            assert_eq!(w.place.get(), MAXIMIZED);
+            assert_eq!(w.normal.get(), NORMAL, "un-maximizing later gives the old place and size");
+            // (the real handler saves 400 ms after the last change: only the last place counts)
+            assert_eq!(w.saved.borrow().last(), Some(&NORMAL), "neither the strip nor the maximized size is saved as the window's place");
+            // a second round trip, now from a normal window: nothing of the first one is left
+            w.leave_maximized();
+            widget(&w, &s, true);
+            widget(&w, &s, false);
             assert!(!w.max.get());
+            assert_eq!(w.place.get(), NORMAL);
+        }
+
+        #[test]
+        fn from_full_screen_mini_mode_comes_back_full_screen() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            w.set_full(true);
+            widget(&w, &s, true);
+            assert!(!w.full.get());
             assert_eq!(*s.widget.lock().unwrap(), Some(NORMAL));
             widget(&w, &s, false);
+            assert!(w.full.get());
+            assert_eq!(w.normal.get(), NORMAL);
+        }
+
+        #[test]
+        fn the_maximize_button_in_mini_mode_goes_back_plain() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            w.maximize();
+            widget(&w, &s, true);
+            leave_widget(&w, &s, true); // toggle_maximize: it maximizes by itself afterwards
+            assert!(!in_mini(&s) && !w.max.get());
             assert_eq!(w.place.get(), NORMAL);
+            widget(&w, &s, true);
+            widget(&w, &s, false);
+            assert!(!w.max.get(), "the old maximized state is not remembered for the next round trip");
+        }
+
+        #[test]
+        fn twenty_five_round_trips_do_not_move_the_window() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            for _ in 0..25 {
+                widget(&w, &s, true);
+                widget(&w, &s, false);
+            }
+            assert_eq!(w.place.get(), NORMAL);
+            assert_eq!(w.saved.borrow().last(), Some(&NORMAL));
         }
 
         #[test]

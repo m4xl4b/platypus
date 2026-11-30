@@ -703,7 +703,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           if (replay) replay.stop();
           try {
             replay = new Replay({ file, base, settings: state.settings });
-          } catch (e) { replay = null; return json(res, 400, { error: e.message }); }
+          } catch (e) { replay = null; return json(res, 400, { error: tr('Non riesco a preparare il replay: {error}', { error: e.message }) }); }
           replay.key = j.key;
           const info = listArchive({ base, limit: 300 }).find(x => x.key === j.key);
           replay.title = info ? (info.kind === 'cowork' ? info.title || info.project : info.project) : '';
@@ -758,7 +758,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 2e6) req.destroy(); });
-      req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: e.message })); });
+      req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: tr('Qualcosa è andato storto nel motore di Platypus: {error}', { error: e.message }) })); });
       return;
     }
     if (url.pathname === '/events') {
@@ -795,7 +795,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     // gli hook di feedback: se ci sono, e le righe esatte che l'installazione scriverebbe (da mostrare prima della conferma)
     if (url.pathname === '/api/feedback/hooks') {
       try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, curl: url.searchParams.get('curl') === '1' }) }); }
-      catch (e) { return json(res, 200, { ok: false, reason: e.message }); }
+      catch (e) { return json(res, 200, { ok: false, reason: tr('Non riesco a leggere le impostazioni di Claude Code: {error}', { error: e.message }) }); }
     }
     // il registro dei messaggi agli agenti di un progetto (scheda FEEDBACK del Libro), dal più recente
     if (url.pathname === '/api/feedback/log') {
@@ -817,7 +817,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           from: Number(q.from) || undefined, to: Number(q.to) || undefined, limit: Number(q.limit) || 50,
         });
         return json(res, 200, { ok: true, demo: sc.demo, ...r });
-      } catch (e) { return json(res, e.code === 'bad-query' ? 400 : 200, { ok: false, error: e.message }); }
+      } catch (e) { // il testo finisce sotto il campo di ricerca del Libro (renderer/bottega.js)
+        return json(res, e.code === 'bad-query' ? 400 : 200, { ok: false, error: e.code === 'bad-query' ? tr('Per cercare serve almeno un file, un comando o un errore.') : tr('Non riesco a cercare nello storico: {error}', { error: e.message }) });
+      }
     }
     // la scheda PAURE E CICATRICI del Libro (2.14, R9): livelli e regole degli ultimi 90 giorni, gli eventi recenti
     if (url.pathname === '/api/fear') {

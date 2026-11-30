@@ -1342,6 +1342,13 @@ function guardTests(ok) {
     d = decide(x, x.pre('terraform apply -auto-approve'), 'auto');
     ok(d && !d.ask && !d.estimate.attended && /31/.test(d.estimate.why), 'guardia automatica: l\'ultimo messaggio è di 31 minuti fa → non chiede, avvisa (' + (d && d.estimate.why) + ')');
     ok(decide(x, x.pre('terraform apply -auto-approve'), 'on').ask === true, 'guardia sempre: chiede anche senza messaggi recenti');
+    { // UI-I18N-3 (2.17): «1 minuto fa», non «1 minuti fa», nelle due lingue
+      const i18nG = require(path.join(ROOT, 'src', 'i18n')), { attended } = require(path.join(ROOT, 'src', 'core', 'guard.js'));
+      const sG = { kind: 'cli', main: { mind: { goals: [{ t: 1000000 }] } } };
+      const why = (lang, min) => i18nG.withLang(lang, () => attended({ s: sG, a: sG.main, input: {}, now: 1000000 + min * 60000 }).why);
+      ok(/ 1 minuto fa$/.test(why('it', 1)) && / 5 minuti fa$/.test(why('it', 5)) && / 1 minute ago$/.test(why('en', 1)) && / 5 minutes ago$/.test(why('en', 5)) && /è di 45 minuti fa$/.test(why('it', 45)) && /was 45 minutes ago$/.test(why('en', 45)),
+        `guardia: i minuti al singolare e al plurale nelle due lingue («${why('it', 1)}», «${why('en', 1)}»)`);
+    }
     // automatica: sessione da script (claude -p, SDK)
     const z = mk('sdk-cli'); stops.push(z.st);
     z.say('fai il deploy');

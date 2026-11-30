@@ -1828,6 +1828,23 @@ function hrName() { return (snap.settings && snap.settings.hrName) || 'Dott.ssa 
 function dropNpc(n) { if (n && n.el) { n.el.remove(); n.el = null; } npcs = npcs.filter(x => x !== n); }
 function resetNpcs() { for (const n of npcs) if (n.el) n.el.remove(); npcs = []; npcT0 = performance.now(); }
 
+// Il gatto senza avvisi: dorme da 1 a 3 minuti, poi va a trovare qualcuno per 15–40 secondi (scelta di Max, 2.17)
+const CAT_NAP_MS = [60000, 180000], CAT_VISIT_MS = [15000, 40000];
+// I viaggi del gatto tengono tutta la strada, da dove parte a dove va: così a metà può tornare sui suoi passi
+function catGo(cat, place) {
+  const from = cat.place;
+  cat.phase = 'walk';
+  if (from && from.inner) cat.y = from.inner[from.inner.length - 1].y; // dal pouf: dormiva un po' più su
+  npcGo(cat, place);
+  cat.from = from; cat.way = [{ x: cat.x, y: cat.y }, ...cat.path];
+}
+function catTurn(cat) {
+  if (!cat.way || !cat.from) return;
+  const way = cat.way.slice().reverse();
+  cat.path = way.slice(cat.path.length); // le tappe già passate, all'indietro, fino al punto di partenza
+  cat.way = way;
+  const p = cat.place; cat.place = cat.from; cat.from = p;
+}
 function updateNpcs(dt, t) {
   if (!floor || !floor.creative) return;
   const fl = floor;
@@ -1838,13 +1855,34 @@ function updateNpcs(dt, t) {
     cat.x = last.x; cat.y = last.y - 6; cat.place = p; cat.phase = 'nap'; npcs.push(cat);
   }
   if (!settingOn('catEnabled') && cat) { dropNpc(cat); cat = null; }
-  if (cat && !cat.path.length) {
-    const stuck = [...chars.values()].find(c => c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
-    if (stuck && cat.target !== stuck.id) {
-      cat.target = stuck.id; cat.phase = 'walk'; cat.y = cat.place && cat.place.inner ? cat.place.inner[cat.place.inner.length - 1].y : cat.y;
-      npcGo(cat, besidePlace(deskFor(stuck.id)));
-    } else if (!stuck && cat.target) {
-      cat.target = null; cat.phase = 'walk'; npcGo(cat, poufPlace());
+  if (cat) {
+    const alerted = c => !!(c && c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
+    const seated = c => !!(c && c.phase === 'seated' && !c.errand && deskFor(c.id));
+    // basta scrivanie: si torna al pouf, e l'ora del prossimo giretto si decide quando ci arriva
+    const rest = () => { cat.target = null; cat.idle = false; cat.until = 0; cat.nextTrip = 0; };
+    if (cat.path.length) {
+      // per strada verso una scrivania: se il motivo sparisce (l'avviso, o chi andava a trovare si è alzato) il gatto
+      // torna subito sui suoi passi, invece di arrivare fino in fondo e ripartire (UI-BUG-6b)
+      if (cat.target && !(cat.idle ? seated(chars.get(cat.target)) : alerted(chars.get(cat.target)))) { rest(); catTurn(cat); }
+    } else {
+      const stuck = [...chars.values()].find(alerted);
+      if (stuck) { // un avviso viene prima di tutto: va da chi è bloccato e ci resta finché dura
+        cat.idle = false;
+        if (cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
+      } else if (cat.target) {
+        // su una scrivania senza avvisi: una visita dura un po' (CAT_VISIT_MS), poi si torna al pouf; subito se l'avviso
+        // è finito o se chi era seduto si è alzato
+        if (cat.idle && seated(chars.get(cat.target)) && !cat.until) cat.until = t + CAT_VISIT_MS[0] + Math.random() * (CAT_VISIT_MS[1] - CAT_VISIT_MS[0]);
+        else if (!cat.idle || !seated(chars.get(cat.target)) || t > cat.until) { rest(); catGo(cat, poufPlace()); }
+      } else if (!cat.nextTrip) cat.nextTrip = t + CAT_NAP_MS[0] + Math.random() * (CAT_NAP_MS[1] - CAT_NAP_MS[0]);
+      else if (t > cat.nextTrip) {
+        // Senza avvisi il gatto non dorme per sempre (UI-BUG-6a): ogni tanto va a trovare qualcuno che è seduto, meglio se
+        // ha appena finito. Mentre dorme non chiede niente al ciclo: l'ora si guarda nel controllo che gira comunque.
+        const all = [...chars.values()].filter(seated), done = all.filter(c => c.data && c.data.status === 'done');
+        const from = done.length ? done : all, v = from[Math.floor(Math.random() * from.length)];
+        if (v) { cat.target = v.id; cat.idle = true; cat.until = 0; catGo(cat, besidePlace(deskFor(v.id))); }
+        else cat.nextTrip = t + 30000; // nessuno seduto: ci riprova tra poco
+      }
     }
   }
   // il collega fastidioso: arriva dall'ascensore, disturba un paio di persone, se ne va, poi torna
@@ -2336,10 +2374,11 @@ function drawWindow(x, y, t, wi) {
 }
 function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
-  const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
+  // il meteo resta anche con il risparmio energetico, e le nuvole si muovono (scelta di Max, 2.17, UI-BUG-6c):
+  // uno scatto ogni 400 ms costa meno del disegno di sicurezza dei 250 ms, che c'è comunque
+  const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
   R(x, y, 44, 26, grey ? PAL.window.blueLight : PAL.shared.bluePale); R(x, y, 44, 9, grey ? PAL.window.bluePale : PAL.window.bluePale_2);
-  const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
+  const cx = x + 2 + ((tk(t, 400) + wi * 13) | 0) % 32;
   R(cx, y + 4, 10, 3, grey ? PAL.window.bluePale_3 : C.white); R(cx + 2, y + 2, 6, 2, grey ? PAL.window.bluePale_3 : C.white);
   if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, PAL.window.bluePale_4); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
@@ -2358,11 +2397,13 @@ function drawDayWindow(x, y, t, wi) {
 }
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
-  if (energy) return; // risparmio energetico (P5): niente meteo alle finestre
   const wx = dress.wx;
   // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
-  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
-  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
+  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md).
+  // Con il risparmio energetico il meteo resta (scelta di Max, 2.17, UI-BUG-6c: pioggia, sole e nuvole anche a
+  // batteria), a 5 scatti al secondo: stessa velocità, e poco più del disegno di sicurezza dei 250 ms
+  const ms = energy ? 200 : 100;
+  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, ms)) * ms : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
     const col = night ? PAL.weather.blueLight : PAL.weather.bluePale;
     for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
@@ -3400,9 +3441,8 @@ function toggleWidget(force) {
 }
 
 // ---- risparmio energetico (P5 di docs/plans/2.16-performance.md, contratto in docs/plans/2.16-energy-contract.md)
-// Acceso: l'ufficio a 15 fotogrammi al secondo, cielo sereno alle finestre (niente pioggia, neve, temporale, nebbia o
-// nuvole che si muovono; i vestiti restano), niente coriandoli (lo striscione e i suoni della festa restano), ferme le
-// animazioni solo decorative (deco: pacchetti sui cavi, nuvole, stelle e luci della città alle finestre, la "Z" del gatto,
+// Acceso: l'ufficio a 15 fotogrammi al secondo, niente coriandoli (lo striscione e i suoni della festa restano), ferme le
+// animazioni solo decorative (deco: pacchetti sui cavi, stelle e luci della città alle finestre, la "Z" del gatto,
 // battiti di ciglia, fumo del caffè, scintille dei supereroi e dei monitor spenti, lucine dell'albero). Resta tutto quello
 // che dice qualcosa: chi cammina dove, stati, fumetti, avvisi, lavagne, ascensore, stati a tempo.
 // La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
@@ -3502,7 +3542,7 @@ function settingRow(k, st) {
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
   if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
-    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente meteo alle finestre, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
+    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Il meteo alle finestre resta, un po\' più a scatti. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
     return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
       [['auto', tr('Automatico')], ['on', tr('Acceso')], ['off', tr('Spento')]]
         .map(([v, l]) => `<option value="${v}" ${(st.energySaving || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + `</select></label><p class="note">${esc(hint)}</p>`;

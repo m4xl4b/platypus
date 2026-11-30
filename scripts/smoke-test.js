@@ -23,6 +23,12 @@ function walk(dir, out = []) {
   return out;
 }
 // il primo stato che la pagina riceve dal flusso degli eventi (quello di /api/state più quello che aggiunge il server)
+// la porta del motore di prova: quella chiesta (1024–65435, mai la 47800 del Platypus vero), se no 47910–47989
+function testPort(want, rnd) {
+  const n = Number(want);
+  if (Number.isInteger(n) && n >= 1024 && n <= 65435 && n !== 47800) return n; // 65435: più in là c'è port + 100
+  return 47910 + Math.floor(rnd * 80);
+}
 function sseFirst(port) {
   return new Promise(resolve => {
     const req = http.get({ host: '127.0.0.1', port, path: '/events' }, res => {
@@ -118,6 +124,8 @@ process.on('exit', code => {
   require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
   await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
   require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
+  require('./unit-mini').run(ok); // 2.17 (V6): la mini di Electron torna com'era (R3-1, R3-2)
+  require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -155,12 +163,16 @@ process.on('exit', code => {
   const { startCore } = require(path.join(ROOT, 'src', 'core'));
   // il significato resta lessicale, anche se su questo computer gira un Ollama: i numeri delle prove non cambiano
   fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf' }));
-  const port = 47900 + Math.floor(Math.random() * 90);
+  // PLATYPUS_TEST_PORT: la porta la sceglie chi lancia le prove; se no una a caso fuori da 47900–47909, che sono del giro
+  // (scripts/tour.js) e dei membri della squadra in parallelo
+  const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
   const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
   await core.ready;
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
+  ok(testPort('47907', 0) === 47907 && testPort(undefined, 0) === 47910 && testPort('', 0.999) === 47989 && testPort('47800', 0) === 47910 && testPort('boh', 0.5) === 47950,
+    'prove: la porta è PLATYPUS_TEST_PORT quando è data, se no una fuori da 47900–47909 (il giro) e mai la 47800');
   ok(st.sessions.length >= 4, `demo: ${st.sessions.length} piani, ${st.sessions.reduce((a, s) => a + s.subs.length, 0)} sottoagenti`);
   // 2.14 (R10): le quattro scene della paura sul piano di isms-docs, recitate in velocità; nessun comando vero.
   // Va guardata subito: a scala 0.02 un giro dura ~1 s e ricomincia ogni 4,8 s; più tardi si cadrebbe nel giro dopo
@@ -748,7 +760,13 @@ process.on('exit', code => {
   ok(malformed.status === 400 && stillUp.status === 200, `URL malformato (GET /%) → ${malformed.status}, il server risponde ancora → ${stillUp.status}`);
   // C3 · la demo finisce: il suo registro di feedback si svuota e i suoi messaggi non aspettano più un esito
   const p1Cwd = p1 && p1.cwd;
+  // UI-BUG-5 (2.17): spenta la demo, la striscia in basso non tiene le sue righe; quelle delle sessioni vere restano
+  const realLog = core.state.log.filter(l => !/^demo-/.test(l.session || '')).length;
+  const demoLog = core.state.log.length - realLog, logBefore = JSON.parse((await get(port, '/api/state')).body).log;
   core.demo.stop();
+  const logAfter = JSON.parse((await get(port, '/api/state')).body).log;
+  ok(demoLog > 0 && logBefore.some(l => /^demo-/.test(l.session || '')) && !logAfter.some(l => /^demo-/.test(l.session || '')) && !core.state.log.some(l => /^demo-/.test(l.session || '')) && core.state.log.length === realLog,
+    `demo spenta: le sue ${demoLog} righe escono dal registro della striscia, le ${realLog} delle sessioni vere restano`);
   const dAfter = p1Cwd ? JSON.parse((await get(port, '/api/feedback/log?cwd=' + encodeURIComponent(p1Cwd))).body) : {};
   ok(dAfter.ok && dAfter.demo === false && dAfter.entries.length === 0 && ![...core.feedbackPending.values()].some(p => /^demo-/.test(p.entry.sid)) && !core.feedbackSaid().some(x => /^demo-/.test(x.sid)), 'demo spenta: niente più righe di feedback della demo, né in attesa né nei fumetti');
   const drAfter = JSON.parse((await get(port, '/api/report')).body);

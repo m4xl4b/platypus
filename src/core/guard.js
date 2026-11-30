@@ -13,7 +13,7 @@
 
 const { fearOf, permissionView, permissionLine } = require('./fear');
 const { RULES } = require('./risk');
-const { tr } = require('../i18n');
+const { tr, trn } = require('../i18n');
 
 const MODES = ['off', 'on', 'auto'];
 const RECENT_MS = 30 * 60000; // un messaggio dell'utente più vecchio di così: forse non c'è più nessuno davanti
@@ -42,8 +42,8 @@ function attended({ s, a, input, now = Date.now() } = {}) {
   const last = goals.length ? goals[goals.length - 1].t : 0;
   if (!last) return { attended: false, why: tr('nessun messaggio dell\'utente in questa sessione') };
   const min = Math.max(0, Math.round((now - last) / 60000));
-  if (now - last > RECENT_MS) return { attended: false, why: tr('l\'ultimo messaggio dell\'utente è di {n} minuti fa', { n: min }) };
-  return { attended: true, why: tr('sessione interattiva, ultimo messaggio dell\'utente {n} minuti fa', { n: min }) };
+  if (now - last > RECENT_MS) return { attended: false, why: trn('l\'ultimo messaggio dell\'utente è di {n} minuto fa', 'l\'ultimo messaggio dell\'utente è di {n} minuti fa', min) };
+  return { attended: true, why: trn('sessione interattiva, ultimo messaggio dell\'utente {n} minuto fa', 'sessione interattiva, ultimo messaggio dell\'utente {n} minuti fa', min) };
 }
 
 // la decisione per un PreToolUse. → null (niente da fare) oppure { ask, mode, risk, view, reason, estimate }

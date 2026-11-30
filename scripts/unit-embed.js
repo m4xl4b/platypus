@@ -326,8 +326,35 @@ async function ollamaTests(ok) {
     srv.opts.models = [{ name: 'llama3.2:latest', details: { family: 'llama' } }];
     p = ollama.create({ ollamaUrl: srv.url }, { timeoutMs: 1000 });
     ok(!(await p.ready()) && p.state === 'not-found' && p.hint === 'ollama pull ' + ollama.SUGGESTED, `embedding E3: nessun modello di embedding → «${p.hint}»`);
+    // V-7 (2.17): alle opzioni gli errori arrivano nella lingua dell'ufficio, con che cosa fare, e il messaggio tecnico dopo
+    {
+      const i18n = require(path.join(ROOT, 'src', 'i18n'));
+      const { explain } = require(path.join(ROOT, 'src', 'core', 'embed', 'explain'));
+      const both = (source, raw) => ({ it: i18n.withLang('it', () => explain(source, raw)), en: i18n.withLang('en', () => explain(source, raw)) });
+      // connessione rifiutata davvero: sulla porta 9 di questo computer non ascolta nessuno
+      const off = ollama.create({ ollamaUrl: 'http://127.0.0.1:9' }, { timeoutMs: 1000 });
+      const seen = await off.check();
+      const embed = require(path.join(ROOT, 'src', 'core', 'embed'));
+      const e = new embed.Embedder({ settings: { embedEngine: 'ollama', ollamaUrl: 'http://127.0.0.1:9' }, dir: null, factories: { ollama: () => off, onnx: () => ({ id: 'onnx', state: 'not-installed', detail: 'optional/embed-onnx is missing (MODULE_NOT_FOUND)', ready: async () => false }) } });
+      await e.probe();
+      const sIt = i18n.withLang('it', () => e.status().sources), sEn = i18n.withLang('en', () => e.status().sources);
+      ok(!seen && off.state === 'not-found' && /ECONNREFUSED|is not answering/.test(off.detail), `embedding V-7: Ollama spento → il provider tiene il messaggio tecnico («${off.detail}»)`);
+      ok(sIt.ollama.detail.startsWith('Ollama non risponde: avvialo (apri l\'app Ollama, o lancia «ollama serve»)') && sIt.ollama.detail.endsWith('(' + off.detail + ')'),
+        `embedding V-7: connessione rifiutata, in italiano → «${sIt.ollama.detail}»`);
+      ok(sEn.ollama.detail.startsWith('Ollama is not answering: start it (open the Ollama app, or run “ollama serve”)') && sEn.ollama.detail.endsWith('(' + off.detail + ')') && !/avvialo|risponde/.test(sEn.ollama.detail),
+        `embedding V-7: connessione rifiutata, in inglese → «${sEn.ollama.detail}»`);
+      ok(/^Il modello ONNX non è installato/.test(sIt.onnx.detail) && /^The ONNX model is not installed/.test(sEn.onnx.detail), 'embedding V-7: ONNX non installato, nelle due lingue');
+      const miss = both('ollama', 'model not found: bge-m3'), none = both('ollama', 'no embedding model'), late = both('ollama', 'ollama: timeout 5000 ms'), api = both('ollama', 'ollama /api/embed: 404 model "bge-m3" not found, try pulling it first');
+      ok(/^Ollama risponde, ma il modello manca: scaricalo/.test(miss.it) && /^Ollama answers, but the model is missing: download it/.test(miss.en) && miss.en.endsWith('(model not found: bge-m3)') && /il modello manca/.test(api.it),
+        'embedding V-7: modello mancante → dice di scaricarlo, nelle due lingue');
+      ok(/nessun modello di embedding/.test(none.it) && /no embedding model: download one/.test(none.en), 'embedding V-7: nessun modello di embedding, nelle due lingue');
+      ok(/^Ollama non ha risposto in tempo/.test(late.it) && /^Ollama did not answer in time/.test(late.en) && late.it.endsWith('(ollama: timeout 5000 ms)'), 'embedding V-7: tempo scaduto → dice di aspettare, nelle due lingue');
+      const odd = both('ollama', 'boom'), loop = both('ollama', 'not a loopback address: http://192.168.1.5:11434');
+      ok(odd.it === 'Errore di Ollama: boom' && odd.en === 'Ollama error: boom' && explain('ollama', '') === '' && /questo computer/.test(loop.it) && /on this computer/.test(loop.en),
+        'embedding V-7: un errore sconosciuto resta leggibile («Errore di Ollama: …»), niente testo se non c\'è errore');
+    }
     // Ollama vecchio: /api/embeddings un testo alla volta
-    srv.opts.models = [{ name: 'all-minilm:latest', details: { family: 'bert' } }]; srv.opts.legacy = true;
+    srv.opts.models =[{ name: 'all-minilm:latest', details: { family: 'bert' } }]; srv.opts.legacy = true;
     p = ollama.create({ ollamaUrl: srv.url }, { timeoutMs: 1000 });
     const rl = await p.ready(), vl = await p.embed(['uno', 'due', 'tre'], 'document');
     ok(rl && p.legacy && vl.length === 3 && srv.log.filter(x => x.url === '/api/embeddings').length === 4, 'embedding E3: Ollama vecchio (senza /api/embed) → /api/embeddings, un testo alla volta');
