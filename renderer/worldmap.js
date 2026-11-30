@@ -76,8 +76,8 @@
         <span class="wm-views">${[['map', tr('TERRITORIO E TRAIETTORIA')], ['mind', tr('BOLLA E STELLA POLARE')], ['ground', tr('MAPPA E TERRITORIO')], ['surp', tr('SORPRESA E CAUSE')]].map(([v, l]) => `<button data-v="${v}" title="${esc(l)}">${esc(l)}</button>`).join('')}</span>
         <span class="wm-phase"></span>
         <span class="wm-stats"></span>
-        <button class="wm-help-btn" title="${esc(tr('Come si legge'))}">?</button>
-        <span class="x" title="${esc(tr('Chiudi'))}">X</span>
+        <button type="button" class="wm-help-btn" aria-label="${esc(tr('Come si legge'))}" title="${esc(tr('Come si legge'))}">?</button>
+        <button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>
       </div>
       <div class="wm-body">
         <div class="wm-terr"><div class="wm-cap">${esc(tr('TERRITORIO'))} <span class="dim">${esc(tr('che cosa conosce'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>

@@ -67,6 +67,11 @@ function colorFor(sid) {
 }
 function groupColor(key) { return GROUP_COLORS[hash(key) % GROUP_COLORS.length]; }
 function R(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); }
+// L'intestazione comune dei pannelli (2.17, V4): la striscia con il titolo e un vero pulsante di chiusura, con il suo nome
+// per chi usa un lettore di schermo (UI-LOOK-P1, UI-A11Y-4). Chi la usa collega poi il clic a box.querySelector('.x').
+function panelHead(titleHtml, close = true) {
+  return '<header class="phead">' + titleHtml + (close ? `<button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>` : '') + '</header>';
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m])); }
 function p2(n) { return String(n).padStart(2, '0'); }
 function agentName(a) {
@@ -361,7 +366,7 @@ function renderArchive() {
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
-  el.innerHTML = `<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>` +
+  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>`, false) +
     (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
     list.map(x => {
       const kind = x.kind || 'unknown';
@@ -491,7 +496,7 @@ function updateBoard() {
   if (sig === boardSig) return;
   boardSig = sig;
   const tot = rows.reduce((t, r) => ({ a: t.a + r.c.agents, b: t.b + r.c.busy, w: t.w + r.c.wait, d: t.d + r.c.done }), { a: 0, b: 0, w: 0, d: 0 });
-  $('#board').innerHTML = boardTabs() +
+  $('#board').innerHTML = boardFrame(
     `<h2>${tr('TABELLONE SESSIONI')} <span>${trn('{n} PIANO', '{n} PIANI', list.length, { n: p2(list.length) })} · ${trn('{n} AGENTE', '{n} AGENTI', tot.a, { n: p2(tot.a) })} · ${tr('{n} AL LAVORO', { n: p2(tot.b) })}${tot.w ? ' · ' + tr('{n} IN ATTESA', { n: p2(tot.w) }) : ''}</span></h2>` +
     (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th>${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th>${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
       rows.map((r, j) => (rows.some(x => x.s.wing === 'cowork') && (j === 0 || rows[j - 1].s.wing !== r.s.wing)
@@ -507,7 +512,7 @@ function updateBoard() {
         `<td class="act c-act">${esc(r.s.main.action)}</td></tr>`).join('') +
       `</tbody></table>` : `<div class="none">${tr('Nessuna sessione attiva')}</div>`) +
     `<div class="foot">${tr('Clic su una riga o premi il numero del piano per salire.')}` +
-    (snap.hiddenCowork ? ' ' + coworkNote() : '') + `</div>`;
+    (snap.hiddenCowork ? ' ' + coworkNote() : '') + `</div>`);
   applyDyn($('#board'));
   for (const row of $('#board').querySelectorAll('tr[data-sid]')) row.onclick = () => goTo(row.dataset.sid);
   bindBoardTabs();
@@ -515,6 +520,8 @@ function updateBoard() {
 
 // ---- schede del tabellone: sessioni, costi nel tempo, onori
 let boardTab = 'sessions', costsData = null, costsT = 0, honorsData = null, honorsT = 0;
+// il titolo della scheda (il primo h2) va sulla striscia del pannello, sopra le schede
+function boardFrame(html) { const i = html.indexOf('</h2>') + 5; return panelHead(html.slice(0, i), false) + boardTabs() + html.slice(i); }
 function boardTabs() {
   return `<div class="tabs">${[['sessions', tr('SESSIONI')], ['costs', tr('COSTI')], ['honors', tr('ONORI')], ['bottega', tr('BOTTEGA')]].map(([k, l]) => `<button data-tab="${k}" class="${boardTab === k ? 'on' : ''}">${l}</button>`).join('')}<button data-do="report" title="${esc(tr('Apre il report di oggi'))}">${tr('REPORT DI OGGI')}</button></div>`;
 }
@@ -605,7 +612,7 @@ async function renderBoardTab() {
   const html = boardTab === 'costs' ? costsHtml() : boardTab === 'bottega' ? booksHtml() : honorsHtml();
   if (html === tabSig) return;
   tabSig = html;
-  $('#board').innerHTML = boardTabs() + html;
+  $('#board').innerHTML = boardFrame(html);
   applyDyn($('#board'));
   bindBoardTabs();
   for (const r of $('#board').querySelectorAll('tr[data-book]')) r.onclick = () => window.openBottega && openBottega(null, null, { key: r.dataset.book });
@@ -2934,7 +2941,7 @@ function showInfo(sid, aid) {
   focusId = aid;
   const parent = a.parentId ? s.subs.find(x => x.id === a.parentId) : null;
   const box = $('#info');
-  box.innerHTML = '<span class="x">X</span><h3>' + esc(agentName(a)) + '</h3><dl>' +
+  box.innerHTML = panelHead('<h3>' + esc(agentName(a)) + '</h3>') + '<dl>' +
     '<dt>' + tr('Piano') + '</dt><dd>' + floorNo(sid) + ' · ' + esc(projName(s)) + (s.wing === 'cowork' ? ' (Cowork)' : '') + '</dd>' +
     (s.title ? '<dt>' + tr('Sessione') + '</dt><dd>' + esc(s.title) + '</dd>' : '') +
     (a.kind === 'sub' ? '<dt>' + tr('Tipo') + '</dt><dd>' + esc(a.type) + (a.background ? ' ' + tr('(in background)') : '') + '</dd>' : '') +
@@ -2967,7 +2974,7 @@ function showReleases(s) {
   const box = $('#roomlist');
   const rels = (s.releases || []).slice().reverse();
   const KIND = { commit: 'COMMIT', pr: 'PR', merge: 'MERGE', tag: 'TAG', tests: 'TEST', push: 'PUSH' };
-  box.innerHTML = `<span class="x">X</span><h3>${tr('RILASCI')} · ${esc(projName(s))}</h3><div class="sub">${tr('Commit, push, PR e test verdi fatti dagli agenti')}</div><div class="list">` +
+  box.innerHTML = panelHead(`<h3>${tr('RILASCI')} · ${esc(projName(s))}</h3>`) + `<div class="sub">${tr('Commit, push, PR e test verdi fatti dagli agenti')}</div><div class="list">` +
     (rels.length ? rels.map(r => `<div class="row rel"><i class="dot k-${esc(r.kind)}"></i><span class="n">${KIND[r.kind] || r.kind}</span><span class="a">${esc(r.text)}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">${tr('apri')}</a>` : ''}</span><span class="d">${new Date(r.t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} · ${esc(r.agent)}</span></div>`).join('') : '<div class="row">' + tr('Nessun rilascio in questa sessione.') + '</div>') + '</div>';
   box.querySelector('.x').onclick = () => { box.hidden = true; };
   box.hidden = false;
@@ -2987,7 +2994,7 @@ function renderRoomList() {
   const g = r.g;
   const all = [...(g.manager ? [g.manager] : []), ...g.members].filter(a => !a.finished).sort((a, b) => priority(b) - priority(a));
   const done = g.type ? (floor.s.completedByType || {})[g.type] || 0 : 0;
-  box.innerHTML = `<span class="x">X</span><h3>${esc(g.title)}</h3><div class="sub">${tr('{n} al lavoro', { n: all.length })}${done ? ' · ' + trn('{n} ha finito', '{n} hanno finito', done) : ''}</div><div class="list">` +
+  box.innerHTML = panelHead(`<h3>${esc(g.title)}</h3>`) + `<div class="sub">${tr('{n} al lavoro', { n: all.length })}${done ? ' · ' + trn('{n} ha finito', '{n} hanno finito', done) : ''}</div><div class="list">` +
     all.map(a => `<div class="row" data-id="${esc(a.id)}"><i class="dot ${esc(a.status)}"></i><span class="n">${esc(agentName(a))}</span><span class="a" title="${esc(a.description)}">${esc(a.action)}</span><span class="d">${agoText(a.startedAt)}</span></div>`).join('') + '</div>';
   box.querySelector('.x').onclick = () => { box.hidden = true; roomListKey = null; };
   for (const row of box.querySelectorAll('.row')) row.onclick = () => showInfo(floor.s.id, row.dataset.id);
@@ -3603,7 +3610,7 @@ function toggleSettings() {
   const box = $('#settings');
   if (!box.hidden) { if (box._tryClose) box._tryClose(); else box.hidden = true; return; }
   const st = (snap && snap.settings) || {};
-  box.innerHTML = '<span class="x">X</span><h3>' + tr('OPZIONI') + '</h3>' + settingsGroupsHtml(st) + (window.embedOptionsHtml ? embedOptionsHtml(st) : '') + feedbackHooksHtml(st) + (window.storeOptionsHtml ? storeOptionsHtml(st) : '') + settingsStatus() +
+  box.innerHTML = panelHead('<h3>' + tr('OPZIONI') + '</h3>') + settingsGroupsHtml(st) + (window.embedOptionsHtml ? embedOptionsHtml(st) : '') + feedbackHooksHtml(st) + (window.storeOptionsHtml ? storeOptionsHtml(st) : '') + settingsStatus() +
     `<p class="dim">${tr('Le opzioni restano salvate anche alla prossima apertura.')}</p>` +
     `<div class="btns save-bar"><button data-do="save">${tr('SALVA')}</button><span class="dirty" hidden>${tr('Modifiche non salvate')}</span></div>`;
   // chiudere con X dopo una modifica: la prima volta avvisa, la seconda chiude senza salvare
@@ -3642,6 +3649,7 @@ $('#btn-demo').onclick = toggleDemo;
 $('#btn-sound').onclick = toggleSound;
 $('#btn-crt').onclick = toggleCrt;
 $('#btn-help').onclick = toggleHelp;
+$('#help .x').onclick = toggleHelp;
 $('#btn-balloons').onclick = toggleBalloons;
 $('#btn-follow').onclick = toggleFollow;
 $('#btn-pin').onclick = togglePin;
