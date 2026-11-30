@@ -2354,12 +2354,15 @@ function drawDayWindow(x, y, t, wi) {
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
   const wx = dress.wx;
+  // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
+  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
+  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
     const col = night ? '#7f8fc0' : '#e8f4ff';
-    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + tk(t, 9)) | 0) % 24; R(px, py, 1, 3, col); }
-    if (wx === 'storm' && ((tk(t, 90) + wi) | 0) % 70 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
+    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
+    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
-    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + tk(t, 60)) | 0) % 25; R(px, py, 1, 1, C.white); }
+    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
     R(x, y + 25, 44, 1, C.white);
   } else if (wx === 'fog') { ctx.fillStyle = night ? 'rgba(120,120,150,0.35)' : 'rgba(255,255,255,0.45)'; ctx.fillRect(x, y + 10, 44, 16); }
 }
