@@ -17,6 +17,7 @@ const fs = require('fs');
 const { startCore } = require('./core');
 const autostart = require('./autostart');
 const { fitBounds } = require('./bounds');
+const { createMini } = require('./mini');
 const { isOwnUrl, isExternalUrl } = require('./urls');
 const { tr, trn } = require('./i18n');
 
@@ -89,8 +90,8 @@ function createWindow() {
   win.loadURL(`http://127.0.0.1:${core.port}/`);
   win.once('ready-to-show', () => win.show());
   const remember = () => {
-    if (widgetMode || win.isMinimized() || win.isMaximized()) return;
-    const nb = win.getBounds();
+    if (mini.isOn() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+    const nb = mini.exact(win.getBounds()); // appena tornata dalla mini: i limiti di prima, non quelli arrotondati (R3-1)
     // su Wayland x/y valgono sempre 0: teniamo quelli salvati (servono in XWayland/X11)
     cfg.bounds = WAYLAND ? { ...cfg.bounds, width: nb.width, height: nb.height } : nb;
     saveCfg();
@@ -124,7 +125,7 @@ function showWindow() {
 function setPin(on) {
   if (WAYLAND && on) { offerX11(); buildTrayMenu(); return false; }
   cfg.pin = !!on; saveCfg();
-  if (win && !widgetMode) win.setAlwaysOnTop(cfg.pin, 'floating');
+  if (win && !mini.isOn()) win.setAlwaysOnTop(cfg.pin, 'floating');
   buildTrayMenu();
   return cfg.pin;
 }
@@ -161,33 +162,25 @@ async function offerX11() {
 }
 
 // ---------------------------------------------------------------- modalità widget
-// una striscia piccola, sempre in primo piano, nell'angolo in basso a destra
-let widgetMode = false, normalBounds = null;
-function setWidget(on) {
-  if (!win || on === widgetMode) return;
-  widgetMode = !!on;
-  const { screen } = require('electron');
-  if (widgetMode) {
-    normalBounds = win.getBounds();
-    const wa = screen.getDisplayMatching(normalBounds).workArea;
-    win.setMinimumSize(300, 120);
-    const w = 380, h = 150;
-    // su Wayland niente angolo né primo piano: la striscia resta dove la mette il compositor
-    if (WAYLAND) win.setSize(w, h);
-    else win.setBounds({ x: wa.x + wa.width - w - 12, y: wa.y + wa.height - h - 12, width: w, height: h });
-    win.setAlwaysOnTop(true, 'floating');
-  } else {
-    win.setMinimumSize(380, 260);
-    if (normalBounds) { if (WAYLAND) win.setSize(normalBounds.width, normalBounds.height); else win.setBounds(normalBounds); }
-    win.setAlwaysOnTop(pinState(), 'floating');
-  }
+// una striscia piccola, sempre in primo piano, nell'angolo in basso a destra; uscendo la finestra torna com'era
+// (ingrandita compresa). La logica è in src/mini.js, provata con una finestra finta (scripts/unit-mini.js).
+const mini = createMini({
+  win: () => win,
+  workArea: b => require('electron').screen.getDisplayMatching(b).workArea,
+  wayland: WAYLAND,
+  pin: pinState,
+});
+function setWidget(on, plain) {
+  mini.set(on, plain);
+  if (process.env.PLATYPUS_DEBUG && win) console.log('[mini]', mini.isOn() ? 'on' : 'off', JSON.stringify(win.getBounds()), 'max', win.isMaximized());
 }
 
 // ---------------------------------------------------------------- tutto schermo
 // Ingrandisce la finestra a tutta l'area utile dello schermo (la barra dei titoli resta visibile).
 function toggleMaximize() {
   if (!win) return false;
-  if (widgetMode) setWidget(false); // dalla mini si torna prima alle dimensioni normali
+  // dalla mini si torna prima alle dimensioni normali (senza ringrandire: lo decide la riga sotto) e poi si ingrandisce
+  if (mini.isOn()) setWidget(false, true);
   if (win.isMaximized()) win.unmaximize(); else win.maximize();
   return win.isMaximized();
 }
