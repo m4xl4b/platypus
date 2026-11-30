@@ -539,37 +539,89 @@ pub fn report(text: String) {
     }
 }
 
-/// Mini mode: a small strip in the bottom-right corner of the window's screen, always on top; back as before on exit.
-pub fn widget(window: &WebviewWindow, shell: &Shell, on: bool) {
-    let mut saved = shell.widget.lock().unwrap();
-    if on == saved.is_some() {
-        return;
+/// What mini mode does to the window: a trait so the tests can follow it without a real window.
+pub trait StripWindow {
+    fn maximized(&self) -> bool;
+    fn leave_maximized(&self);
+    /// outer position and inner size
+    fn place(&self) -> (PhysicalPosition<i32>, PhysicalSize<u32>);
+    /// the scale factor and the work area (physical pixels) of the window's screen
+    fn screen(&self) -> Option<(f64, Area)>;
+    fn min_size(&self, w: f64, h: f64);
+    fn resize(&self, s: PhysicalSize<u32>);
+    fn move_to(&self, p: PhysicalPosition<i32>);
+    fn on_top(&self, on: bool);
+}
+
+impl StripWindow for WebviewWindow {
+    fn maximized(&self) -> bool {
+        self.is_maximized().unwrap_or(false)
     }
+    fn leave_maximized(&self) {
+        let _ = self.unmaximize();
+    }
+    fn place(&self) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+        (
+            self.outer_position().unwrap_or(PhysicalPosition::new(0, 0)),
+            self.inner_size().unwrap_or(PhysicalSize::new(980, 620)),
+        )
+    }
+    fn screen(&self) -> Option<(f64, Area)> {
+        let m = self.current_monitor().ok().flatten()?;
+        let wa = m.work_area();
+        Some((m.scale_factor(), Area { x: wa.position.x, y: wa.position.y, width: wa.size.width, height: wa.size.height }))
+    }
+    fn min_size(&self, w: f64, h: f64) {
+        let _ = self.set_min_size(Some(Size::Logical(LogicalSize::new(w, h))));
+    }
+    fn resize(&self, s: PhysicalSize<u32>) {
+        let _ = self.set_size(s);
+    }
+    fn move_to(&self, p: PhysicalPosition<i32>) {
+        let _ = self.set_position(p);
+    }
+    fn on_top(&self, on: bool) {
+        let _ = self.set_always_on_top(on);
+    }
+}
+
+/// Mini mode: a small strip in the bottom-right corner of the window's screen, always on top; back as before on exit.
+///
+/// `shell.widget` is changed first and never held while the window changes: unmaximize, resize and move fire Moved
+/// and Resized on this same thread, and their handler (`remember_bounds`) locks it again. Holding it froze the
+/// window ("Not Responding") from 2.12 to 2.16. Electron does the same: `widgetMode` before `setBounds`.
+pub fn widget(window: &impl StripWindow, shell: &Shell, on: bool) {
     if on {
-        if window.is_maximized().unwrap_or(false) {
-            let _ = window.unmaximize();
+        if shell.widget.lock().unwrap().is_some() {
+            return;
         }
-        let pos = window.outer_position().unwrap_or(PhysicalPosition::new(0, 0));
-        let size = window.inner_size().unwrap_or(PhysicalSize::new(980, 620));
-        *saved = Some((pos, size));
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(300.0, 120.0))));
-        let mon = window.current_monitor().ok().flatten();
-        let sf = mon.as_ref().map(|m| m.scale_factor()).unwrap_or(1.0);
+        if window.maximized() {
+            window.leave_maximized();
+        }
+        let (pos, size) = window.place();
+        {
+            let mut saved = shell.widget.lock().unwrap();
+            if saved.is_some() {
+                return;
+            }
+            *saved = Some((pos, size)); // before the resize: remember_bounds must not save the strip
+        }
+        window.min_size(300.0, 120.0);
+        let screen = window.screen();
+        let sf = screen.map(|(sf, _)| sf).unwrap_or(1.0);
         let (w, h, m) = ((380.0 * sf) as i32, (150.0 * sf) as i32, (12.0 * sf) as i32);
-        let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
-        if let Some(mon) = mon {
-            let wa = mon.work_area();
-            let x = wa.position.x + wa.size.width as i32 - w - m;
-            let y = wa.position.y + wa.size.height as i32 - h - m;
-            let _ = window.set_position(PhysicalPosition::new(x, y));
+        window.resize(PhysicalSize::new(w as u32, h as u32));
+        if let Some((_, wa)) = screen {
+            window.move_to(PhysicalPosition::new(wa.x + wa.width as i32 - w - m, wa.y + wa.height as i32 - h - m));
         }
-        let _ = window.set_always_on_top(true);
+        window.on_top(true);
     } else {
-        let (pos, size) = saved.take().unwrap();
-        let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(380.0, 260.0))));
-        let _ = window.set_size(size);
-        let _ = window.set_position(pos);
-        let _ = window.set_always_on_top(shell.pin());
+        let saved = shell.widget.lock().unwrap().take();
+        let Some((pos, size)) = saved else { return };
+        window.min_size(380.0, 260.0);
+        window.resize(size);
+        window.move_to(pos);
+        window.on_top(shell.pin());
     }
 }
 
@@ -642,6 +694,120 @@ mod tests {
     fn the_size_never_exceeds_the_main_screen() {
         let b = Bounds { x: 0, y: 0, width: 3000, height: 2000 };
         assert_eq!(fit_bounds(b, &[MAIN]), (1920, 1040, Some((0, 0))));
+    }
+
+    mod mini {
+        use super::super::{widget, Area, Shell, StripWindow};
+        use std::cell::{Cell, RefCell};
+        use tauri::{PhysicalPosition, PhysicalSize};
+
+        type Place = (PhysicalPosition<i32>, PhysicalSize<u32>);
+        const NORMAL: Place = (PhysicalPosition { x: 100, y: 80 }, PhysicalSize { width: 980, height: 620 });
+        /// 2560x1600 at 125%, taskbar at the bottom
+        const SCREEN: (f64, Area) = (1.25, Area { x: 0, y: 0, width: 2560, height: 1540 });
+
+        /// A window that, like the real one, fires Moved/Resized on the calling thread at every change, and whose
+        /// handler does what `remember_bounds` does: lock `shell.widget`, save the place unless in mini mode.
+        struct FakeWindow<'a> {
+            shell: &'a Shell,
+            place: Cell<Place>,
+            max: Cell<bool>,
+            top: Cell<bool>,
+            saved: RefCell<Vec<Place>>,
+        }
+        impl<'a> FakeWindow<'a> {
+            fn new(shell: &'a Shell) -> Self {
+                FakeWindow { shell, place: Cell::new(NORMAL), max: Cell::new(false), top: Cell::new(true), saved: RefCell::new(vec![]) }
+            }
+            fn changed(&self) {
+                let lock = self.shell.widget.try_lock();
+                assert!(lock.is_ok(), "the window changed while shell.widget was locked: remember_bounds would wait for ever");
+                if lock.unwrap().is_none() && !self.max.get() {
+                    self.saved.borrow_mut().push(self.place.get());
+                }
+            }
+        }
+        impl StripWindow for FakeWindow<'_> {
+            fn maximized(&self) -> bool {
+                self.max.get()
+            }
+            fn leave_maximized(&self) {
+                self.max.set(false);
+                self.place.set(NORMAL);
+                self.changed();
+            }
+            fn place(&self) -> Place {
+                self.place.get()
+            }
+            fn screen(&self) -> Option<(f64, Area)> {
+                Some(SCREEN)
+            }
+            fn min_size(&self, _w: f64, _h: f64) {
+                self.changed(); // a bigger minimum grows the window at once
+            }
+            fn resize(&self, s: PhysicalSize<u32>) {
+                self.place.set((self.place.get().0, s));
+                self.changed();
+            }
+            fn move_to(&self, p: PhysicalPosition<i32>) {
+                self.place.set((p, self.place.get().1));
+                self.changed();
+            }
+            fn on_top(&self, on: bool) {
+                self.top.set(on);
+            }
+        }
+
+        fn shell() -> Shell {
+            Shell::new(std::env::temp_dir().join("platypus-tauri-test-no-such-folder"))
+        }
+        fn in_mini(s: &Shell) -> bool {
+            s.widget.lock().unwrap().is_some()
+        }
+
+        #[test]
+        fn mini_mode_goes_to_the_corner_and_back_without_holding_the_lock() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            widget(&w, &s, true);
+            assert!(in_mini(&s));
+            // 380x150 logical with a 12 px margin, at 125%: 475x187, 15 px from the work area's corner
+            assert_eq!(w.place.get(), (PhysicalPosition::new(2560 - 475 - 15, 1540 - 187 - 15), PhysicalSize::new(475, 187)));
+            assert!(w.top.get());
+            assert!(w.saved.borrow().is_empty(), "the strip is never saved as the window's place");
+            widget(&w, &s, false);
+            assert!(!in_mini(&s));
+            assert_eq!(w.place.get(), NORMAL);
+            assert_eq!(w.saved.borrow().last(), Some(&NORMAL));
+            assert_eq!(w.top.get(), s.pin());
+        }
+
+        #[test]
+        fn from_maximized_mini_mode_remembers_the_normal_place() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            w.max.set(true);
+            w.place.set((PhysicalPosition::new(-8, -8), PhysicalSize::new(2576, 1556)));
+            widget(&w, &s, true);
+            assert!(!w.max.get());
+            assert_eq!(*s.widget.lock().unwrap(), Some(NORMAL));
+            widget(&w, &s, false);
+            assert_eq!(w.place.get(), NORMAL);
+        }
+
+        #[test]
+        fn asking_twice_changes_nothing() {
+            let s = shell();
+            let w = FakeWindow::new(&s);
+            widget(&w, &s, false); // not in mini mode: nothing to restore
+            assert_eq!(w.place.get(), NORMAL);
+            assert!(w.saved.borrow().is_empty());
+            widget(&w, &s, true);
+            let strip = w.place.get();
+            widget(&w, &s, true);
+            assert_eq!(w.place.get(), strip);
+            assert_eq!(*s.widget.lock().unwrap(), Some(NORMAL), "the second call does not save the strip as the place to go back to");
+        }
     }
 
     #[test]

@@ -3647,6 +3647,7 @@ $('#btn-min').onclick = () => isApp && window.officeApp.minimize();
 function showMaximized(on) { $('#btn-max').classList.toggle('on', !!on); }
 $('#btn-max').onclick = async () => {
   if (!isApp || !window.officeApp.toggleMaximize) return;
+  if (widgetOn) toggleWidget(false); // dalla mini anche la pagina torna all'ufficio (la shell esce dalla mini da sé)
   showMaximized(await window.officeApp.toggleMaximize());
 };
 $('#btn-close').onclick = () => isApp && window.officeApp.close();
