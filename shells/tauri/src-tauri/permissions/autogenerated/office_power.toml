@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-office-power"
+description = "Enables the office_power command without any pre-configured scope."
+commands.allow = ["office_power"]
+
+[[permission]]
+identifier = "deny-office-power"
+description = "Denies the office_power command without any pre-configured scope."
+commands.deny = ["office_power"]

@@ -1,7 +1,7 @@
 'use strict';
 // Platypus — finestra desktop (Electron) + icona nella barra di sistema.
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, shell, dialog, nativeImage, Notification, net } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, shell, dialog, nativeImage, Notification, net, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // il Node.js dentro Electron (44: Node 24) va sempre bene; un Electron più vecchio messo a mano no, e lo si dice
@@ -192,6 +192,17 @@ function toggleMaximize() {
   return win.isMaximized();
 }
 
+// ---------------------------------------------------------------- batteria
+// Il risparmio energetico "Automatico" si accende quando il computer va a batteria (P5 di docs/plans/2.16-performance.md,
+// docs/plans/2.16-energy-contract.md): la pagina lo chiede con getPower() e riceve i cambi come office:power.
+// null = non si sa (app non ancora pronta, sistema che non lo dice).
+function powerState() {
+  if (!app.isReady()) return { battery: null };
+  try { return { battery: !!powerMonitor.isOnBatteryPower() }; } catch { return { battery: null }; }
+}
+// la mini (widget) è la stessa finestra: basta mandarlo a win
+function sendPower(battery) { if (win && !win.isDestroyed()) win.webContents.send('office:power', { battery }); }
+
 // ---------------------------------------------------------------- report giornaliero
 function openReport() { shell.openExternal(`http://127.0.0.1:${core.port}/report`); }
 // ---------------------------------------------------------------- hook di Claude Code
@@ -322,6 +333,7 @@ ipcMain.on('office:close', () => { quitting = true; app.quit(); });
 ipcMain.handle('office:togglePin', () => setPin(!pinState()));
 ipcMain.handle('office:getPin', () => pinState());
 ipcMain.on('office:setWidget', (_e, on) => setWidget(!!on));
+ipcMain.handle('office:getPower', () => powerState());
 ipcMain.on('office:counts', (_e, c) => {
   const prevWaiting = counts.waiting;
   const changed = JSON.stringify(c) !== JSON.stringify(counts);
@@ -367,6 +379,8 @@ app.whenReady().then(async () => {
   core.state.on('lang', () => buildTrayMenu()); // lingua cambiata nelle opzioni
   createWindow();
   createTray();
+  powerMonitor.on('on-battery', () => sendPower(true));
+  powerMonitor.on('on-ac', () => sendPower(false));
   if (process.env.PLATYPUS_SNAPSHOT) { // solo per test automatici
     setTimeout(async () => {
       try {

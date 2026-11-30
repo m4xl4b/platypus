@@ -4,6 +4,9 @@
 //! It gets `window.officeApp` from an initialisation script that checks the origin, and its `invoke` reaches only
 //! the commands below, through a capability built here with the exact origin. No `window.__TAURI__`, no core or
 //! plugin permissions, and no command takes a path, a URL or a command line.
+//!
+//! One difference from Electron: no `onPower`. This shell has no power events, so the page polls `getPower()`
+//! (P5 of docs/plans/2.16-performance.md, docs/plans/2.16-energy-contract.md).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
@@ -34,6 +37,7 @@ const PAGE_COMMANDS: &[&str] = &[
     "get_pin",
     "set_counts",
     "set_widget",
+    "office_power",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -212,6 +216,7 @@ fn init_script(origin: &str) -> String {
     return t && t.invoke ? t.invoke(cmd, args || {{}}) : Promise.reject(new Error('no ipc'));
   }};
   var num = function (v) {{ v = Number(v); return v >= 0 && v < 1e6 ? Math.floor(v) : 0; }};
+  var power = function (p) {{ return {{ battery: p && typeof p.battery === 'boolean' ? p.battery : null }}; }};
   Object.defineProperty(window, '__platypusShell', {{ value: Object.freeze({{
     emit: function (kind, value) {{ (cbs[kind] || []).forEach(function (f) {{ try {{ f(value); }} catch (e) {{}} }}); }}
   }}) }});
@@ -225,6 +230,7 @@ fn init_script(origin: &str) -> String {
     getPin: function () {{ return call('get_pin'); }},
     setCounts: function (c) {{ c = c || {{}}; call('set_counts', {{ sessions: num(c.sessions), agents: num(c.agents), busy: num(c.busy), waiting: num(c.waiting) }}); }},
     setWidget: function (on) {{ call('set_widget', {{ on: !!on }}); }},
+    getPower: function () {{ return call('office_power').then(power, function () {{ return power(null); }}); }},
     onGoto: function (cb) {{ cbs.goto.push(function (sid) {{ cb(String(sid)); }}); }}
   }}) }});
 }})();"#,
@@ -466,6 +472,64 @@ pub fn set_widget(window: WebviewWindow, shell: State<'_, Shell>, on: bool) {
     widget(&window, &shell, on);
 }
 
+/// Whether the computer runs on battery: `true`, `false`, or `null` when unknown. The energy-saving mode's "auto" turns
+/// on with `true` (P5 of docs/plans/2.16-performance.md). No events here: the page asks again every 60 s.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Power {
+    pub battery: Option<bool>,
+}
+
+#[tauri::command]
+pub fn office_power() -> Power {
+    Power { battery: on_battery() }
+}
+
+/// Windows: `GetSystemPowerStatus` from kernel32 (no extra crate).
+#[cfg(windows)]
+fn on_battery() -> Option<bool> {
+    /// SYSTEM_POWER_STATUS, as in winbase.h.
+    #[repr(C)]
+    #[derive(Default)]
+    #[allow(dead_code)] // Windows fills all of it; only two fields are read
+    struct SystemPowerStatus {
+        ac_line_status: u8,
+        battery_flag: u8,
+        battery_life_percent: u8,
+        system_status_flag: u8,
+        battery_life_time: u32,
+        battery_full_life_time: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
+    }
+    let mut s = SystemPowerStatus::default();
+    // SAFETY: the struct has the C layout of SYSTEM_POWER_STATUS and lives for the whole call.
+    if unsafe { GetSystemPowerStatus(&mut s) } == 0 {
+        return None;
+    }
+    battery_from(s.ac_line_status, s.battery_flag)
+}
+
+/// Other systems: not known (the page treats it as "not on battery").
+#[cfg(not(windows))]
+fn on_battery() -> Option<bool> {
+    None
+}
+
+/// ACLineStatus 0 = battery, 1 = mains, 255 = unknown; BatteryFlag 128 = no battery at all (a desktop), 255 = unknown.
+#[cfg(any(windows, test))]
+fn battery_from(ac_line_status: u8, battery_flag: u8) -> Option<bool> {
+    if battery_flag != 255 && battery_flag & 128 != 0 {
+        return Some(false);
+    }
+    match ac_line_status {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
 /// Automatic checks only: the snapshot script sends back what it found (see `snapshot`). The page gets
 /// the permission for it only when PLATYPUS_SNAPSHOT_JS is set.
 #[tauri::command]
@@ -549,7 +613,7 @@ pub fn snapshot(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_bounds, Area, Bounds};
+    use super::{battery_from, fit_bounds, Area, Bounds};
 
     const MAIN: Area = Area { x: 0, y: 0, width: 1920, height: 1040 };
     const RIGHT: Area = Area { x: 1920, y: 0, width: 2560, height: 1400 };
@@ -578,5 +642,16 @@ mod tests {
     fn the_size_never_exceeds_the_main_screen() {
         let b = Bounds { x: 0, y: 0, width: 3000, height: 2000 };
         assert_eq!(fit_bounds(b, &[MAIN]), (1920, 1040, Some((0, 0))));
+    }
+
+    #[test]
+    fn the_battery_state_from_system_power_status() {
+        assert_eq!(battery_from(0, 2), Some(true)); // on battery, low
+        assert_eq!(battery_from(1, 8), Some(false)); // on mains, charging
+        assert_eq!(battery_from(255, 1), None); // mains unknown
+        assert_eq!(battery_from(1, 128), Some(false)); // a desktop: no battery
+        assert_eq!(battery_from(255, 128), Some(false));
+        assert_eq!(battery_from(255, 255), None); // nothing known
+        assert_eq!(battery_from(0, 255), Some(true));
     }
 }

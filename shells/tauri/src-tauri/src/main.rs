@@ -52,6 +52,7 @@ fn main() {
             office::get_pin,
             office::set_counts,
             office::set_widget,
+            office::office_power,
             office::report,
         ])
         .setup(move |app| {

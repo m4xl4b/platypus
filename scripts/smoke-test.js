@@ -116,6 +116,7 @@ process.on('exit', code => {
   require('./unit-perf').run(ok); // 2.16: il harness di prestazioni (conti, seme, sonde spente)
   require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
   require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
+  await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
