@@ -40,6 +40,7 @@
     view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
   const VIEWS = ['map', 'mind', 'ground', 'surp'];
   const usesGround = () => W.view === 'ground' || W.view === 'surp'; // le due viste leggono /api/grounding
+  const energy = () => !!(window.platypusEnergy && platypusEnergy()); // il risparmio energetico dell'ufficio (game.js, P5)
 
   function el() { return $('#worldmap'); }
 
@@ -49,10 +50,16 @@
     el().hidden = false;
     refresh();
     clearInterval(W.timer);
-    W.timer = setInterval(() => { if (W.open && W.T == null) refresh(); }, 2000);
+    // i dati ogni 2 s; con il risparmio energetico dell'ufficio ogni 6 (P5 di docs/plans/2.16-performance.md)
+    W.polled = Date.now();
+    W.timer = setInterval(() => {
+      if (!W.open || W.T != null || (energy() && Date.now() - W.polled < 5500)) return;
+      W.polled = Date.now(); refresh();
+    }, 2000);
+    clearTimeout(W.loopTimer); W.loopTimer = 0; W.resume = false; // un'attesa del risparmio energetico rimasta da prima
     requestAnimationFrame(loop);
   };
-  window.closeWorldMap = function () { W.open = false; clearInterval(W.timer); const e = el(); if (e) e.hidden = true; };
+  window.closeWorldMap = function () { W.open = false; clearInterval(W.timer); clearTimeout(W.loopTimer); W.loopTimer = 0; const e = el(); if (e) e.hidden = true; };
   window.worldMapOpen = () => W.open;
 
   function sessionOf() { return window.getSession ? getSession(W.sid) : null; }
@@ -1024,9 +1031,12 @@
   }
   function loop(t) {
     if (!W.open) return;
-    // come l'ufficio (game.js, frameGate): circa 60 fotogrammi al secondo anche sugli schermi veloci
-    if (!W.due) W.due = typeof frameGate === 'function' ? frameGate() : () => true;
-    if (!W.due(t)) { requestAnimationFrame(loop); return; }
+    // come l'ufficio (game.js, frameGate): circa 60 fotogrammi al secondo anche sugli schermi veloci, 15 con il risparmio
+    // energetico (P5: il cubo e la bolla che girano, e gli altri pannelli quando cambiano)
+    if (!W.due) W.due = typeof frameGate === 'function' ? frameGate(() => (energy() ? 15 : 60)) : () => true;
+    const fresh = W.resume; // si riparte dall'attesa del risparmio energetico: l'attesa non entra nella stima di un giro
+    W.resume = false;
+    if (!W.due(t, fresh)) { requestAnimationFrame(loop); return; }
     const dt = Math.min(0.1, (t - (W.lastFrame || t)) / 1000);
     W.dt = dt || 1 / 60;
     W.lastFrame = t;
@@ -1047,6 +1057,10 @@
       else if (W.view === 'surp') { if (!still) { drawSeismo(t); drawSurprisePanel(); drawTimeline(); } }
       else { drawTrajectory(t); if (!still) { drawTerritory(t); drawRadar(); drawTimeline(); } }
     } catch (err) { console.error(err); }
-    requestAnimationFrame(loop);
+    // Risparmio energetico (PERF-MAP-1, P5 di docs/plans/2.16-performance.md): come il ciclo dell'ufficio, niente
+    // fotogramma chiesto a ogni giro dello schermo (fino a 240 al secondo, per tenerne 15): un timer fino a poco prima
+    // del prossimo dei 15, poi un fotogramma; se arriva in anticipo, frameGate lo rimanda. Spento: come prima
+    if (energy() && W.due.wait) { W.resume = true; W.loopTimer = setTimeout(() => { W.loopTimer = 0; requestAnimationFrame(loop); }, W.due.wait(15)); }
+    else requestAnimationFrame(loop);
   }
 })();

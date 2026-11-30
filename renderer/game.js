@@ -274,6 +274,7 @@ function stepFloor(dir) {
 function reconcile() {
   if (!snap) return;
   markDirty(); // stato nuovo, zoom o misura cambiati: il prossimo fotogramma ridisegna
+  energyCheck(); // l'opzione del risparmio energetico può essere cambiata (P5)
   // quale vista mostrare
   if (!viewReady) {
     const saved = load('view', 'lobby');
@@ -1990,14 +1991,14 @@ function drawCat(n, t) {
     if (d) { x = d.x + 12; y = d.top + 24; }
     R(x - 6, y - 4, 12, 5, O); R(x + 4, y - 7, 5, 4, O); R(x + 4, y - 8, 1, 1, O); R(x + 8, y - 8, 1, 1, O);
     R(x - 3, y - 4, 1, 4, D); R(x, y - 4, 1, 4, D); R(x - 9, y - 1, 4, 2, O);
-    const z = ((tk(t, 600)) | 0) % 3;
+    const z = ((deco(t, 600)) | 0) % 3; // la Z sta ferma con il risparmio energetico (P5)
     pixText('Z', x + 9 + z, y - 12 - z * 3, C.white, 4);
     return;
   }
   if (n.phase === 'nap') {
     R(x - 5, y - 4, 10, 5, O); R(x + 3, y - 6, 4, 4, O); R(x + 3, y - 7, 1, 1, O); R(x + 6, y - 7, 1, 1, O);
     R(x - 7, y - 1, 3, 2, O); R(x - 2, y - 3, 1, 3, D); R(x + 1, y - 3, 1, 3, D);
-    const z = ((tk(t, 700)) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
+    const z = ((deco(t, 700)) | 0) % 3; pixText('Z', x + 8 + z, y - 10 - z * 3, C.white, 4);
     return;
   }
   const f = ((tk(t, 120)) | 0) % 2, flip = n.dir === 'left' ? -1 : 1;
@@ -2046,7 +2047,8 @@ function checkParties() {
 }
 function startParty(s, p) {
   const cols = [C.red, C.yellow, C.green, C.blue, C.pink, C.orange, C.white];
-  for (let i = 0; i < 160; i++) confetti.push({ x: Math.random() * W, y: WALL_H - Math.random() * 40, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 40, c: cols[i % cols.length], life: 3.5 + Math.random() * 2, w: Math.random() < 0.5 ? 2 : 1 });
+  // niente coriandoli con il risparmio energetico (P5): lo striscione, le braccia al cielo e i suoni restano
+  if (!energy) for (let i = 0; i < 160; i++) confetti.push({ x: Math.random() * W, y: WALL_H - Math.random() * 40, vx: (Math.random() - 0.5) * 30, vy: 20 + Math.random() * 40, c: cols[i % cols.length], life: 3.5 + Math.random() * 2, w: Math.random() < 0.5 ? 2 : 1 });
   const t = performance.now();
   for (const c of chars.values()) c.cheerUntil = t + 3000;
   const b = $('#party');
@@ -2222,10 +2224,11 @@ function drawCables(t) {
     // pacchetti: gli ordini che scendono dal capo verso la sala
     const busy = cb.room.g.members.some(a => !a.finished && BUSY.includes(a.status)) || (cb.room.g.manager && BUSY.includes(cb.room.g.manager.status));
     if (busy) {
-      live(); // i pacchetti scorrono di continuo
+      // i pacchetti scorrono di continuo; con il risparmio energetico (P5) restano fermi sul cavo: la sala lavora lo stesso
+      if (!energy) live();
       const n = Math.max(1, Math.round(cb.len / 90));
       for (let i = 0; i < n; i++) {
-        const d = ((t / 1000 * 40) + i * cb.len / n + hash(cb.room.key) % 50) % cb.len;
+        const d = (((energy ? 0 : t) / 1000 * 40) + i * cb.len / n + hash(cb.room.key) % 50) % cb.len;
         const p = pointAt(pts, d);
         R(p.x - 1, p.y - 1, 3, 3, cb.room.color); R(p.x, p.y, 1, 1, C.white);
       }
@@ -2277,7 +2280,7 @@ function drawDesk(desk, occ, seated, chief, t) {
   const seed = hash(desk.key) % 97;
   if (!occ || !seated) {
     R(sx, sy, sw, sh, '#0b0b14');
-    if (((tk(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((tk(t, 200)) | 0) % sw, sy + ((tk(t, 300)) | 0) % sh, 1, 1, C.white);
+    if (((deco(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((deco(t, 200)) | 0) % sw, sy + ((deco(t, 300)) | 0) % sh, 1, 1, C.white);
   } else if (st === 'working' || st === 'writing') {
     R(sx, sy, sw, sh, '#002b16');
     const off = ((tk(t, 160)) | 0);
@@ -2314,7 +2317,7 @@ function drawWindow(x, y, t, wi) {
   R(x, y, 44, 10, '#151236');
   if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, '#0d0b25'); R(x + 34, y + 3, 2, 4, C.white); }
   const sr = hash('stars' + wi);
-  for (let i = 0; i < 5; i++) if (((tk(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
+  for (let i = 0; i < 5; i++) if (((deco(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
@@ -2322,7 +2325,7 @@ function drawWindow(x, y, t, wi) {
     const w = Math.min(bw, x + 44 - bx);
     R(bx, y + 26 - bh, w, bh, i % 2 ? '#1D2B53' : '#24224a');
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
-      if ((hash(wi + ':' + wx + ':' + wy) + ((tk(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
+      if ((hash(wi + ':' + wx + ':' + wy) + ((deco(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
     bx += bw + 1;
   }
@@ -2332,9 +2335,10 @@ function drawWindow(x, y, t, wi) {
 }
 function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
+  // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
+  const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
   R(x, y, 44, 26, grey ? '#9fb2c6' : '#8fd8ff'); R(x, y, 44, 9, grey ? '#b7c4d2' : '#b8e8ff');
-  const cx = x + 2 + ((tk(t, 400) + wi * 13) | 0) % 32;
+  const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
   R(cx, y + 4, 10, 3, grey ? '#dfe5ec' : C.white); R(cx + 2, y + 2, 6, 2, grey ? '#dfe5ec' : C.white);
   if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
@@ -2353,6 +2357,7 @@ function drawDayWindow(x, y, t, wi) {
 }
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
+  if (energy) return; // risparmio energetico (P5): niente meteo alle finestre
   const wx = dress.wx;
   // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
   // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
@@ -2454,7 +2459,7 @@ function drawHeroFront(c, x, by, hy, back, t) {
   const [cape, emb] = heroColors(c);
   R(x - 5, by - 9, 10, 1, cape); // allacciatura del mantello
   if (c.hero >= 2 && !back) { R(x - 1, by - 7, 3, 3, emb); R(x, by - 8, 1, 1, emb); R(x, by - 4, 1, 1, emb); R(x, by - 6, 1, 1, cape); }
-  if (c.hero >= 3 && ((tk(t, 300) + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
+  if (c.hero >= 3 && ((deco(t, 300) + hash(c.key)) | 0) % 6 === 0) { ctx.globalAlpha *= 0.5; R(x - 7, hy - 3, 1, 1, C.yellow); R(x + 7, hy, 1, 1, C.yellow); R(x - 6, by - 2, 1, 1, C.yellow); ctx.globalAlpha *= 2; }
 }
 function drawAge(c, x, by, hy, back, seated, L) {
   if (!c.age) return;
@@ -2580,7 +2585,7 @@ function drawXmasTree(x, y) {
   for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? '#0b7a3b' : '#0f8f45');
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
-  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((tk(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
+  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
 }
 function drawPumpkin(x, y) {
   R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, '#c76e00'); R(x + 3, y, 2, 2, C.dgreen);
@@ -2654,7 +2659,7 @@ function drawChar(c, t) {
     const sw = c.moving ? (f ? 1 : -1) : 0;
     R(x - 7, by - 7 + sw, 2, 6, L.shirt); R(x + 5, by - 7 - sw, 2, 6, L.shirt);
     R(x - 7, by - 1 + sw, 2, 2, L.skin); R(x + 5, by - 1 - sw, 2, 2, L.skin);
-    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((tk(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
+    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
     if (c.npc === 'pest') { R(x + 5, by - 4, 3, 3, C.white); R(x + 6, by - 3, 1, 1, C.red); } // la sua tazza
     if (c.npc === 'elder' && c.hint && c.hint.kind === 'fear' && c.state === 'tell') { R(x + 5, by - 9, 6, 2, L.shirt); R(x + 11, by - 9, 2, 2, L.skin); } // la mano sulla spalla
     else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, '#7E2553'); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
@@ -2673,8 +2678,8 @@ function drawChar(c, t) {
   else { R(x - 4, hy - 1, 8, 2, L.hair); R(x - 4, hy + 1, 2, 1, L.hair); }
   if (!back) {
     const ex = c.dir === 'left' ? -1 : c.dir === 'right' ? 1 : 0;
-    const bt = ((t / 100) | 0) + hash(c.key) % 40, blink = bt % 40 === 0;
-    redrawAt((((t / 100) | 0) + (blink ? 1 : 40 - bt % 40)) * 100); // il prossimo cambio: la fine di questo battito o l'inizio del prossimo
+    const bt = ((t / 100) | 0) + hash(c.key) % 40, blink = !energy && bt % 40 === 0; // risparmio energetico (P5): niente battiti
+    if (!energy) redrawAt((((t / 100) | 0) + (blink ? 1 : 40 - bt % 40)) * 100); // il prossimo cambio: la fine di questo battito o l'inizio del prossimo
     let look = 0;
     if (a.status === 'supervising' && seated) look = ((tk(t, 1200)) | 0) % 3 - 1;
     if (!blink) { R(x - 2 + ex + look, hy + 3, 1, 2, C.black); R(x + 1 + ex + look, hy + 3, 1, 2, C.black); }
@@ -3127,21 +3132,44 @@ let lastList = 0;
 // schermo, fino a quattro volte più del necessario. Si disegna un giro ogni n, con n = quanti giri da 60 Hz ci stanno
 // (per difetto): 240 Hz → 4 (60 fps), 180 Hz → 3 (60), 165 e 144 Hz → 2 (82, 72), 120 Hz → 2 (60), 100 Hz e meno → 1.
 // La durata di un giro si stima mentre si va (media mobile) e si tiene mezzo giro di margine: il passo resta regolare.
-// I movimenti usano il tempo trascorso: la velocità non cambia. La usa anche la mappa della realtà (worldmap.js)
+// I movimenti usano il tempo trascorso: la velocità non cambia. La usa anche la mappa della realtà (worldmap.js).
+// Il primo argomento (fps) dice quanti fotogrammi al secondo al massimo: 60, o 15 con il risparmio energetico (P5 di
+// docs/plans/2.16-performance.md): 60 Hz → un giro ogni 4, 240 Hz → uno ogni 16. Letto da arguments perché
+// scripts/unit-perf.js estrae questa funzione dal sorgente con la firma "frameGate()"
 function frameGate() {
+  const fps = arguments[0] || (() => 60);
   let last = -1, prev = -1, tick = 1000 / 60;
-  return (t, fresh) => {
-    // il primo giro dopo una pausa del ciclo (P4 #11) passa subito, e la pausa non entra nella stima di un giro
-    if (fresh) { prev = last = t; return true; }
+  // Sotto i 60 (risparmio energetico) il limite è un tempo, non una stima: almeno 1000/f ms (2 di margine) tra un
+  // fotogramma e l'altro, mai sopra f al secondo (144 Hz → uno ogni 10 giri, 14 fps), anche dopo una pausa del ciclo
+  const tooSoon = (t, f) => last >= 0 && t - last < 1000 / f - 2;
+  const gate = (t, fresh) => {
+    const f = fps();
+    // il primo giro dopo una pausa del ciclo (P4 #11) passa subito, e la pausa non entra nella stima di un giro. Sotto i
+    // 60 fotogrammi passa solo se è già ora: un risveglio (il mouse, un tasto) non scavalca il limite
+    if (fresh) {
+      prev = t;
+      if (f < 60 && tooSoon(t, f)) return false;
+      last = t; return true;
+    }
     if (prev >= 0 && t > prev) tick += (Math.min(50, t - prev) - tick) * 0.1;
     prev = t;
-    const n = Math.max(1, Math.floor(1000 / tick / 60 + 0.1));
-    if (last >= 0 && t - last < (n - 0.5) * tick) return false;
+    if (f < 60) { if (tooSoon(t, f)) return false; }
+    else {
+      const n = Math.max(1, Math.floor(1000 / tick / f + 0.1));
+      if (last >= 0 && t - last < (n - 0.5) * tick) return false;
+    }
     last = t;
     return true;
   };
+  // sotto i 60: dall'ultimo fotogramma a mezzo giro dello schermo prima del prossimo permesso (il ciclo fermo chiede lì
+  // il fotogramma, che arriva al giro dopo)
+  gate.wait = f => Math.max(0, 1000 / f - 2 - tick / 2);
+  // quanto manca al prossimo fotogramma permesso sotto i 60 (0 se è già ora): lì si chiede il fotogramma
+  gate.left = t => { const f = fps(); return f >= 60 || last < 0 ? 0 : Math.max(0, last + 1000 / f - 2 - tick / 2 - t); };
+  return gate;
 }
-const officeFrameDue = frameGate();
+const ENERGY_FPS = 15; // il risparmio energetico: al massimo 15 fotogrammi al secondo (P5)
+const officeFrameDue = frameGate(() => energy ? ENERGY_FPS : 60);
 // Il piano si ridisegna solo quando cambia qualcosa (P4 #4 di docs/plans/2.16-performance.md). Le animazioni a scatti
 // dicono quando cade il prossimo scatto (tk, redrawAt), quelle continue chiedono ogni fotogramma (live). Si ridisegna allo
 // scatto, quando cambia la scena (chi si muove, compare o sparisce: sceneSig), quando arriva uno stato nuovo (markDirty),
@@ -3162,11 +3190,18 @@ const redraw = { next: 0, live: false, dirty: true, sig: '', at: -1e9 };
 // sull'ufficio, tasti, clic e rotella, la finestra che torna visibile. Mai più di un fotogramma chiesto e un timer.
 // Atrio, area relax e seminterrato restano a ogni fotogramma
 const LOOP_POLL = 35;
+// con il risparmio energetico (P5): dal fotogramma disegnato al prossimo dei 15 al secondo, meno un giro dello schermo
+// (il fotogramma chiesto allo scadere arriva al giro dopo; se arriva prima, frameGate lo rimanda)
+const energyGap = () => officeFrameDue.wait(ENERGY_FPS);
 const loop = { raf: 0, timer: 0, inFrame: false, resume: '' };
 function loopRaf() { if (!loop.raf) loop.raf = requestAnimationFrame(frame); }
 function wakeLoop() {
   if (loop.inFrame || !loop.timer) return; // il ciclo gira già: decide la fine del giro
   clearTimeout(loop.timer); loop.timer = 0;
+  // con il risparmio energetico il prossimo fotogramma permesso può essere più in là: si aspetta quello con il timer,
+  // invece di chiedere fotogrammi che frameGate rimanderebbe a ogni giro dello schermo (il mouse che si muove, P5)
+  const now = performance.now(), w = energy ? officeFrameDue.left(now) : 0;
+  if (w > 0) { pauseLoop(now + w, loop.resume || 'covered'); return; }
   loopRaf();
 }
 // kind: 'still' = sul piano non si muoveva niente (il primo giro dopo vale un fotogramma); 'covered' = coperto, qualcuno
@@ -3177,6 +3212,9 @@ function pauseLoop(until, kind) {
 }
 function redrawAt(ms) { if (ms < redraw.next) redraw.next = ms; }
 function tk(t, n) { redrawAt((Math.floor(t / n) + 1) * n); return t / n; }
+// come tk, per le animazioni solo decorative: con il risparmio energetico (P5) restano ferme al primo scatto e non
+// chiedono ridisegni
+function deco(t, n) { return energy ? 0 : tk(t, n); }
 function live() { redraw.live = true; wakeLoop(); }
 function markDirty() { redraw.dirty = true; wakeLoop(); }
 // la scena come la si vede: se cambia, si ridisegna subito. Con gli stati a tempo (festa, fastidio, richiamo, paura, "!?")
@@ -3216,10 +3254,15 @@ function frame(t) {
   loop.raf = 0;
   const resumed = loop.resume; // si riparte da una pausa del ciclo (P4 #11)
   loop.resume = '';
-  if (!officeFrameDue(t, !!resumed)) { loopRaf(); return; }
+  if (!officeFrameDue(t, !!resumed)) {
+    const w = energy ? officeFrameDue.left(t) : 0; // risparmio energetico: si aspetta il prossimo fotogramma permesso con un timer
+    if (w > 0) pauseLoop(t + w, resumed || 'covered'); else loopRaf();
+    return;
+  }
   // dopo una pausa a piano fermo il primo passo vale un fotogramma (non si è mosso niente, niente da recuperare); dopo
   // una pausa da coperto vale il tempo passato, fino a 100 ms, così chi cammina sotto la mappa non rallenta
-  const dt = resumed === 'still' ? 1 / 60 : Math.min(resumed ? 0.1 : 0.05, Math.max(0, t - lastT) / 1000);
+  // A 15 fotogrammi al secondo (risparmio energetico, P5) un passo vale ~67 ms: il tetto dei 50 ms rallenterebbe chi cammina
+  const dt = resumed === 'still' ? 1 / 60 : Math.min(resumed || energy ? 0.1 : 0.05, Math.max(0, t - lastT) / 1000);
   lastT = t;
   loop.inFrame = true;
   let pause = 0, pauseKind = '';
@@ -3269,15 +3312,21 @@ function frame(t) {
     // P4 #11: il ciclo si ferma fino al prossimo appuntamento. Coperto: fino al disegno del secondo dopo, con il controllo
     // ogni LOOP_POLL ms. Scoperto: solo se niente è vivo o si muove e la scena non è cambiata in questo giro
     const toSec = 1000 - Date.now() % 1000; // il secondo dell'orologio della barra
-    if (covered) { pause = Math.min(frame.coveredDraw + 1000, t + LOOP_POLL, t + toSec); pauseKind = floorStill() ? 'still' : 'covered'; }
+    const poll = energy ? energyGap() : LOOP_POLL; // con il risparmio energetico il controllo va al passo dei 15 fotogrammi
+    if (covered) { pause = Math.min(frame.coveredDraw + 1000, t + poll, t + toSec); pauseKind = floorStill() ? 'still' : 'covered'; }
     else if (!redraw.live && !redraw.dirty && !changed && !transitioning && floorStill()) {
-      pause = Math.min(redraw.next, redraw.at + 250, t + LOOP_POLL, t + toSec);
+      pause = Math.min(redraw.next, redraw.at + 250, t + poll, t + toSec);
+      if (energy) pause = Math.max(pause, t + energyGap()); // due scatti vicini non superano i 15 fotogrammi al secondo
       pauseKind = 'still';
     }
     if (pause && pause - t < 20) pause = 0; // il prossimo disegno è entro un fotogramma da 60 Hz: tanto vale non fermarsi
   } else if (!viewSid) {
     if (!unseen) { ctx.clearRect(0, 0, W, H); drawLobby(t); }
   }
+  // Risparmio energetico (P5): anche quando qualcosa si muove il ciclo non chiede un fotogramma a ogni giro dello schermo
+  // (fino a 240 al secondo, scartandone 15 su 16) ma si ferma fino al prossimo dei 15 al secondo, come la pausa di P4 #11.
+  // Si riparte con il tempo vero trascorso ('covered'): chi cammina non rallenta
+  if (energy && !pause) { pause = t + energyGap(); pauseKind = 'covered'; }
   if (t - (frame.sweep || 0) > 1000) { frame.sweep = t; sweepBalloons(); }
   const sec = Math.floor(Date.now() / 1000); // l'orologio della barra: una volta al secondo, non a ogni fotogramma
   if (sec !== frame.sec) { frame.sec = sec; $('#clock').textContent = new Date().toLocaleTimeString(LOCALE); }
@@ -3339,7 +3388,36 @@ function toggleWidget(force) {
   widgetOn = typeof force === 'boolean' ? force : !widgetOn;
   document.body.classList.toggle('widget', widgetOn);
   if (isApp && window.officeApp.setWidget) window.officeApp.setWidget(widgetOn);
+  energyCheck(); // in Automatico la striscia mini accende il risparmio energetico
   renderWidget();
+}
+
+// ---- risparmio energetico (P5 di docs/plans/2.16-performance.md, contratto in docs/plans/2.16-energy-contract.md)
+// Acceso: l'ufficio a 15 fotogrammi al secondo, cielo sereno alle finestre (niente pioggia, neve, temporale, nebbia o
+// nuvole che si muovono; i vestiti restano), niente coriandoli (lo striscione e i suoni della festa restano), ferme le
+// animazioni solo decorative (deco: pacchetti sui cavi, nuvole, stelle e luci della città alle finestre, la "Z" del gatto,
+// battiti di ciglia, fumo del caffè, scintille dei supereroi e dei monitor spenti, lucine dell'albero). Resta tutto quello
+// che dice qualcosa: chi cammina dove, stati, fumetti, avvisi, lavagne, ascensore, stati a tempo.
+// La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
+let battery = null; // dalla shell: true a batteria, false alla presa, null non si sa (browser, Linux, macOS senza supporto)
+let energy = false; // l'ultimo energyOn(), letto dal disegno
+function energyOn() {
+  const m = (snap && snap.settings && snap.settings.energySaving) || 'auto';
+  if (m === 'on') return true;
+  if (m === 'off') return false;
+  return widgetOn || battery === true; // Automatico: nella striscia mini, o a batteria quando il sistema lo dice
+}
+window.platypusEnergy = energyOn;
+// a ogni cambio (opzione, striscia mini, batteria) il ciclo si sveglia e ridisegna
+function energyCheck() { const on = energyOn(); if (on !== energy) { energy = on; markDirty(); } }
+function onPower(p) { battery = p && typeof p.battery === 'boolean' ? p.battery : null; energyCheck(); }
+// la batteria dalla shell (Electron e Tauri: officeApp.getPower); senza eventi (onPower) si richiede ogni minuto
+function watchPower() {
+  const app = window.officeApp;
+  if (!isApp || !app.getPower) return; // browser o shell più vecchia: battery resta null
+  const ask = () => { try { Promise.resolve(app.getPower()).then(onPower, () => {}); } catch {} };
+  ask();
+  if (app.onPower) app.onPower(onPower); else setInterval(ask, 60000);
 }
 function renderWidget() {
   const el = $('#widget');
@@ -3405,7 +3483,7 @@ const SETTINGS_GROUPS = [
   [tr('COSTI E REPORT'), ['pricePerMTok', 'reportHour']],
   [tr('LIBRO DELLA BOTTEGA'), ['bottegaLearn', 'elderEnabled']],
   [tr('PAURA E CICATRICI'), ['fearEnabled']],
-  [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'outfits', 'weatherCity']],
+  [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'energySaving', 'outfits', 'weatherCity']],
   [tr('LINGUA E CARTELLE'), ['lang', 'claudeDirs', 'coworkDirs']],
 ];
 function settingRow(k, st) {
@@ -3416,6 +3494,12 @@ function settingRow(k, st) {
   if (k === 'lang') return `<label title="${esc(tr('Lingua dell\'ufficio'))}"><span>${esc(tr('Lingua'))}</span><select name="lang">` +
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
+  if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
+    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente meteo alle finestre, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
+    return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
+      [['auto', tr('Automatico')], ['on', tr('Acceso')], ['off', tr('Spento')]]
+        .map(([v, l]) => `<option value="${v}" ${(st.energySaving || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + `</select></label><p class="note">${esc(hint)}</p>`;
+  }
   return '';
 }
 function settingsGroupsHtml(st) {
@@ -3536,6 +3620,7 @@ function toggleSettings() {
     for (const [k] of SETTINGS_CHECKS) body[k] = box.querySelector(`input[name=${k}]`).checked;
     for (const [k] of SETTINGS_TEXTS) body[k] = box.querySelector(`input[name=${k}]`).value;
     body.lang = box.querySelector('select[name=lang]').value;
+    body.energySaving = box.querySelector('select[name=energySaving]').value;
     for (const sel of box.querySelectorAll('select[data-fb]')) body[sel.name] = sel.value;
     if (window.embedOptionsCollect) embedOptionsCollect(box, body);
     const r = await api('/api/settings', body);
@@ -3613,6 +3698,7 @@ window.addEventListener('resize', () => { if (snap) reconcile(); });
   if (isApp && window.officeApp.onMaximized) window.officeApp.onMaximized(showMaximized);
   if (isApp && !window.officeApp.toggleMaximize) $('#btn-max').hidden = true; // shell più vecchia
   if (isApp && window.officeApp.onGoto) window.officeApp.onGoto(sid => { if (sessionById(sid)) goTo(sid); });
+  watchPower(); // senza aspettare: la risposta arriva quando arriva (P5)
   try { await Promise.all([document.fonts.load('10px PS2P'), document.fonts.load('16px VT')]); } catch {}
   layoutLobby();
   connect();
