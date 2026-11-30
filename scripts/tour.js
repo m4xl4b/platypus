@@ -12,6 +12,7 @@
 //     --list           elenca gli stati e esce
 //     --port N         porta del Platypus di prova (predefinito 47900; i membri in parallelo 47901–47909);
 //                      i dati vanno in .platypus-dev/tour-<porta>, svuotata a ogni avvio
+//     --root DIR       la cartella dell'app da fotografare (predefinito questa): per un altro worktree, con l'Electron di questo
 //     --keep           lascia la cartella dei dati alla fine (per guardarci dentro)
 //     --verbose        una riga per ogni foto
 //
@@ -42,7 +43,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function parseArgs(argv) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES), only: null, port: 47900 };
+  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES), only: null, port: 47900, root: ROOT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--out') o.out = path.resolve(next());
@@ -50,6 +51,7 @@ function parseArgs(argv) {
     else if (a === '--sizes') o.sizes = next().split(',').filter(Boolean);
     else if (a === '--only') o.only = next().split(',').filter(Boolean);
     else if (a === '--port') o.port = Number(next());
+    else if (a === '--root') o.root = path.resolve(next());
     else if (a === '--keep') o.keep = true;
     else if (a === '--list') o.list = true;
     else if (a === '--verbose') o.verbose = true;
@@ -177,7 +179,7 @@ async function runLang(lang, states, o, shots) {
   const electron = require(path.join(ROOT, 'node_modules', 'electron'));
   fs.mkdirSync(o.out, { recursive: true });
   const log = fs.openSync(path.join(o.out, `electron-${lang}.log`), 'w');
-  const child = spawn(electron, [`--remote-debugging-port=${cdpPort}`, '--remote-allow-origins=http://127.0.0.1', ROOT, '--demo'], { cwd: ROOT, env, stdio: ['ignore', log, log], detached: process.platform !== 'win32' });
+  const child = spawn(electron, [`--remote-debugging-port=${cdpPort}`, '--remote-allow-origins=http://127.0.0.1', o.root, '--demo'], { cwd: o.root, env, stdio: ['ignore', log, log], detached: process.platform !== 'win32' });
   const stop = () => killTree(child.pid);
   process.on('exit', stop);
   let cdp = null;
