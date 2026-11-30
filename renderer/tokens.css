@@ -1,0 +1,161 @@
+/* Platypus — i token dell'interfaccia, in un posto solo (2.17, V3).
+   Colori, misure dei caratteri, spazi, bordi, ombre e durate dei pannelli HTML: style.css, arcade.css e report.css
+   usano solo var(--…). I canvas hanno la loro tavolozza in palette.js (i sedici colori di base coincidono).
+   scripts/unit-tokens.js fa fallire i test se un colore scritto a mano compare fuori da questi due file. */
+:root {
+  /* colori di base (PICO-8, come C in palette.js), più nero e bianco pieni */
+  --black: #000;
+  --white: #fff;
+  --navy: #1d2b53;
+  --plum: #7e2553;
+  --dgreen: #008751;
+  --dgrey: #5f574f;
+  --lgrey: #c2c3c7;
+  --ink: #fff1e8;
+  --red: #ff004d;
+  --orange: #ffa300;
+  --yellow: #ffec27;
+  --green: #00e436;
+  --blue: #29adff;
+  --dim: #83769c;
+  --pink: #ff77a8;
+
+  /* fondi e bordi dell'interfaccia, dal più scuro al più chiaro */
+  --bg: #0b0a12;
+  --bar: #14111f;
+  --ui-0: #07060c;
+  --ui-1: #0d0a18;
+  --ui-2: #1d1a2b;
+  --ui-3: #2a2440;
+  --ui-4: #3a3358;
+  --ui-5: #4a4266;
+
+  /* colori di un solo pannello */
+  --yellow-lo: #a39200;
+  --yellow-hi: #fff7a0;
+  --yellow-ink: #3a3000;
+  --blue-pale: #9fd8ff;
+  --spark: #2196e0;
+  --danger-bg: #3a1420;
+  --risk-2: #b13e53;
+  --balloon-ink: #1a1426;
+  --wb-doing: #c25e00;
+  --board-bg: #0a0a0a;
+  --board-border: #2a2a2a;
+  --board-cell: #161616;
+  --board-cell-line: #262626;
+  --board-cell-hover: #222;
+  --board-ink: #ffd54a;
+  --board-act: #9fe8a8;
+  --row-blink: #5a0018;
+  --archive-bg: #0d0d10;
+  --archive-border: #3a3a44;
+  --archive-cell: #18181d;
+  --archive-ink: #ddd;
+  --plate-bg: #120c22;
+  --plate-border: #3a2a55;
+  --bacheca-bg: #1b1530;
+  --bacheca-border: #5a4632;
+  --roomlist-ink: #c9c3d8;
+  --rel-bg: #c8a06a;
+  --rel-border: #7a4a2a;
+  --rel-ink: #3a2a1a;
+  --rel-none: #6b4e30;
+  --door-lo: #6d6878;
+  --door: #8b8a9a;
+  --door-hi: #a3a2b0;
+  --book-border: #8b5a2b;
+  --wf-run-border: #3a3410;
+  --wf-ko-border: #4a1420;
+  --alert-ink: #ffd9a0;
+  --alert-crit-ink: #ffb3c6;
+  --alert-info-ink: #bfe6ff;
+  --map-axes-bg: #020803;
+  --print-dim: #555;
+  --print-line: #999;
+  --roomfoot-bg: rgba(10,8,18,.85);
+
+  /* trasparenze */
+  --shade-18: rgba(0,0,0,.18);
+  --shade-45: rgba(0,0,0,.45);
+  --shade-50: rgba(0,0,0,.5);
+  --shade-60: rgba(0,0,0,.6);
+  --shade-65: rgba(0,0,0,.65);
+  --shade-78: rgba(0,0,0,.78);
+  --bg-a88: rgba(11,10,18,.88);
+  --red-a12: rgba(255,0,77,.12);
+  --red-a80: rgba(255,0,77,.8);
+  --green-a15: rgba(0,228,54,.15);
+  --pink-a25: rgba(255,119,168,.25);
+  --pink-a60: rgba(255,119,168,.6);
+  --orange-a08: rgba(255,163,0,.08);
+  --orange-a10: rgba(255,163,0,.1);
+  --yellow-a25: rgba(255,236,39,.25);
+  --yellow-a40: rgba(255,236,39,.4);
+  --yellow-a50: rgba(255,236,39,.5);
+  --yellow-a70: rgba(255,236,39,.7);
+  --blue-a10: rgba(41,173,255,.1);
+  --blue-a60: rgba(41,173,255,.6);
+
+  /* caratteri: PS2P per titoli e numeri (6–18), VT per il testo (12–22) */
+  --fs-6: 6px;
+  --fs-7: 7px;
+  --fs-8: 8px;
+  --fs-9: 9px;
+  --fs-10: 10px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-16: 16px;
+  --fs-17: 17px;
+  --fs-18: 18px;
+  --fs-20: 20px;
+  --fs-22: 22px;
+  --bubble-font: 16px; /* i fumetti: game.js lo adatta alla scala del piano */
+
+  /* spazi: margini, rientri e distanze */
+  --sp-1: 1px;
+  --sp-2: 2px;
+  --sp-3: 3px;
+  --sp-4: 4px;
+  --sp-5: 5px;
+  --sp-6: 6px;
+  --sp-7: 7px;
+  --sp-8: 8px;
+  --sp-9: 9px;
+  --sp-10: 10px;
+  --sp-12: 12px;
+  --sp-14: 14px;
+  --sp-16: 16px;
+  --sp-18: 18px;
+  --sp-26: 26px;
+  --sp-34: 34px;
+  --sp-40: 40px;
+
+  /* bordi */
+  --bw-1: 1px;
+  --bw-2: 2px;
+  --bw-3: 3px;
+  --bw-4: 4px;
+
+  /* ombre: nette, a gradino, come nei giochi a 8 bit */
+  --sh-2: 2px 2px 0 var(--black);
+  --sh-3: 3px 3px 0 var(--black);
+  --sh-4: 4px 4px 0 var(--black);
+  --sh-5: 5px 5px 0 var(--black);
+  --sh-6: 6px 6px 0 var(--black);
+  --sh-frame: 0 0 0 2px var(--black), 6px 6px 0 var(--shade-60); /* tabellone, archivio, mappa */
+  --bevel: inset -2px -2px 0 var(--black), inset 2px 2px 0 var(--ui-5); /* pulsante in rilievo */
+  --bevel-on: inset -2px -2px 0 var(--yellow-lo), inset 2px 2px 0 var(--yellow-hi); /* pulsante acceso */
+
+  /* durate di animazioni e transizioni */
+  --dur-shake: .15s;
+  --dur-doors: .22s;
+  --dur-pop: .5s;
+  --dur-lamp: .7s;
+  --dur-blink: .8s;
+  --dur-slow: 1s;
+  --dur-alert: 1.2s;
+}

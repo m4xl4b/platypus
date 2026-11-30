@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+'use strict';
+// Guardia dei token di disegno (2.17, V3 di docs/plans/2.17-visual-review.md) e di SEC-XSS-3:
+//  1. in renderer/ i colori stanno solo in tokens.css (pannelli HTML) e in palette.js (canvas): altrove nessun
+//     colore scritto a mano (#rgb, #rrggbb, rgb(), rgba(), hsl(), hsla());
+//  2. in renderer/ nessun attributo style dentro l'HTML (nemmeno nelle stringhe dei file .js), nessun
+//     setAttribute('style', …) e nessun elemento <style>: la CSP potrà togliere 'unsafe-inline' dagli stili.
+//     I valori che cambiano con i dati si mettono con el.style.x = … (vedi applyDyn in palette.js).
+// Le richiama smoke-test.js; si possono lanciare anche da sole.
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+const DIR = path.join(ROOT, 'renderer');
+
+// i due file che sono la sorgente dei colori
+const SOURCES = ['tokens.css', 'palette.js'];
+// Eccezioni alla regola dei colori: { file, text, why }. "text" è il pezzo di riga da non contare.
+// Vuota di proposito: prima di aggiungerne una, chiedersi se il colore non meriti un nome in tokens.css o palette.js.
+const COLOR_EXCEPTIONS = [];
+// proprietà CSS che non stanno in tokens.css perché le imposta il codice (game.js: la punta del fumetto)
+const SET_BY_CODE = ['tail'];
+
+// un colore scritto a mano; "&#8230;" è un carattere HTML, non un colore
+const COLOR = /(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\s*\(/g;
+// un attributo style nell'HTML (anche dentro una stringa): "el.style = …" è CSSOM e non conta
+const STYLE_ATTR = /(?<![.\w-])style\s*=\s*(?:\\?["'`]|\$\{)/gi;
+// setAttribute('style', …) e createElement('style'), anche nelle forme NS
+const STYLE_SET = /(?:setAttribute(?:NS)?\(\s*(?:null\s*,\s*)?|createElement(?:NS)?\(\s*(?:[^,()]+,\s*)?)["'`]style["'`]/gi;
+const STYLE_TAG = /<style[\s>]/gi;
+
+function findColors(text, file) {
+  const out = [];
+  text.split('\n').forEach((line, i) => {
+    let l = line;
+    for (const e of COLOR_EXCEPTIONS) if (e.file === file) l = l.split(e.text).join('');
+    for (const m of l.matchAll(COLOR)) out.push(`${file}:${i + 1} ${m[0]}`);
+  });
+  return out;
+}
+function findInlineStyles(text, file) {
+  const out = [];
+  text.split('\n').forEach((line, i) => {
+    for (const re of [STYLE_ATTR, STYLE_SET, STYLE_TAG]) for (const m of line.matchAll(re)) out.push(`${file}:${i + 1} ${m[0]}`);
+  });
+  return out;
+}
+const hex6 = c => { let h = String(c).trim().toLowerCase().replace('#', ''); if (h.length === 3) h = [...h].map(x => x + x).join(''); return h; };
+
+function run(ok) {
+  console.log('token di disegno e stili in linea (renderer/)');
+  const files = fs.readdirSync(DIR).filter(f => /\.(js|css|html)$/.test(f));
+  const read = f => fs.readFileSync(path.join(DIR, f), 'utf8');
+
+  // la guardia vede davvero quello che deve vedere
+  const seen = findColors("a { color: #fff; b: #1D2B53; c: rgba(0,0,0,.5); d: hsl(1,2%,3%) } x.fillStyle = '#00000033';", 't').length;
+  const notSeen = findColors("$('#board'); $('#feedback'); '&#8230;'; MAZE[y][x] === '#'; var(--red)", 't').length;
+  ok(seen === 5 && notSeen === 0, `la guardia riconosce i colori scritti a mano e non scambia per colori i selettori (${seen} su 5, ${notSeen} falsi)`);
+  const st = findInlineStyles('`<i style="width:1%">` + "<b style=\'x\'>" + `<i style=${x}>`; el.setAttribute(\'style\', s); "<style>"', 't').length;
+  const stNo = findInlineStyles("el.style = 'x'; el.style.width = w; b.style.display = ''; const fillStyle = 'a'; .hist { font-style: normal }", 't').length;
+  ok(st === 5 && stNo === 0, `la guardia riconosce gli stili in linea e lascia passare el.style.x = … (${st} su 5, ${stNo} falsi)`);
+
+  // 1. colori solo nelle due sorgenti
+  const colors = files.filter(f => !SOURCES.includes(f)).flatMap(f => findColors(read(f), f));
+  ok(colors.length === 0, `nessun colore scritto a mano fuori da tokens.css e palette.js (${colors.length}${colors.length ? ': ' + colors.slice(0, 8).join(', ') : ''})`);
+  ok(COLOR_EXCEPTIONS.every(e => e.file && e.text && e.why && read(e.file).includes(e.text)), `le eccezioni dei colori hanno un motivo ed esistono ancora (${COLOR_EXCEPTIONS.length})`);
+
+  // 2. niente stili in linea (SEC-XSS-3)
+  const inline = files.flatMap(f => findInlineStyles(read(f), f));
+  ok(inline.length === 0, `nessun attributo style, setAttribute('style') o <style> in renderer/ (${inline.length}${inline.length ? ': ' + inline.slice(0, 8).join(', ') : ''})`);
+
+  // 3. le due sorgenti dicono la stessa cosa sui sedici colori di base
+  const tokens = {};
+  for (const m of read('tokens.css').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) tokens[m[1]] = m[2].trim();
+  const box = {};
+  vm.runInNewContext(read('palette.js') + '\nthis.C = C; this.PAL = PAL; this.applyDyn = applyDyn;', box);
+  const SAME = { black: 'black', navy: 'navy', plum: 'plum', dgreen: 'dgreen', dgrey: 'dgrey', lgrey: 'lgrey', white: 'ink', red: 'red', orange: 'orange', yellow: 'yellow', green: 'green', blue: 'blue', lav: 'dim', pink: 'pink' };
+  const off = Object.entries(SAME).filter(([c, t]) => !box.C[c] || !tokens[t] || hex6(box.C[c]) !== hex6(tokens[t])).map(([c, t]) => `C.${c}/--${t}`);
+  ok(off.length === 0, `i colori di base sono gli stessi in palette.js e in tokens.css (${off.length ? off.join(', ') : Object.keys(SAME).length + ' controllati'})`);
+  const palN = Object.values(box.PAL).reduce((n, g) => n + Object.keys(g).length, 0);
+  ok(Object.keys(box.C).length === 16 && palN > 0 && typeof box.applyDyn === 'function', `palette.js espone C (16 colori), PAL (${palN} colori in ${Object.keys(box.PAL).length} gruppi) e applyDyn`);
+
+  // 4. ogni var(--…) dei fogli di stile esiste in tokens.css (un nome sbagliato non dà errori: toglie solo il colore)
+  const missing = new Set();
+  for (const f of files.filter(f => f.endsWith('.css'))) for (const m of read(f).matchAll(/var\(\s*--([\w-]+)/g)) if (!(m[1] in tokens) && !SET_BY_CODE.includes(m[1])) missing.add(`${f}: --${m[1]}`);
+  ok(missing.size === 0, `ogni var(--…) usata nei fogli di stile è definita in tokens.css (${missing.size ? [...missing].slice(0, 8).join(', ') : Object.keys(tokens).length + ' token'})`);
+
+  // 5. le pagine caricano le sorgenti prima di chi le usa
+  const index = read('index.html'), report = read('report.html');
+  const before = (html, a, b) => html.indexOf(a) >= 0 && html.indexOf(a) < html.indexOf(b);
+  ok(before(index, 'href="tokens.css"', 'href="style.css"') && before(index, 'src="palette.js"', 'src="game.js"') && before(report, 'href="tokens.css"', 'href="report.css"'),
+    'index.html e report.html caricano tokens.css prima dei fogli di stile, e palette.js prima di game.js');
+}
+
+module.exports = { run, findColors, findInlineStyles };
+if (require.main === module) { let bad = 0; run((c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; }); process.exit(bad ? 1 : 0); }

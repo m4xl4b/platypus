@@ -117,6 +117,7 @@ process.on('exit', code => {
   require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
   require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
   await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
+  require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);

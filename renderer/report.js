@@ -72,7 +72,7 @@ async function load(day) {
     (data.trend ? `<p class="trend">${esc(trendLine(data.trend))}</p>` : '') +
     `<h2>${esc(tr('PROGETTI'))}</h2>` +
     (data.projects.length ? `<table><thead><tr><th>${esc(tr('PROGETTO'))}</th><th></th><th>${esc(tr('COSTO'))}</th><th>${esc(tr('TOKEN'))}</th><th>${esc(tr('SESSIONI'))}</th><th>${esc(tr('SOTTOAG.'))}</th><th>${esc(tr('COMMIT'))}</th><th>PR</th></tr></thead><tbody>` +
-      data.projects.map(p => `<tr><td>${esc(p.name)}</td><td><span class="tag" style="color:${p.wing === 'cowork' ? '#ffec27' : '#00e436'}">${p.wing === 'cowork' ? 'COWORK' : 'CODE'}</span></td><td class="n">${money(p.cost)}</td><td class="n">${tok(p.tokens)}</td><td class="n">${p.sessions}</td><td class="n">${p.completed}</td><td class="n">${p.commits}</td><td class="n">${p.prs}</td></tr>`).join('') + '</tbody></table>'
+      data.projects.map(p => `<tr><td>${esc(p.name)}</td><td><span class="tag ${p.wing === 'cowork' ? 'w-cowork' : 'w-code'}">${p.wing === 'cowork' ? 'COWORK' : 'CODE'}</span></td><td class="n">${money(p.cost)}</td><td class="n">${tok(p.tokens)}</td><td class="n">${p.sessions}</td><td class="n">${p.completed}</td><td class="n">${p.commits}</td><td class="n">${p.prs}</td></tr>`).join('') + '</tbody></table>'
       : `<div class="empty">${esc(tr('Nessuna attività registrata in questo giorno (le statistiche partono da quando l\'ufficio è aperto).'))}</div>`) +
     `<h2>${esc(tr('PAURE E CICATRICI'))}</h2>` + fearHtml(data.fear) +
     `<h2>${esc(tr('RILASCI E TEST'))}</h2>` +
