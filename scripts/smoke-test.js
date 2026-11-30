@@ -759,7 +759,13 @@ process.on('exit', code => {
   ok(malformed.status === 400 && stillUp.status === 200, `URL malformato (GET /%) → ${malformed.status}, il server risponde ancora → ${stillUp.status}`);
   // C3 · la demo finisce: il suo registro di feedback si svuota e i suoi messaggi non aspettano più un esito
   const p1Cwd = p1 && p1.cwd;
+  // UI-BUG-5 (2.17): spenta la demo, la striscia in basso non tiene le sue righe; quelle delle sessioni vere restano
+  const realLog = core.state.log.filter(l => !/^demo-/.test(l.session || '')).length;
+  const demoLog = core.state.log.length - realLog, logBefore = JSON.parse((await get(port, '/api/state')).body).log;
   core.demo.stop();
+  const logAfter = JSON.parse((await get(port, '/api/state')).body).log;
+  ok(demoLog > 0 && logBefore.some(l => /^demo-/.test(l.session || '')) && !logAfter.some(l => /^demo-/.test(l.session || '')) && !core.state.log.some(l => /^demo-/.test(l.session || '')) && core.state.log.length === realLog,
+    `demo spenta: le sue ${demoLog} righe escono dal registro della striscia, le ${realLog} delle sessioni vere restano`);
   const dAfter = p1Cwd ? JSON.parse((await get(port, '/api/feedback/log?cwd=' + encodeURIComponent(p1Cwd))).body) : {};
   ok(dAfter.ok && dAfter.demo === false && dAfter.entries.length === 0 && ![...core.feedbackPending.values()].some(p => /^demo-/.test(p.entry.sid)) && !core.feedbackSaid().some(x => /^demo-/.test(x.sid)), 'demo spenta: niente più righe di feedback della demo, né in attesa né nei fumetti');
   const drAfter = JSON.parse((await get(port, '/api/report')).body);

@@ -1297,7 +1297,10 @@ class OfficeState extends EventEmitter {
   setIncludeCowork(on) { this.includeCowork = !!on; this.touch(); }
 
   removeDemo() {
-    for (const s of [...this.sessions.values()]) if (s.demo) this.sessions.delete(s.id);
+    const gone = new Set();
+    for (const s of [...this.sessions.values()]) if (s.demo) { gone.add(s.id); this.sessions.delete(s.id); }
+    // anche le loro righe nel registro: se no la striscia in basso continua a raccontare la demo spenta (UI-BUG-5)
+    if (gone.size) this.log = this.log.filter(l => !gone.has(l.session));
     this.touch();
   }
 }
