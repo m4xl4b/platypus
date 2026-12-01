@@ -2984,6 +2984,7 @@ function approvalFor(sid, aid) {
 function permRiskOf(ap) {
   if (!ap || !fearOn()) return null;
   if (ap.risk) return ap.risk;
+  if (!ap.demo && 'risk' in ap) return null; // una richiesta vera senza rischio: non quello dell'ultima richiesta dello stesso agente (VF-4)
   const s = sessionById(ap.sid), a = s && (ap.agentId === 'main' ? s.main : s.subs.find(x => x.id === ap.agentId));
   return (a && a.perm) || null;
 }
@@ -3600,7 +3601,7 @@ function renderWidget() {
     for (const a of [s.main, ...s.subs]) if (a.status === 'waiting' && !a.finished) {
       const ap = approvalFor(s.id, a.id);
       // con una richiesta in sospeso viene prima l'azione (il comando si deve leggere prima di rispondere), poi chi la chiede (V-3)
-      items.push({ s, txt: ap ? (ap.text || tr('chiede il permesso')) + ' · ' + agentName(a) : agentName(a) + (a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
+      items.push({ s, ag: a, txt: ap ? (ap.text || tr('chiede il permesso')) + ' · ' + agentName(a) : agentName(a) + (a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
     }
     for (const al of alertsOf(s)) if (al.kind !== 'wait') items.push({ s, txt: al.text, cls: 'a' });
   }
@@ -3616,14 +3617,29 @@ function renderWidget() {
   }
   // 2.17 (UI-BUG-7): nella striscia stanno tre righe. Prima chi aspetta un permesso; il contatore in alto dice quanti aspettano
   // in tutto, e se le righe non ci stanno tutte l'ultima dice quante ne restano fuori (un clic riapre l'ufficio).
-  items.sort((a, b) => (b.cls === 'w') - (a.cls === 'w'));
+  // Ordine stabile (VF-2): prima le richieste a cui si può rispondere, dalla più vecchia; poi chi aspetta senza richiesta;
+  // poi gli avvisi. Cambia solo quando una richiesta arriva o se ne va: prima le righe si scambiavano di posto da sole,
+  // e un clic poteva rispondere a un'altra richiesta.
+  // le richieste vere stanno sempre sopra quelle finte della demo, che vanno e vengono ogni pochi secondi
+  const rank = it => (it.ap ? (it.ap.demo ? 1 : 0) : it.cls === 'w' ? 2 : 3);
+  const when = it => (it.ap && (it.ap.t || Number(it.ag && it.ag.statusSince) || Date.parse((it.ag && it.ag.statusSince) || '') || 0)) || 0;
+  const key = it => (it.ap ? String(it.ap.id) : it.s.id + '|' + it.txt);
+  items.sort((a, b) => rank(a) - rank(b) || when(a) - when(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   // il contatore: le richieste a cui si può rispondere da qui; se non ce ne sono, gli agenti che aspettano (V-3)
   const nWait = items.filter(it => it.ap).length || items.filter(it => it.cls === 'w').length;
   const ROWS = 3, shown = items.length > ROWS ? items.slice(0, ROWS - 1) : items, rest = items.slice(shown.length);
   const restW = rest.filter(it => it.cls === 'w').length, restA = rest.length - restW;
   const more = rest.length ? `<div class="it more ${restW ? 'w' : 'a'}"><span class="tx">${esc([restW ? tr('+{n} in attesa', { n: restW }) : '', restA ? trn('+{n} avviso', '+{n} avvisi', restA) : ''].filter(Boolean).join(' · '))}</span></div>` : '';
-  el.innerHTML = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span>${nWait ? `<span class="wt">${tr('ATTESA')} <b>${p2(nWait)}</b></span>` : ''}<button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
-    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}" title="${esc(tr('P{n}', { n: floorNo(it.s.id) }) + ' · ' + it.txt)}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+  // il segno del rischio, compatto, davanti all'azione (VF-3): «!», «!!», «!!!» con il nome del livello per chi passa il mouse o ascolta
+  const riskMark = it => { const p = it.ap && permRiskOf(it.ap); return p && p.level ? `<b class="rk lv${p.level}" title="${esc(p.name)}" aria-label="${esc(p.name)}">${'!'.repeat(Math.min(3, p.level))}</b>` : ''; };
+  const html = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span>${nWait ? `<span class="wt">${tr('ATTESA')} <b>${p2(nWait)}</b></span>` : ''}<button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
+    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}" data-ap="${esc(it.ap ? it.ap.id : '')}" title="${esc(tr('P{n}', { n: floorNo(it.s.id) }) + ' · ' + it.txt)}">${riskMark(it)}<span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+  // niente ridisegno se non è cambiato niente, e mai mentre il puntatore è premuto sulla striscia: la riga sotto il dito
+  // deve restare quella fino al clic (VF-2)
+  if (html === renderWidget.sig) return;
+  if (renderWidget.hold) { renderWidget.late = true; return; }
+  renderWidget.sig = html;
+  el.innerHTML = html;
   el.querySelector('[data-do=full]').onclick = () => toggleWidget(false);
   { const m = el.querySelector('.it.more'); if (m) m.onclick = () => toggleWidget(false); }
   for (const d of el.querySelectorAll('.it[data-i]')) d.onclick = e => {
@@ -3632,6 +3648,13 @@ function renderWidget() {
     if (b && it.ap) { e.stopPropagation(); answerApproval(it.ap, b.dataset.d); return; }
     toggleWidget(false); goTo(it.s.id);
   };
+}
+{
+  const w = $('#widget');
+  w.addEventListener('pointerdown', () => { renderWidget.hold = true; });
+  const release = () => { if (!renderWidget.hold) return; renderWidget.hold = false; if (renderWidget.late) { renderWidget.late = false; setTimeout(() => { if (widgetOn) renderWidget(); }, 0); } }; // dopo il clic
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
 }
 
 // ---- pannello opzioni
@@ -3858,18 +3881,21 @@ $('#btn-close').onclick = () => isApp && window.officeApp.close();
 // barra scorre e PIN, _, [] e X spariscono (V-1). Si ricontrolla quando la barra cambia larghezza.
 {
   const right = document.querySelector('#titlebar .right');
-  const fitBar = () => { for (const b of right.querySelectorAll('button')) b.inert = b.offsetTop - right.offsetTop >= right.clientHeight; right.scrollTop = 0; };
+  const fitBar = () => { for (const b of right.querySelectorAll('button, #hookstate')) b.inert = b.offsetTop - right.offsetTop >= right.clientHeight; right.scrollTop = 0; };
   new ResizeObserver(fitBar).observe(right);
   new ResizeObserver(fitBar).observe(document.getElementById('titlebar'));
   fitBar();
 }
 window.addEventListener('keydown', e => {
   if (window.arcadeOpen && arcadeOpen()) return; // il cabinato ha i suoi tasti
-  if (e.target.closest && e.target.closest('input,select,textarea')) return; // si sta scrivendo
+  if (e.target.closest && e.target.closest('input,textarea')) return; // si sta scrivendo
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
   const over = window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
+  // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
+  if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
   if (over !== null && k !== 'escape' && k !== over) return;
   if (k === 'd') toggleDemo();
   else if (k === 's') toggleSound();

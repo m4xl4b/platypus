@@ -232,6 +232,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       if (out) { ap.res.writeHead(200, { 'Content-Type': 'application/json' }); ap.res.end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: out } })); }
       else { ap.res.writeHead(204); ap.res.end(); } // tempo scaduto: decide il terminale come sempre
     } catch {}
+    if (!out) state.touch(); // la richiesta scaduta deve sparire anche dalla pagina: restava lì, e rispondere dava «non è più in attesa»
     if (out) {
       const s = state.sessions.get(ap.sid);
       const a = s && (ap.agentId === 'main' ? s.main : s.subs.get(ap.agentId));

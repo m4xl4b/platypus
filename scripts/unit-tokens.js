@@ -147,6 +147,16 @@ function run(ok) {
   // ogni elemento (i pulsanti e i campi non ereditano le varianti del carattere), e il font le ha davvero (GSUB)
   const noLiga = f => /(^|\n)\*, ::before, ::after \{[^}]*font-variant-ligatures: none;[^}]*font-feature-settings: "liga" 0, "clig" 0;[^}]*\}/.test(read(f));
   ok(noLiga('style.css') && noLiga('report.css'), 'le legature di VT323 sono spente in tutta la pagina, nell\'ufficio e nel report (UI-LOOK-F1)');
+
+  // 8. VF-1: il fuoco entra nei pannelli, e nella mappa c'è un menu a tendina. Da un menu i tasti dell'ufficio non
+  // passano, tranne Esc e il tasto che chiude il pannello aperto; e il fuoco va per primo sul pulsante di chiusura.
+  const game = read('game.js'), guide = read('guide.js');
+  ok(/closest\('input,textarea'\)\) return;/.test(game) && /closest\('select'\) && k !== 'escape' && !\(over && k === over\)\) return;/.test(game),
+    'tasti: da un menu a tendina passano Esc e il tasto che chiude il pannello aperto (VF-1)');
+  ok(/const firstIn = el => \[\.\.\.el\.querySelectorAll\('\.x'\)\]\.find\(shown\) \|\|/.test(guide), 'fuoco: un pannello che si apre lo dà per primo al pulsante di chiusura, non a un menu (VF-1)');
+  // VF-2: nella striscia mini le richieste vere hanno un ordine stabile e la riga porta l'id della sua richiesta
+  ok(/const rank = it => \(it\.ap \? \(it\.ap\.demo \? 1 : 0\)/.test(game) && /data-ap="\$\{esc\(it\.ap \? it\.ap\.id : ''\)\}"/.test(game) && /if \(renderWidget\.hold\) \{ renderWidget\.late = true; return; \}/.test(game),
+    'mini: ordine stabile delle richieste, id sulla riga, niente ridisegno con il puntatore premuto (VF-2)');
 }
 
 module.exports = { run, findColors, findInlineStyles, fontChars };

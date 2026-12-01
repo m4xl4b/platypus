@@ -344,6 +344,9 @@ body.tiny .podlabel small { display: none; }
 /* sulla riga che lampeggia (prugna) e su quella sotto il mouse il rosso non si legge (2,4 e 3,5:1): lì i numeri in
    attesa e il costo oltre il budget sono chiari; che sono oltre lo dice il segno «!» (UI-A11Y-F1, F7) */
 #board tr.wait td.num.w, #board tr.wait td.cost, #board tr:hover td.num.w, #board tr:hover td.cost.over { color: var(--ink); }
+/* il numero del piano tiene il suo colore (nero sul prugna era 2,3:1) e l'origine diventa chiara (il blu era 3,7:1) (VF-7) */
+#board tr.wait td.fl { animation: none; }
+#board tr.wait .kind { color: var(--ink); }
 #board tr.sec td { color: var(--pink); background: transparent; padding: var(--sp-8) var(--sp-8) 0; cursor: default; }
 #board tr.sec:hover td { background: transparent; }
 #board .alc { margin-left: var(--sp-8); background: var(--orange); }
@@ -691,7 +694,11 @@ body.widget #widget { display: block; flex: 1; padding: var(--sp-8); overflow: h
 #widget .it.ok { border-color: var(--green); background: transparent; cursor: default; color: var(--green); }
 #widget .it .ask { margin: 0; display: flex; gap: var(--sp-4); flex: none; }
 #widget .it .ask button { font-size: var(--fs-8); padding: var(--sp-2) var(--sp-4); }
-#widget .risk { display: none; } /* nella striscia mini non c'è posto: la riga sta nel fumetto e nella notifica */
+#widget .risk { display: none; } /* nella striscia mini non c'è posto per la frase: resta il segno compatto qui sotto */
+#widget .rk { flex: none; font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; padding: var(--sp-2) var(--sp-4); color: var(--black); background: var(--orange); } /* come nel fumetto (VF-3) */
+#widget .rk.lv2 { background: var(--red); }
+#widget .rk.lv3 { background: var(--black); color: var(--yellow); }
+#widget .it.more .tx { flex: 1 1 auto; min-width: 0; }
 
 /* ---------- ticker ed effetto CRT ---------- */
 #ticker { height: 24px; flex: 0 0 24px; background: var(--black); border-top: var(--bw-2) solid var(--bg2); overflow: hidden; font-size: var(--fs-20); line-height: 20px; white-space: nowrap; color: var(--green); position: relative; }

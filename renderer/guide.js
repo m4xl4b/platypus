@@ -557,14 +557,15 @@
   // comando sparisce con lui: finché il pannello è aperto e il fuoco era lì, torna sul primo comando.
   const kept = new WeakSet();
   let lastPanel = null;
-  const firstIn = el => [...el.querySelectorAll('.x, button, input, select, [tabindex="0"]')].find(shown);
+  // il pulsante di chiusura per primo: su un menu a tendina i tasti scelgono una voce (VF-1)
+  const firstIn = el => [...el.querySelectorAll('.x')].find(shown) || [...el.querySelectorAll('button, input, select, [tabindex="0"]')].find(shown);
   function keepFocus(el) {
     if (kept.has(el)) return;
     kept.add(el);
     new MutationObserver(() => {
       if (el.hidden || lastPanel !== el.id || tour || hookDlg) return;
       const act = document.activeElement;
-      if (act && act !== document.body && act !== openers.get(el.id)) return; // perso, o ancora su chi ha aperto (il Libro arriva dopo)
+      if (act && act !== document.body && act !== (openers.get(el.id) || {}).el) return; // perso, o ancora su chi ha aperto (il Libro arriva dopo)
       kbRows(el);
       const first = firstIn(el);
       if (first) first.focus({ preventScroll: true });
@@ -575,14 +576,17 @@
     const act = document.activeElement;
     if (!el.hidden) {
       if (el.contains(act)) return; // ci ha già pensato il pannello (la ricerca mette il fuoco nel suo campo)
-      openers.set(el.id, act && act !== document.body ? act : null);
+      // chi ha aperto: l'elemento e come ritrovarlo, perché la bacheca e il tabellone si ridisegnano e il pulsante di prima non c'è più
+      const box = act && act !== document.body && act.closest('[id]');
+      openers.set(el.id, act && act !== document.body ? { el: act, sel: act.id ? '#' + act.id : act.dataset && act.dataset.do && box ? '#' + box.id + ' [data-do="' + act.dataset.do + '"]' : null } : null);
       kbRows(el); // le righe dell'elenco della sala devono essere già raggiungibili
       keepFocus(el);
       lastPanel = el.id;
       const first = firstIn(el);
       if (first) first.focus({ preventScroll: true });
     } else {
-      const back = openers.get(el.id);
+      const o = openers.get(el.id);
+      const back = o && (o.el.isConnected ? o.el : o.sel ? [...document.querySelectorAll(o.sel)].find(shown) : null);
       openers.delete(el.id);
       if (lastPanel === el.id) lastPanel = null;
       if ((!act || act === document.body || el.contains(act)) && back && back.isConnected && shown(back)) back.focus({ preventScroll: true });
@@ -625,7 +629,8 @@
       const r = e.target.matches && e.target.matches(ROWS + ', .roomfoot[tabindex]') ? e.target : null;
       if (!r) return;
       e.preventDefault(); e.stopPropagation();
-      r.click();
+      // una riga dell'archivio non ha un clic suo: Invio apre il suo replay
+      ((r.matches('#archive tr') && r.querySelector('[data-do=replay]')) || r).click();
     });
   }
 
