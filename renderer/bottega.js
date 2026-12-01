@@ -49,7 +49,7 @@
     try {
       const d = await (await fetch('/api/bottega?' + new URLSearchParams(B.q))).json();
       if (d && d.ok) { B.data = d; render(); if (B.tab === 'feedback') loadFeedback(); if (B.tab === 'history' && !B.hist) loadHistory(); }
-      else el().innerHTML = `<span class="x">X</span><p>${esc(tr('Nessun libro per questo progetto.'))}</p>`, bindClose();
+      else el().innerHTML = `<span class="x">X</span><p>${esc(tr('Nessun libro per questo progetto, per ora: nasce da solo quando l\'ufficio segue una sua sessione. Avvia claude in quella cartella e torna qui.'))}</p>`, bindClose();
     } catch {}
   }
   // il registro dei messaggi agli agenti di questo progetto, mandati e in ombra
@@ -148,7 +148,8 @@
     ['claims', tr('Affermazioni senza prove')], ['stale', tr('Memorie non aggiornate')], ['lessons', tr('Lezioni del Libro mandate agli agenti')], ['cost', tr('Costo')],
     ['risky_actions', tr('Azioni rischiose')], ['missed_fears', tr('Paure mancate')], ['scars', tr('Cicatrici')], // la paura (2.14)
   ];
-  const fmt = (m, v) => (v == null ? '—' : m === 'cost' ? '$' + v.toFixed(2) : (Math.round(v * 10) / 10).toFixed(1));
+  const fmt = (m, v) => (v == null ? '—' : m === 'cost' ? aoMoney(v, 2) : (Math.round(v * 10) / 10).toFixed(1));
+  const nSes = n => trn('{n} sessione', '{n} sessioni', n); // «1 sessione», non «1 sessioni» (UI-I18N-3)
   async function loadHistory() {
     try { const x = await (await fetch('/api/history?metric=all&' + new URLSearchParams(B.q))).json(); B.hist = { ...x, at: Date.now() }; }
     catch { B.hist = { ok: false, at: Date.now() }; }
@@ -158,11 +159,11 @@
   function reading(m, t) {
     if (!t) return '';
     const a = fmt(m, t.recent.perSession), b = fmt(m, t.before.perSession);
-    if (t.verdict === 'not-enough') return tr('dati insufficienti: {a} sessioni nelle ultime 4 settimane, {b} nelle 4 prima (ne servono {min} per parte)', { a: t.recent.sessions, b: t.before.sessions, min: t.min });
-    const base = { a, b, n: t.recent.sessions, m: t.before.sessions };
-    const s = t.verdict === 'fewer' ? tr('meno di un mese fa: {a} a sessione ({n} sessioni) contro {b} ({m} sessioni)', base)
-      : t.verdict === 'more' ? tr('più di un mese fa: {a} a sessione ({n} sessioni) contro {b} ({m} sessioni)', base)
-        : tr('più o meno come un mese fa: {a} a sessione ({n} sessioni) contro {b} ({m} sessioni)', base);
+    if (t.verdict === 'not-enough') return tr('dati insufficienti: {a} nelle ultime 4 settimane, {b} nelle 4 prima (ne servono {min} per parte)', { a: nSes(t.recent.sessions), b: nSes(t.before.sessions), min: t.min });
+    const base = { a, b, n: nSes(t.recent.sessions), m: nSes(t.before.sessions) };
+    const s = t.verdict === 'fewer' ? tr('meno di un mese fa: {a} a sessione ({n}) contro {b} ({m})', base)
+      : t.verdict === 'more' ? tr('più di un mese fa: {a} a sessione ({n}) contro {b} ({m})', base)
+        : tr('più o meno come un mese fa: {a} a sessione ({n}) contro {b} ({m})', base);
     return s + (t.better === true ? ' · ' + tr('meglio') : t.better === false ? ' · ' + tr('peggio') : '');
   }
   // una linea per metrica: la media per sessione di ogni settimana; una settimana senza sessioni interrompe la linea
@@ -192,7 +193,7 @@
     B.histFrom = from;
     const cut = m => M[m].buckets.slice(from), weeks = cut('loops');
     const total = weeks.reduce((a, b) => a + b.sessions, 0);
-    if (!total) return `<p class="dim">${esc(tr('Ancora nessuna sessione di questo progetto nello storico.'))}</p>`;
+    if (!total) return `<p class="dim">${esc(tr('Ancora nessuna sessione di questo progetto nello storico. Si riempie da solo mentre l\'ufficio è aperto: lavora con claude in questa cartella e torna tra qualche sessione.'))}</p>`;
     if (B.histTable) {
       const cols = HIST();
       return `<table class="htable"><thead><tr><th>${esc(tr('Settimana'))}</th><th>${esc(tr('Sessioni'))}</th>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>` +
@@ -342,7 +343,7 @@
         const i = Math.max(0, Math.min(bk.length - 1, Math.round((px - SP) / ((SW - 2 * SP) / Math.max(1, bk.length - 1)))));
         const b = bk[i], cx = SP + i * ((SW - 2 * SP) / Math.max(1, bk.length - 1));
         cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
-        tip.textContent = b.sessions ? tr('settimana del {d}: {v} a sessione ({n} sessioni)', { d: day(b.start), v: fmt(m, b.perSession), n: b.sessions }) : tr('settimana del {d}: nessuna sessione', { d: day(b.start) });
+        tip.textContent = b.sessions ? tr('settimana del {d}: {v} a sessione ({n})', { d: day(b.start), v: fmt(m, b.perSession), n: nSes(b.sessions) }) : tr('settimana del {d}: nessuna sessione', { d: day(b.start) });
         const er = e.getBoundingClientRect();
         tip.style.left = Math.min(er.width - 230, ev.clientX - er.left + 12) + 'px'; tip.style.top = (ev.clientY - er.top + 14) + 'px';
         tip.hidden = false;
@@ -399,7 +400,7 @@
         `<button data-do="mdclose">${esc(tr('CHIUDI'))}</button></div>` +
         (!B.md.writable && B.md.markdown ? `<p class="dim">${esc(tr('Solo «Copia»: {why}', { why: WHY_NOT[B.md.reason] || B.md.reason }))}</p>` : '') + '</div>' : '') +
       `<div class="list">` +
-      (lessons.length ? lessons.map(card).join('') : `<p class="dim">${esc(tr('Ancora nessuna lezione: servono più casi, in più sessioni.'))}</p>`) +
+      (lessons.length ? lessons.map(card).join('') : `<p class="dim">${esc(tr('Ancora nessuna lezione: servono più casi, in più sessioni. Per non aspettare premi «IMPARA DALL\'ARCHIVIO» qui sopra: rilegge le sessioni passate del progetto.'))}</p>`) +
       (obs.length ? `<button class="tog" data-tog="obs">${esc((B.showObs ? '▾ ' : '▸ ') + trn('{n} osservazione (un caso solo o peso basso)', '{n} osservazioni (un caso solo o peso basso)', obs.length))}</button>` + (B.showObs ? obs.map(card).join('') : '') : '') +
       (ign.length ? `<button class="tog" data-tog="ign">${esc((B.showIgnored ? '▾ ' : '▸ ') + trn('{n} ignorata', '{n} ignorate', ign.length))}</button>` + (B.showIgnored ? ign.map(card).join('') : '') : '') +
       `</div>`);

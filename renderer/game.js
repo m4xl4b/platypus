@@ -619,7 +619,7 @@ function booksHtml() {
   const d = booksData || [];
   return `<h2>${tr('LIBRO DELLA BOTTEGA')} <span>${tr('la memoria di ogni progetto, dedotta dalle sessioni')}</span></h2>` +
     (d.length ? `<table><thead><tr><th>${tr('PROGETTO')}</th><th>${tr('LEZIONI')}</th><th>${tr('OSSERVAZIONI')}</th><th>${tr('ULTIMO CASO')}</th></tr></thead><tbody>${d.map(b => `<tr data-book="${esc(b.key)}" class="click"><td class="proj">${esc(b.name)}</td><td class="num">${b.strong}</td><td class="num">${b.lessons - b.strong}</td><td>${esc(new Date(b.last).toLocaleDateString(AO_I18N.locale || 'it-IT'))}</td></tr>`).join('')}</tbody></table>`
-      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni, oppure dal pulsante «Impara dall\'archivio» nel libro di un piano.')}</p>`) +
+      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni. Per cominciare subito sali su un piano, premi LIBRO sulla bacheca e poi «IMPARA DALL\'ARCHIVIO».')}</p>`) +
     `<div class="foot">${tr('Le lezioni sono deduzioni dai fatti, non regole certe. Restano in .platypus/bottega.')}</div>`;
 }
 function costsHtml() {
@@ -2851,9 +2851,12 @@ function permRiskHtml(p) {
   return '<span class="risk lv' + p.level + '">' + esc(parts.join(' ')) + '</span>';
 }
 function askButtons(ap) {
-  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
-    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti e non chiedere più per questa sessione')) + '">' + tr('SEMPRE') + '</button>' : '') +
-    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta')) + '">' + tr('NO') + '</button></span>';
+  // SEMPRE (UI-FLOW-4): il motore rimanda a Claude Code la regola che Claude Code stesso propone per questa richiesta
+  // (permission_suggestions): quale strumento o comando, e se vale per la sessione o per il progetto, lo decide lui
+  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta (tasto Y)')) + '" aria-label="' + esc(tr('Sì: consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
+    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti, e applica la regola «non chiedere più» che Claude Code propone per questa richiesta: di solito questo strumento o questo comando, per la sessione o per il progetto. È la stessa scelta che vedi nel terminale (tasto E).')) + '" aria-label="' + esc(tr('Sempre: consenti e non chiedere più per richieste come questa')) + '">' + tr('SEMPRE') + '</button>' : '') +
+    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta (tasto N)')) + '" aria-label="' + esc(tr('No: rifiuta')) + '">' + tr('NO') + '</button></span>' +
+    (ap.always ? '<span class="askhint">' + esc(tr('SEMPRE = sì, e non lo chiede più per richieste così')) + '</span>' : '');
 }
 async function answerApproval(ap, decision) {
   // SEMPRE su un'azione irreversibile: una conferma in più (2.14, R6)
@@ -2914,6 +2917,9 @@ function placeBalloons(items) {
     const order = c._cand != null ? [c._cand, ...cands.keys()] : [...cands.keys()];
     let best = null, bestScore = Infinity;
     for (const i of order) {
+    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
+    let lim = null;
+    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
       const [x0, y0] = cands[i];
       const r = { x: Math.max(2, Math.min(maxX - bw - 2, x0)), y: Math.max(2, y0), w: bw, h: bh };
       const ov = overlap(r);
