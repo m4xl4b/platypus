@@ -142,6 +142,11 @@ function run(ok) {
     return no.length || has.size < 100 ? `${f}: ${no.join('') || 'cmap non letta'}` : '';
   }).filter(Boolean);
   ok(lack.length === 0, `i font dei pannelli hanno le lettere accentate dell'italiano, maiuscole comprese (${lack.length ? 'mancano in ' + lack.join('; ') : ACCENTS})`);
+
+  // 7. UI-LOOK-F1: VT323 ha le legature «fi» e «ff» («finito» si leggeva «fnito»): le due pagine le spengono per
+  // ogni elemento (i pulsanti e i campi non ereditano le varianti del carattere), e il font le ha davvero (GSUB)
+  const noLiga = f => /(^|\n)\*, ::before, ::after \{[^}]*font-variant-ligatures: none;[^}]*font-feature-settings: "liga" 0, "clig" 0;[^}]*\}/.test(read(f));
+  ok(noLiga('style.css') && noLiga('report.css'), 'le legature di VT323 sono spente in tutta la pagina, nell\'ufficio e nel report (UI-LOOK-F1)');
 }
 
 module.exports = { run, findColors, findInlineStyles, fontChars };

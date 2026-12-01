@@ -2,6 +2,9 @@
 @font-face { font-family: 'PS2P'; src: url('fonts/PressStart2P.woff2') format('woff2'); }
 @font-face { font-family: 'VT'; src: url('fonts/VT323.woff2') format('woff2'); }
 * { box-sizing: border-box; scrollbar-color: var(--lav) var(--black); }
+/* VT323 fonde «fi» e «ff» in un segno solo, e «finito» si leggeva «fnito» (UI-LOOK-F1): niente legature, da nessuna
+   parte. Per tutti gli elementi e non solo per body: i pulsanti e i campi non ereditano le varianti del carattere. */
+*, ::before, ::after { font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'VT', monospace; font-size: var(--fs-20); line-height: 24px; }
 b, i, th, h1, h2, h3 { font-weight: normal; font-style: normal; }
 :focus-visible { outline: var(--focus); outline-offset: var(--sp-2); }
