@@ -126,7 +126,7 @@ input[type=range] { accent-color: var(--acc); }
 #stats .warn { color: var(--orange); }
 /* I pulsanti: stessa regola dei contatori, ma si riempie da destra. I pulsanti della finestra vengono per primi e restano sempre
    (fino a 380 px di larghezza: UI-BUG-1); gli altri, quando lo spazio manca, escono interi a partire da sinistra. */
-.right { flex: 0 1 auto; min-width: min-content; display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--sp-8) var(--sp-4); height: var(--hit); overflow: hidden; }
+.right { flex: 0 1 auto; min-width: min-content; display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--sp-8) var(--sp-4); height: var(--hit); overflow: clip; } /* clip e non hidden: non deve poter scorrere, nemmeno per il fuoco (V-1) */
 .right > * { flex: none; }
 .right .win { order: 0; } #btn-help { order: 1; } #btn-settings { order: 2; } #btn-mini { order: 3; } #btn-search { order: 4; } #btn-crt { order: 5; }
 #btn-sound { order: 6; } #btn-demo { order: 7; } #btn-follow { order: 8; } #btn-balloons { order: 9; } #clock { order: 10; } #hookstate { order: 11; }
@@ -453,6 +453,7 @@ body.tiny .podlabel small { display: none; }
 #settings .fbhooks .fbn { display: block; margin: 0; }
 #settings .fbhooks .fbn:empty { display: none; }
 #settings p { line-height: 16px; }
+#settings small { font-size: var(--fs-16); } /* sulla scala: il «small» del browser dava 13,33 px (V-6) */
 /* SALVA sempre a portata di mano, anche in fondo a una lista lunga */
 #settings .save-bar { position: sticky; bottom: calc(-1 * var(--pad)); margin: var(--sp-16) calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: var(--sp-8) var(--pad); background: var(--bg1); border-top: var(--bw-2) solid var(--acc); display: flex; align-items: center; gap: var(--sp-8); }
 #settings .save-bar .dirty { color: var(--orange); }
@@ -738,4 +739,8 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 /* ---------- meno movimento (UI-A11Y-5): chi lo chiede al sistema non vede lampeggi, scosse e scorrimenti ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  /* senza il lampeggio il piano che aspetta un permesso resta rosso, con un «!» (V-7) */
+  #elevator button.wait, #elevator button.wait b, #elevator button.wait small { background: var(--red); color: var(--black); }
+  #elevator button.wait::after { content: '!'; position: absolute; right: 4px; bottom: 4px; font-size: var(--fs-8); line-height: 8px; color: var(--black); }
+  #board tr.wait td { background: var(--plum); }
 }

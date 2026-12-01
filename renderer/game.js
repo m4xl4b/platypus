@@ -502,6 +502,7 @@ function updateBoard() {
     return { s, i, c, col, kind };
   });
   if (boardTab !== 'sessions') return renderBoardTab();
+  tabSig = ''; // tornando a una scheda la si ridisegna: BOTTEGA → SESSIONI → BOTTEGA restava sulle sessioni (V-4)
   const sig = JSON.stringify(rows.map(r => [r.s.id, r.s.project, r.s.title, r.kind, r.c, r.s.main.action, r.s.ended, r.s.history, Math.round((r.s.cost || 0) * 100), alertsOf(r.s).map(a => a.text), wfChip(r.s)]));
   if (sig === boardSig) return;
   boardSig = sig;
@@ -620,8 +621,8 @@ let tabSig = '';
 async function renderBoardTab() {
   if (boardTab === 'costs') await loadCosts(); else if (boardTab === 'bottega') await loadBooks(); else await loadHonors();
   const html = boardTab === 'costs' ? costsHtml() : boardTab === 'bottega' ? booksHtml() : honorsHtml();
-  if (html === tabSig) return;
-  tabSig = html;
+  if (boardTab + '|' + html === tabSig) return;
+  tabSig = boardTab + '|' + html;
   $('#board').innerHTML = boardFrame(html);
   applyDyn($('#board'));
   bindBoardTabs();
@@ -3598,19 +3599,21 @@ function renderWidget() {
     const c = sessionCounts(s); ag += c.agents; busy += c.busy; cost += s.cost || 0;
     for (const a of [s.main, ...s.subs]) if (a.status === 'waiting' && !a.finished) {
       const ap = approvalFor(s.id, a.id);
-      items.push({ s, txt: agentName(a) + (ap ? ': ' + (ap.text || tr('chiede il permesso')) : a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
+      // con una richiesta in sospeso viene prima l'azione (il comando si deve leggere prima di rispondere), poi chi la chiede (V-3)
+      items.push({ s, txt: ap ? (ap.text || tr('chiede il permesso')) + ' · ' + agentName(a) : agentName(a) + (a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
     }
     for (const al of alertsOf(s)) if (al.kind !== 'wait') items.push({ s, txt: al.text, cls: 'a' });
   }
   // 2.17 (UI-BUG-7): nella striscia stanno tre righe. Prima chi aspetta un permesso; il contatore in alto dice quanti aspettano
   // in tutto, e se le righe non ci stanno tutte l'ultima dice quante ne restano fuori (un clic riapre l'ufficio).
   items.sort((a, b) => (b.cls === 'w') - (a.cls === 'w'));
-  const nWait = items.filter(it => it.cls === 'w').length;
+  // il contatore: le richieste a cui si può rispondere da qui; se non ce ne sono, gli agenti che aspettano (V-3)
+  const nWait = items.filter(it => it.ap).length || items.filter(it => it.cls === 'w').length;
   const ROWS = 3, shown = items.length > ROWS ? items.slice(0, ROWS - 1) : items, rest = items.slice(shown.length);
   const restW = rest.filter(it => it.cls === 'w').length, restA = rest.length - restW;
   const more = rest.length ? `<div class="it more ${restW ? 'w' : 'a'}"><span class="tx">${esc([restW ? tr('+{n} in attesa', { n: restW }) : '', restA ? trn('+{n} avviso', '+{n} avvisi', restA) : ''].filter(Boolean).join(' · '))}</span></div>` : '';
   el.innerHTML = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span>${nWait ? `<span class="wt">${tr('ATTESA')} <b>${p2(nWait)}</b></span>` : ''}<button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
-    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}" title="${esc(tr('P{n}', { n: floorNo(it.s.id) }) + ' · ' + it.txt)}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
   el.querySelector('[data-do=full]').onclick = () => toggleWidget(false);
   { const m = el.querySelector('.it.more'); if (m) m.onclick = () => toggleWidget(false); }
   for (const d of el.querySelectorAll('.it[data-i]')) d.onclick = e => {
@@ -3837,6 +3840,15 @@ $('#btn-max').onclick = async () => {
   showMaximized(await window.officeApp.toggleMaximize());
 };
 $('#btn-close').onclick = () => isApp && window.officeApp.close();
+// I pulsanti della barra che non ci stanno vanno a capo e restano fuori vista: non devono prendere il fuoco, se no la
+// barra scorre e PIN, _, [] e X spariscono (V-1). Si ricontrolla quando la barra cambia larghezza.
+{
+  const right = document.querySelector('#titlebar .right');
+  const fitBar = () => { for (const b of right.querySelectorAll('button')) b.inert = b.offsetTop - right.offsetTop >= right.clientHeight; right.scrollTop = 0; };
+  new ResizeObserver(fitBar).observe(right);
+  new ResizeObserver(fitBar).observe(document.getElementById('titlebar'));
+  fitBar();
+}
 window.addEventListener('keydown', e => {
   if (window.arcadeOpen && arcadeOpen()) return; // il cabinato ha i suoi tasti
   if (e.target.closest && e.target.closest('input,select,textarea')) return; // si sta scrivendo

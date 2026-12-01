@@ -65,7 +65,7 @@
 
 /* ---------- permessi ---------- */
 /* che cosa copre SEMPRE, sotto i pulsanti (UI-FLOW-4) */
-.balloon .askhint { display: block; white-space: normal; margin-top: var(--sp-4); padding: var(--sp-2) var(--sp-4); font-size: calc(var(--bubble-font) * 0.85); background: var(--ink); color: var(--navy); }
+.balloon .askhint { display: block; white-space: normal; margin-top: var(--sp-4); padding: var(--sp-2) var(--sp-4); font-size: var(--bubble-font); background: var(--ink); color: var(--navy); } /* sulla scala: era 13,6 px (V-6) */
 #widget .askhint, body.tiny .balloon .askhint { display: none; }
 /* la striscia «N in attesa · piano X» quando chi chiede non è in vista */
 #permstrip {

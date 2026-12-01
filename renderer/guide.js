@@ -181,7 +181,7 @@
       li(kbd('/') + ' ' + kbd('K'), tr('cerca su tutti i piani; Invio apre il primo risultato')) +
       li(kbd('G'), tr('mappa della realtà dell\'agente selezionato, o del capo del piano; G o Esc la chiude')) +
       li(kbd('W'), tr('squadre del piano: workflow, reparti e messaggi tra agenti; W o Esc le chiude')) +
-      li(kbd('[', ']'), tr('scheda prima e dopo: le viste della mappa, le schede del Libro e del tabellone')) +
+      li(kbd('[', ']') + ' ' + kbd(',', '.'), tr('scheda prima e dopo: le viste della mappa, le schede del Libro e del tabellone')) +
       li(kbd('Y') + ' ' + kbd('E') + ' ' + kbd('N'), tr('rispondi al permesso in attesa: sì, sempre, no (se sono più di uno, prima clicca il fumetto)')) +
       li(kbd('B'), tr('tutti i fumetti o solo gli importanti ({name})', { name: N.balloons })) +
       li(kbd('F'), tr('segui chi chiede un permesso ({name})', { name: N.follow })) +
@@ -516,9 +516,11 @@
       return;
     }
     if (e.target.closest && e.target.closest('input,select,textarea')) return; // si sta scrivendo
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // sulla tastiera italiana [ e ] si fanno con AltGr, che arriva come Ctrl+Alt: per quei due tasti va accettato (V-5)
+    const altGr = (e.ctrlKey && e.altKey && !e.metaKey) || (e.getModifierState && e.getModifierState('AltGraph'));
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !(altGr && (e.key === '[' || e.key === ']'))) return;
     const k = e.key.toLowerCase();
-    if (k === '[' || k === ']') { if (tabStep(k === ']' ? 1 : -1)) { e.preventDefault(); e.stopImmediatePropagation(); } return; }
+    if (k === '[' || k === ']' || k === ',' || k === '.') { if (tabStep(k === ']' || k === '.' ? 1 : -1)) { e.preventDefault(); e.stopImmediatePropagation(); } return; }
     if (k === 'y' || k === 'e' || k === 'n') {
       // con un pannello aperto sopra l'ufficio i fumetti non si vedono: niente risposte alla cieca
       const over = (window.worldMapOpen && worldMapOpen()) || (window.teamsOpen && teamsOpen()) || (window.bottegaOpen && bottegaOpen()) || !$('#settings').hidden || !$('#help').hidden || !$('#search').hidden;
