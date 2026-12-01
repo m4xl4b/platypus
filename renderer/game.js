@@ -156,6 +156,8 @@ function toast(msg, ok = true) {
   el.textContent = msg; el.className = ok ? 'ok' : 'ko'; el.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, 3500);
 }
+// MAPPA sulla bacheca del piano (UI-FLOW-5): la mappa della realtà del capo del piano
+function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
 // SQUADRE: workflow, squadre e messaggi tra agenti della sessione (solo se ce ne sono)
 function teamsButton(s) {
   const ti = window.teamsInfo ? teamsInfo(s) : null;
@@ -165,6 +167,7 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
     const r = await api('/api/focus', { sid });
     toast(r.ok ? (r.approx ? tr('Ho portato in primo piano {app} (non sono sicuro della finestra esatta)', { app: r.app || tr('l\'app') }) : tr('Finestra in primo piano: {app}', { app: r.app || '' })) : (r.reason || tr('Non trovata')), r.ok);
@@ -1259,7 +1262,7 @@ function updateFloorLabels() {
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + teamsButton(s) + '</div>' : '<div class="btns">' + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
