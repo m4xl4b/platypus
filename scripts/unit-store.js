@@ -1303,8 +1303,9 @@ async function fieldNameTests(ok) {
 
 module.exports = { run: async ok => { await run(ok); await failureTests(ok); await projectKeyTests(ok); await privacyTests(ok); await collectionsTests(ok); await legacyTests(ok); await bookTests(ok); await historyTests(ok); await retentionTests(ok); await forgetTests(ok); await experimentTests(ok); await historyQueryTests(ok); await searchTests(ok); await demoHistoryTests(ok); await fieldNameTests(ok); } };
 if (require.main === module) {
+  const done = require('./test-guard').untilTheEnd('unit-store');
   let failed = 0;
   module.exports.run((c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) failed++; })
-    .then(() => { console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
+    .then(() => { done(); console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
     .catch(e => { console.error(e); process.exit(1); });
 }

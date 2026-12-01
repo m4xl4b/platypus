@@ -284,8 +284,9 @@ async function run(ok, backend = process.env.PLATYPUS_STORE_BACKEND || 'memory')
 
 module.exports = { run };
 if (require.main === module) {
+  const done = require('./test-guard').untilTheEnd('store-conformance');
   let failed = 0;
   run((c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) failed++; })
-    .then(() => { console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
+    .then(() => { done(); console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
     .catch(e => { console.error(e); process.exit(1); });
 }

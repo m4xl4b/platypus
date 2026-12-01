@@ -586,6 +586,9 @@ module.exports = { run, demoScenario, fakeOllama, wordVec };
 
 if (require.main === module) {
   require('./test-guard').requireTempDataDir('unit-embed'); // mai nei dati veri: solo con PLATYPUS_DATA_DIR in una cartella temporanea
-  let failed = 0;
-  run((cond, msg) => { console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) failed++; }).then(() => process.exit(failed ? 1 : 0));
+  const done = require('./test-guard').untilTheEnd('unit-embed'); // da sola si fermava dopo 11 controlli su 79 con codice 0 (UI-BUG-9)
+  let failed = 0, n = 0;
+  run((cond, msg) => { n++; console.log((cond ? '  ok   ' : '  FAIL ') + msg); if (!cond) failed++; })
+    .then(() => { done(); console.log(failed ? `\n${failed} controlli falliti su ${n}` : `\n${n} controlli. Tutto a posto.`); process.exit(failed ? 1 : 0); })
+    .catch(e => { console.error(e); process.exit(1); });
 }

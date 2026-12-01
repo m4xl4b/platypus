@@ -113,6 +113,24 @@ process.on('exit', code => {
   const i = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'i18n-check.js')], { encoding: 'utf8' });
   ok(i.status === 0, i.stdout.trim());
 
+  // UI-BUG-9: una prova asincrona lanciata da sola non deve uscire con 0 a metà (aspettando un timer con unref)
+  {
+    console.log('prove lanciate da sole');
+    const guard = JSON.stringify(path.join(__dirname, 'test-guard.js'));
+    const alone = body => spawnSync(process.execPath, ['-e', `const done = require(${guard}).untilTheEnd('prova', 400); ${body}`], { encoding: 'utf8', timeout: 20000 });
+    const hung = alone('new Promise(() => {}).then(done);'); // non arriva mai: allo scadere del tempo massimo è un errore
+    const half = alone('new Promise(r => setTimeout(r, 50).unref()).then(() => { done(); process.exit(0); });');
+    const bare = spawnSync(process.execPath, ['-e', 'new Promise(r => setTimeout(r, 50).unref()).then(() => console.log("fine"));'], { encoding: 'utf8' });
+    ok(bare.status === 0 && !/fine/.test(bare.stdout), 'da sola, senza guardia: Node esce con 0 prima della fine (il falso verde di UI-BUG-9)');
+    ok(half.status === 0, 'da sola, con la guardia: un timer con unref viene aspettato e la prova arriva in fondo');
+    ok(hung.status === 1 && /fermate prima della fine/.test(hung.stderr), 'da sola, con la guardia: una promessa che non arriva mai è un errore, non un verde');
+    const asyncAlone = fs.readdirSync(__dirname).filter(n => /^(unit-|store-conformance).*\.js$/.test(n)).filter(n => {
+      const t = fs.readFileSync(path.join(__dirname, n), 'utf8');
+      return /require\.main === module/.test(t) && /^async function run\(/m.test(t) && !/untilTheEnd\(/.test(t);
+    });
+    ok(!asyncAlone.length, 'tutte le prove asincrone che si lanciano da sole usano la guardia' + (asyncAlone.length ? ': mancano ' + asyncAlone.join(', ') : ''));
+  }
+
   require('./unit-test').run(ok);
   require('./unit-claudemd').run(ok);
   require('./unit-surprise').run(ok);

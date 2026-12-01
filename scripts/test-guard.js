@@ -38,4 +38,22 @@ function requireTempDataDir(name) {
   process.exit(2);
 }
 
-module.exports = { requireTempDataDir, whyNot };
+// Per le prove asincrone lanciate da sole (node scripts/unit-embed.js): aspettano anche timer che il motore non tiene
+// accesi (unref), e se nient'altro tiene vivo il processo Node esce da solo con codice 0 a metà: un falso "tutto bene"
+// (UI-BUG-9). Come in smoke-test.js: un timer acceso fino alla fine, e uscire prima della fine è un errore.
+// Una promessa che non arriva proprio mai, con il timer acceso, terrebbe il processo fermo per sempre: dopo maxMs
+// si esce con errore.
+// → la funzione da chiamare quando le prove sono finite davvero
+function untilTheEnd(name, maxMs = 10 * 60000) {
+  let finished = false;
+  const stopped = () => console.error(`\n[${name || 'prove'}] le prove si sono fermate prima della fine: qualcosa aspettava una promessa che non arriva mai.`);
+  const keepAlive = setTimeout(() => { finished = true; stopped(); process.exit(1); }, maxMs);
+  process.on('exit', code => {
+    if (finished || code) return;
+    stopped();
+    process.exitCode = 1;
+  });
+  return () => { finished = true; clearTimeout(keepAlive); };
+}
+
+module.exports = { requireTempDataDir, whyNot, untilTheEnd };
