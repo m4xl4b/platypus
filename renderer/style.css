@@ -714,6 +714,9 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
   #worldmap .wm-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   #teams .ph { grid-template-columns: 1fr 1.4fr auto; } #teams .pc { display: none; }
 }
+/* sotto i 660 px il tabellone scorreva di lato (46 px a 600): via l'origine, e sotto i 580 anche i compiti fatti */
+@media (max-width: 660px) { #board .c-kind { display: none; } }
+@media (max-width: 580px) { #board .c-done { display: none; } }
 @media (max-width: 520px) { #bottega .hist .hrow { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .logo { font-size: var(--fs-8); } }
 

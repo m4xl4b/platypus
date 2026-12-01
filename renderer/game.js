@@ -506,15 +506,15 @@ function updateBoard() {
   const tot = rows.reduce((t, r) => ({ a: t.a + r.c.agents, b: t.b + r.c.busy, w: t.w + r.c.wait, d: t.d + r.c.done }), { a: 0, b: 0, w: 0, d: 0 });
   $('#board').innerHTML = boardFrame(
     `<h2>${tr('TABELLONE SESSIONI')} <span>${trn('{n} PIANO', '{n} PIANI', list.length, { n: p2(list.length) })} · ${trn('{n} AGENTE', '{n} AGENTI', tot.a, { n: p2(tot.a) })} · ${tr('{n} AL LAVORO', { n: p2(tot.b) })}${tot.w ? ' · ' + tr('{n} IN ATTESA', { n: p2(tot.w) }) : ''}</span></h2>` +
-    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th>${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th>${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
+    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th>${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th class="c-done">${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
       rows.map((r, j) => (rows.some(x => x.s.wing === 'cowork') && (j === 0 || rows[j - 1].s.wing !== r.s.wing)
           ? `<tr class="sec"><td colspan="11">${r.s.wing === 'cowork' ? 'COWORK' : 'CLAUDE CODE'}</td></tr>` : '') +
         `<tr data-sid="${esc(r.s.id)}" class="${r.c.wait ? 'wait' : ''}">` +
         `<td class="fl" data-bg="${r.col}">${r.i + 1}</td>` +
         `<td class="proj">${esc(projName(r.s))}${r.s.demo ? ' [DEMO]' : ''}${wfChip(r.s)}<small>${esc(r.s.wing === 'cowork' ? r.s.project : (r.s.title || ''))}</small></td>` +
-        `<td><span class="kind ${kindCls(r.kind)}">${KIND_LABEL[r.kind]}</span></td>` +
+        `<td class="c-kind"><span class="kind ${kindCls(r.kind)}">${KIND_LABEL[r.kind]}</span></td>` +
         `<td class="num">${p2(r.c.agents)}</td><td class="num">${p2(r.c.busy)}</td>` +
-        `<td class="num${r.c.wait ? ' w' : ''}">${p2(r.c.wait)}</td><td class="num">${p2(r.c.done)}</td>` +
+        `<td class="num${r.c.wait ? ' w' : ''}">${p2(r.c.wait)}</td><td class="num c-done">${p2(r.c.done)}</td>` +
         `<td class="num cost ${costClass(r.s.cost)}">${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
         `<td class="c-hist">${historySvg(r.s.history, 120, 22)}</td>` +
         `<td class="act c-act">${esc(r.s.main.action)}</td></tr>`).join('') +
