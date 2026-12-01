@@ -95,7 +95,8 @@
       try { await navigator.clipboard.writeText(cmd); toast(tr('Comando copiato: incollalo in un terminale.')); }
       catch { toast(tr('Non riesco a copiare: il comando è {cmd}', { cmd }), false); }
     };
-    d.querySelector('[data-g=close]').focus();
+    d.querySelector('[data-g=close]').focus({ preventScroll: true }); // senza scorrere: in una finestra bassa il titolo restava nascosto (V-7)
+    d.scrollTop = 0;
   }
 
   // HOOK ON / HOOK OFF nella barra: si clicca e si raggiunge con Tab
@@ -263,7 +264,7 @@
           '<p>' + esc(tr('Serve il filo con Claude Code, gli hook: lo stato è HOOK ON / HOOK OFF nella barra in alto, e un clic spiega come collegarli.')) + '</p>',
       },
       {
-        title: tr('LA MAPPA DELLA REALTÀ'), target: () => firstShown('#overlay button[data-do="map"]'),
+        title: tr('LA MAPPA DELLA REALTÀ'), target: () => firstShown('#overlay button[data-do="map"]', '#elevator'), // dall'atrio il pulsante MAPPA non c'è: si indica la colonna dei piani (V-7)
         html: '<p>' + esc(tr('Che cosa sa un agente e come sta lavorando. Si apre con MAPPA sulla bacheca del piano, dalla scheda di un agente o con il tasto G. Ha quattro viste, e si passa dall\'una all\'altra con [ e ]:')) + '</p><ul>' +
           '<li><b>' + esc(tr('DOVE LAVORA')) + '</b> ' + esc(tr('il territorio (i file che conosce, il resto è nebbia) e la traiettoria.')) + '</li>' +
           '<li><b>' + esc(tr('COSA HA IN TESTA')) + '</b> ' + esc(tr('qui c\'è la bolla del contesto, con la stella polare che dice se resta sul compito.')) + '</li>' +
@@ -552,17 +553,38 @@
   // l'aveva aperto. Un solo aiuto per tutti: guarda l'attributo hidden, così non serve toccare ogni apri/chiudi.
   const PANELS = ['settings', 'help', 'worldmap', 'bottega', 'teams', 'info', 'roomlist', 'search'];
   const openers = new Map();
+  // Il Libro, le squadre e l'elenco della sala si ridisegnano da soli ogni pochi secondi, e il fuoco che era su un loro
+  // comando sparisce con lui: finché il pannello è aperto e il fuoco era lì, torna sul primo comando.
+  const kept = new WeakSet();
+  let lastPanel = null;
+  const firstIn = el => [...el.querySelectorAll('.x, button, input, select, [tabindex="0"]')].find(shown);
+  function keepFocus(el) {
+    if (kept.has(el)) return;
+    kept.add(el);
+    new MutationObserver(() => {
+      if (el.hidden || lastPanel !== el.id || tour || hookDlg) return;
+      const act = document.activeElement;
+      if (act && act !== document.body && act !== openers.get(el.id)) return; // perso, o ancora su chi ha aperto (il Libro arriva dopo)
+      kbRows(el);
+      const first = firstIn(el);
+      if (first) first.focus({ preventScroll: true });
+    }).observe(el, { childList: true, subtree: true });
+  }
   function panelFocus(el) {
     if (tour || hookDlg) return; // il giro e la finestra degli hook gestiscono il fuoco da soli
     const act = document.activeElement;
     if (!el.hidden) {
       if (el.contains(act)) return; // ci ha già pensato il pannello (la ricerca mette il fuoco nel suo campo)
       openers.set(el.id, act && act !== document.body ? act : null);
-      const first = [...el.querySelectorAll('.x, button, input, select, [tabindex="0"]')].find(shown);
+      kbRows(el); // le righe dell'elenco della sala devono essere già raggiungibili
+      keepFocus(el);
+      lastPanel = el.id;
+      const first = firstIn(el);
       if (first) first.focus({ preventScroll: true });
     } else {
       const back = openers.get(el.id);
       openers.delete(el.id);
+      if (lastPanel === el.id) lastPanel = null;
       if ((!act || act === document.body || el.contains(act)) && back && back.isConnected && shown(back)) back.focus({ preventScroll: true });
     }
   }
@@ -582,10 +604,10 @@
     }
   }
   function watchPanels() {
-    for (const id of PANELS) {
-      const el = document.getElementById(id);
-      if (el) new MutationObserver(() => panelFocus(el)).observe(el, { attributes: true, attributeFilter: ['hidden'] });
-    }
+    // un solo osservatore sull'attributo hidden di tutta la pagina: il Libro e le squadre nascono alla prima apertura,
+    // e all'avvio non ci sono ancora
+    new MutationObserver(list => { for (const m of list) if (PANELS.includes(m.target.id)) panelFocus(m.target); })
+      .observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true });
     for (const id of ['board', 'archive', 'roomlist', 'search', 'widget']) {
       const box = document.getElementById(id);
       if (!box) continue;
@@ -593,6 +615,8 @@
       new MutationObserver(() => kbRows(box)).observe(box, { childList: true, subtree: true });
     }
     document.addEventListener('focusin', e => {
+      const p = e.target.closest && e.target.closest(PANELS.map(id => '#' + id).join(','));
+      lastPanel = p ? p.id : null;
       const r = e.target.closest && e.target.closest('#board tr[tabindex], #archive tr[tabindex]');
       lastRow = r ? { box: r.closest('#board, #archive').id, key: r.dataset.sid || r.dataset.book || r.dataset.key } : null;
     });

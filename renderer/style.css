@@ -614,6 +614,7 @@ body.tiny .podlabel small { display: none; }
 /* scheda PAURE (2.14, R9): ogni livello ha il suo segno oltre al colore */
 #bottega .fear h4 { margin: var(--sp-16) 0 var(--sp-4); }
 #bottega .lv { background: var(--orange); }
+#bottega .lv b { color: inherit; } /* il conteggio nel timbro: lo stesso inchiostro dell'etichetta, non giallo su rosso o su arancio (V-2) */
 #bottega .lv.lv2 { background: var(--red); }
 #bottega .lv.lv3 { background: var(--black); color: var(--yellow); box-shadow: 0 0 0 2px var(--red); }
 #bottega .frules { width: 100%; border-collapse: collapse; } #bottega .frules th { text-align: left; color: var(--dim); }
@@ -733,6 +734,13 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 /* sotto i 660 px il tabellone scorreva di lato (46 px a 600): via l'origine, e sotto i 580 anche i compiti fatti */
 @media (max-width: 660px) { #board .c-kind { display: none; } }
 @media (max-width: 580px) { #board .c-done { display: none; } }
+@media (max-width: 520px) { #board .c-busy { display: none; } }
+/* l'archivio a 800 px scorreva di lato in italiano: via l'origine nelle finestre strette */
+@media (max-width: 900px) { #archive .c-kind { display: none; } }
+/* in una finestra bassa la colonna dei piani non ci stava (ARCHIVIO fuori vista a 800×500): pulsanti senza la riga del nome */
+@media (max-height: 560px) { #elevator { gap: var(--sp-4); padding: var(--sp-4); } #elevator button small { display: none; } #elevator .disp { padding: var(--sp-4) 0; } }
+/* la mappa in una finestra stretta: ogni asse ha la sua riga, così il menu si legge intero (UI-I18N-6) */
+@media (max-width: 1000px) { #worldmap .wm-axes label { flex: 1 1 100%; } }
 @media (max-width: 520px) { #bottega .hist .hrow { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .logo { font-size: var(--fs-8); } }
 

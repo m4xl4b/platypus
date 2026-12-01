@@ -40,7 +40,8 @@
 @media (max-width: 560px) { #guide .g-btnlist { columns: 1; } }
 
 /* ---------- il filo con Claude Code ---------- */
-.g-dialog { position: absolute; inset: 0; z-index: 6000; background: var(--veil); display: flex; align-items: center; justify-content: center; }
+.g-dialog { position: absolute; inset: 0; z-index: 6000; background: var(--veil); display: flex; overflow: auto; }
+.g-dialog > * { margin: auto; } /* al centro se ci sta; se è più alta della finestra parte dall'alto e scorre, con il titolo in vista (V-7) */
 .g-dialog .g-card { position: relative; width: 500px; max-height: calc(100% - 16px); border-color: var(--green); }
 .g-dialog h3 { color: var(--green); margin-top: 0; }
 .g-dialog h4 { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--yellow); margin: var(--sp-8) 0 var(--sp-4); }

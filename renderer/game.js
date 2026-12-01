@@ -372,14 +372,14 @@ function renderArchive() {
   archiveSig = sig;
   const el = $('#archive');
   el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>`, false) +
-    (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
+    (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
     list.map(x => {
       const kind = x.kind || 'unknown';
       const name = kind === 'cowork' ? (x.title || x.project) : x.project;
       return `<tr data-key="${esc(x.key)}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
-        `<td><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
+        `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
         `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
         `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
@@ -509,14 +509,14 @@ function updateBoard() {
   const tot = rows.reduce((t, r) => ({ a: t.a + r.c.agents, b: t.b + r.c.busy, w: t.w + r.c.wait, d: t.d + r.c.done }), { a: 0, b: 0, w: 0, d: 0 });
   $('#board').innerHTML = boardFrame(
     `<h2>${tr('TABELLONE SESSIONI')} <span>${trn('{n} PIANO', '{n} PIANI', list.length, { n: p2(list.length) })} · ${trn('{n} AGENTE', '{n} AGENTI', tot.a, { n: p2(tot.a) })} · ${tr('{n} AL LAVORO', { n: p2(tot.b) })}${tot.w ? ' · ' + tr('{n} IN ATTESA', { n: p2(tot.w) }) : ''}</span></h2>` +
-    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th>${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th class="c-done">${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
+    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th class="c-busy">${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th class="c-done">${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
       rows.map((r, j) => (rows.some(x => x.s.wing === 'cowork') && (j === 0 || rows[j - 1].s.wing !== r.s.wing)
           ? `<tr class="sec"><td colspan="11">${r.s.wing === 'cowork' ? 'COWORK' : 'CLAUDE CODE'}</td></tr>` : '') +
         `<tr data-sid="${esc(r.s.id)}" class="${r.c.wait ? 'wait' : ''}">` +
         `<td class="fl" data-bg="${r.col}">${r.i + 1}</td>` +
         `<td class="proj">${esc(projName(r.s))}${r.s.demo ? ' [DEMO]' : ''}${wfChip(r.s)}<small>${esc(r.s.wing === 'cowork' ? r.s.project : (r.s.title || ''))}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(r.kind)}">${KIND_LABEL[r.kind]}</span></td>` +
-        `<td class="num">${p2(r.c.agents)}</td><td class="num">${p2(r.c.busy)}</td>` +
+        `<td class="num">${p2(r.c.agents)}</td><td class="num c-busy">${p2(r.c.busy)}</td>` +
         `<td class="num${r.c.wait ? ' w' : ''}">${p2(r.c.wait)}</td><td class="num c-done">${p2(r.c.done)}</td>` +
         `<td class="num cost ${costClass(r.s.cost)}">${overMark(r.s.cost)}${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
         `<td class="c-hist">${historySvg(r.s.history, 120, 22)}</td>` +
@@ -707,7 +707,7 @@ function drawLobby(t) {
   drawDecor(16, H - 40); drawDecor(W - 32, H - 40);
   if (receptionist) drawChar(receptionist, t);
   drawEmployeePortrait(t);
-  drawDoor(door, 'RELAX', C.green, t);
+  drawDoor(door, tr('RELAX'), C.green, t);
   const dx = cx - 48, dy = H - 30;
   R(dx, dy, 96, 6, C.peach); R(dx, dy + 6, 96, 18, C.brown); R(dx + 4, dy + 9, 88, 1, C.brown);
   pixText('RECEPTION', dx + 30, dy + 13, C.yellow, 4);
@@ -987,7 +987,7 @@ function drawRelax(t) {
   R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.tint.panel);
   pixText(name, cx - tw / 2, 2, Math.sin(t / 800) > -0.96 ? C.orange : C.dgrey, 7);
   drawDoor(relax.door, tr('ATRIO'), C.yellow, t);
-  R(bx + 5, 28, 25, 9, C.black); pixText('RELAX', bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : C.plum, 4);
+  R(bx + 5, 28, 25, 9, C.black); pixText(tr('RELAX'), bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : C.plum, 4);
   drawClock(bx + 150, 32);
   drawKitchen(t);
   for (const s of relax.sofas) drawSofaBack(s);
@@ -3604,6 +3604,16 @@ function renderWidget() {
     }
     for (const al of alertsOf(s)) if (al.kind !== 'wait') items.push({ s, txt: al.text, cls: 'a' });
   }
+  // Le richieste in sospeso che il giro qui sopra non ha visto: la seconda e le successive dello stesso agente, e quelle
+  // di un agente che il transcript non dà ancora «in attesa». Prima il contatore contava gli agenti in attesa, non le
+  // richieste: con sei richieste in sospeso diceva 4 o 2 secondo il momento della demo (V-3).
+  if (viewSid !== 'replay') for (const x of (snap && snap.approvals) || []) {
+    if (answered.has(x.id) || items.some(it => it.ap && it.ap.id === x.id)) continue;
+    const s = sessionById(x.sid);
+    if (!s) continue;
+    const ag = x.agentId === 'main' ? s.main : s.subs.find(y => y.id === x.agentId);
+    items.push({ s, txt: (x.text || tr('chiede il permesso')) + (ag ? ' · ' + agentName(ag) : ''), cls: 'w', ap: x });
+  }
   // 2.17 (UI-BUG-7): nella striscia stanno tre righe. Prima chi aspetta un permesso; il contatore in alto dice quanti aspettano
   // in tutto, e se le righe non ci stanno tutte l'ultima dice quante ne restano fuori (un clic riapre l'ufficio).
   items.sort((a, b) => (b.cls === 'w') - (a.cls === 'w'));
@@ -3819,6 +3829,10 @@ function toggleSettings() {
     if (r && r.budgetUSD != null) { snap.settings = r; dress.t = -1e9; toast(tr('Opzioni salvate')); box.hidden = true; boardSig = ''; reconcile(); } else toast(tr('Non sono riuscito a salvare'), false);
   };
   if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
+  { // la sezione aggiunta da guide.js arriva dopo l'indice: ci va messa a mano (V-7)
+    const lg = box.querySelector('.g-opts > legend');
+    if (lg && !sections.includes(lg)) { sections.push(lg); const o = document.createElement('option'); o.value = String(sections.length - 1); o.textContent = lg.textContent; nav.firstChild.appendChild(o); }
+  }
   box.hidden = false;
 }
 $('#btn-settings').onclick = toggleSettings;
