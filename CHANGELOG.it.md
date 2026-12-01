@@ -4,6 +4,35 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.17.0: una mano sola
+
+Platypus è cresciuto un pezzo alla volta: l'ufficio, la mappa, il Libro, il Nonno, le opzioni. La 2.17 guarda tutto con occhi nuovi e gli dà una mano sola. L'ufficio è lo stesso ufficio anni 80 in pixel art; è più ordinato, più leggibile, e ci si orienta meglio. Una squadra di revisori ha passato 54 schermate in due lingue e quattro dimensioni di finestra, e quello che ha trovato è sistemato qui.
+
+- **Un solo aspetto.** Ogni colore viene dagli stessi sedici, più tre scuri per gli sfondi (il legno, la trama e il cielo ne tengono qualcuno loro). Il font a pixel si usa solo a 8 e 16 px, dove è nitido; il testo da leggere è più grande; niente è più piccolo di 8 px. «finito» non si legge più «fnito»: il font del testo univa «fi» e «ff».
+- **Una sola famiglia di pannelli.** La mappa, il Libro, le opzioni, l'aiuto, la scheda dell'agente, le SQUADRE e l'archivio hanno la stessa cornice, la stessa riga del titolo, lo stesso pulsante di chiusura vero da 24 px, lo stesso tipo di schede e di pulsanti. Ognuno tiene il suo colore, come prima: verde la mappa, marrone il Libro, rosa l'aiuto.
+- **Lampade sulle scrivanie.** Una pozza di luce attorno a ogni scrivania occupata e il bagliore dei monitor: si vedono quando la sera l'ufficio abbassa le luci. Non costano niente di misurabile.
+- **Una barra del titolo che ci sta.** In una finestra stretta i contatori e i pulsanti che non entrano escono interi, mai tagliati a metà, e i pulsanti della finestra restano raggiungibili fino a 380 px. Il tabellone dell'atrio usa tutta la larghezza di una finestra grande e non scorre più di lato.
+- **Un giro guidato al primo avvio**: cinque passi (piani e personaggi, permessi, la mappa e dove sta la bolla, il Libro, i pulsanti della barra con i loro tasti). Si può saltare, e rifare da **?**, dalle opzioni o dall'atrio vuoto.
+- **L'aiuto dice tutto**: ogni tasto, e che cosa vogliono dire i segni (timbri, sudore, cicatrici, vestiti, età e mantelli, il Nonno, il gatto, le Risorse umane, il collega fastidioso).
+- **La mappa della realtà si trova e si legge meglio.** Un pulsante **MAPPA** sulla bacheca del piano, accanto a LIBRO e SQUADRE. Le quattro viste hanno nomi semplici, con i vecchi sotto e una riga che dice a che cosa serve ognuna: **DOVE LAVORA** (territorio e traiettoria), **COSA HA IN TESTA** (bolla e stella polare), **DICE IL VERO?** (mappa contro territorio), **SORPRESE**.
+- **Un permesso a cui si può sempre rispondere.** Il fumetto che chiede resta dentro la vista. Quando l'agente è fuori vista o su un altro piano, una striscia dice quanti aspettano e ti ci porta. Da tastiera: **Y** sì, **E** sempre, **N** no. Sotto SEMPRE una riga dice che cosa vuol dire: che cosa copre «sempre» lo decide Claude Code, non Platypus (il vecchio «in questa sessione» non era esatto). La spiegazione lunga di un rischio si ferma a tre righe, e ogni livello ha il suo segno (**!**, **!!**, **!!!**) oltre al colore.
+- **Gli hook dalla finestra.** HOOK ON / OFF si vede anche in finestre più strette, e un clic spiega che cosa sono gli hook e come collegarli. Lo dice anche l'atrio vuoto.
+- **Opzioni**: un titolo che resta fermo, un elenco «vai alla sezione», caselle disegnate a pixel, menu a tendina non più tagliati.
+- **Modalità mini.** Uscendo, la finestra torna esattamente com'era, massimizzata compresa, in tutti e due i gusci; in Electron la finestra non cresce più di un paio di pixel a ogni andata e ritorno (o a ogni spostamento) su uno schermo scalato al 125%. La striscia mostra prima chi aspetta, l'azione prima del nome, quanti aspettano e quanti altri non ci stanno.
+- **Il gatto ha una vita.** Lasciava la sala creativa solo per un agente bloccato o che continuava a sbagliare, quindi nelle sessioni vere sembrava dormire per sempre. Ora ogni qualche minuto si sveglia, va alla scrivania di qualcuno, resta un po' e torna a dormire. Gli agenti in difficoltà vengono sempre prima, e torna indietro se la difficoltà finisce mentre cammina.
+- **Il meteo anche a batteria.** Pioggia, neve, sole e nuvole che si muovono restano alle finestre con il risparmio energetico, a un passo più lento. Coriandoli e altre decorazioni continuano a riposare.
+- **Per tastiera e lettore di schermo.** Un anello di fuoco visibile; il fuoco entra in un pannello quando si apre e torna indietro quando si chiude; le righe del tabellone, della ricerca e della striscia mini si aprono con Invio; **[** e **]** (oppure **,** e **.**, più comodi sulla tastiera italiana) passano tra schede e viste; una nuova richiesta di permesso viene annunciata; il contrasto del testo è almeno 4,5:1. Se il sistema chiede meno movimento, lampeggi e decorazioni si fermano e l'ufficio disegna a 15 fotogrammi al secondo.
+- **Italiano e inglese.** Gli errori del motore sono detti nella lingua dell'ufficio e dicono che cosa fare («Ollama non risponde: avvialo…»), singolare e plurale concordano, l'inglese usa un nome solo per ogni cosa.
+- **Correzioni più piccole**: il ticker dimentica le righe della demo quando la demo si spegne; le schede dell'atrio si riaprono dopo un avanti e indietro; l'archivio ha le sue piastrelle; gli stati vuoti dicono che cosa fare.
+- **Sicurezza**: le pagine non ammettono più stili in linea (`style-src 'self'` nella content security policy; SEC-XSS-3 della revisione di sicurezza).
+- **Per chi sviluppa:**
+  - colori, misure, spazi e durate stanno in `renderer/tokens.css` e `renderer/palette.js`; `npm test` fallisce per un colore scritto altrove, per uno stile in linea, e se un font perde le maiuscole accentate dell'italiano;
+  - `node scripts/tour.js` porta l'ufficio in 54 stati con la demo e fotografa ognuno in quattro dimensioni e due lingue, con un foglio di provini (`--only`, `--day`, `--root` per un altro worktree);
+  - `npm test` ora esegue il gatto vero su un piano finto, le misure della modalità mini su una finestra finta e l'intestazione della content security policy; una prova lanciata da sola non può più finire prima e sembrare verde; `PLATYPUS_TEST_PORT` sceglie la porta delle prove;
+  - le segnalazioni della revisione sono in `docs/plans/2.17-visual-findings.md`, con le immagini prima e dopo in `docs/review/2.17/`.
+
+**Che cosa cambia rispetto a quello a cui eri abituato**: la striscia mini mostra tre righe invece di quattro (più i conteggi); il titolo dell'atrio sta sopra le schede; il pannello delle opzioni è più largo; i numeri del tabellone sono allineati a sinistra; gli angoli scuri dell'effetto CRT non ci sono più (le righe restano); le voci fatte sulla lavagna sono grigie; le viste della mappa hanno nomi nuovi.
+
 ## 2.16.0: più leggero
 
 Un ufficio in pixel art non dovrebbe tenere occupato un computer. La 2.16 non aggiunge quasi niente che si veda: fa le stesse cose con molto meno. L'ufficio ora usa una frazione della CPU che usava, un po' meno memoria e un decimo del traffico tra il motore e la finestra; e una nuova modalità di risparmio energetico lo alleggerisce ancora nella modalità mini e a batteria.

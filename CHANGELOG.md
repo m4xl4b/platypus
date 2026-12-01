@@ -4,6 +4,35 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.17.0: one hand
+
+Platypus grew one piece at a time: the office, the map, the Book, Grandpa, the options. 2.17 looks at all of it with a fresh eye and gives it one hand. The office is the same 80s pixel-art office; it is tidier, easier to read and easier to find your way in. A team of reviewers went through 54 screens in two languages and four window sizes, and what they found is fixed here.
+
+- **One look.** Every colour now comes from the same sixteen, plus three dark tints for the backgrounds (the wood, the weave and the sky keep a few of their own). The pixel font is used only at 8 and 16 px, where it is sharp; running text is larger; nothing is smaller than 8 px. "finito" no longer reads "fnito": the text font was joining "fi" and "ff".
+- **One family of panels.** The map, the Book, the options, the help, the agent card, TEAMS and the archive share one frame, one title row, one real close button of 24 px, one kind of tab and one kind of button. Each keeps its own colour, as before: green for the map, brown for the Book, pink for the help.
+- **Desk lamps.** A pool of light around each occupied desk and a glow from the monitors: you see them when the office dims its lights in the evening. They cost nothing measurable.
+- **A title bar that fits.** In a narrow window the counters and the buttons that do not fit leave whole, never cut in half, and the window buttons stay reachable down to 380 px. The lobby board uses the whole width of a wide window and no longer scrolls sideways.
+- **A guided tour on first start**: five steps (floors and characters, permissions, the map and where the bubble is, the Book, the buttons of the title bar with their keys). You can skip it, and start it again from **?**, from the options or from the empty lobby.
+- **The help says everything**: every key, and what the signs mean (stamps, sweat, scars, outfits, age and capes, Grandpa, the cat, HR, the pest).
+- **The map of reality is easier to find and to read.** A **MAP** button on the floor's notice board, next to BOOK and TEAMS. The four views have plain names, with the old ones underneath and a line that says what each is for: **WHERE IT WORKS** (territory and trajectory), **WHAT'S ON ITS MIND** (bubble and north star), **IS IT TRUE?** (map versus territory), **SURPRISES**.
+- **A permission you can always answer.** The balloon that asks stays inside the view. When the agent is out of sight or on another floor, a strip says how many are waiting and takes you there. From the keyboard: **Y** yes, **E** always, **N** no. Under ALWAYS a line says what it means: Claude Code decides what "always" covers, not Platypus (the old "for this session" was not exact). The long explanation of a risk is cut to three lines, and each level has its own mark (**!**, **!!**, **!!!**) besides its colour.
+- **Hooks from the window.** HOOK ON / OFF is visible in narrower windows too, and a click on it explains what the hooks are and how to connect them. The empty lobby says it as well.
+- **Options**: a title that stays in place, a "go to section" list, checkboxes drawn in pixels, selects that are no longer cut.
+- **Mini mode.** Leaving it puts the window back exactly as it was, maximised included, in both shells; in Electron the window no longer grows by a couple of pixels at every round trip (or every time it is moved) on a display scaled to 125%. The strip shows who waits first, the action before the name, how many are waiting and how many more do not fit.
+- **The cat has a life.** It used to leave the creative room only for an agent that was stuck or kept failing, so in real sessions it looked asleep for ever. Now every few minutes it wakes, walks to someone's desk, stays a little and goes back to sleep. Agents in trouble still come first, and it turns back if the trouble ends while it walks.
+- **Weather on battery too.** Rain, snow, sun and moving clouds stay at the windows in energy saving, at a slower pace. Confetti and the other decorations still rest.
+- **For keyboard and screen reader.** A visible focus ring; focus goes into a panel when it opens and back when it closes; the rows of the lobby board, the search and the mini strip can be opened with Enter; **[** and **]** (or **,** and **.**, easier on an Italian keyboard) move between tabs and views; a new permission request is announced; text contrast is at least 4.5:1. If the system asks for reduced motion, blinking and decorations stop and the office draws at 15 frames per second.
+- **English and Italian.** Engine errors are said in the language of the office and say what to do ("Ollama is not answering: start it…"), singular and plural agree, the English uses one name for each thing.
+- **Smaller fixes**: the ticker forgets the demo's lines when the demo stops; the lobby tabs open again after going back and forth; the archive has its tiles; the empty states say what to do.
+- **Security**: the pages no longer allow inline styles (`style-src 'self'` in the content security policy; SEC-XSS-3 of the security review).
+- **For developers:**
+  - colours, sizes, spacing and durations live in `renderer/tokens.css` and `renderer/palette.js`; `npm test` fails on a colour written elsewhere, on an inline style, and if a font loses the Italian accented capitals;
+  - `node scripts/tour.js` takes the office through 54 states with the demo and photographs each in four sizes and two languages, with a contact sheet (`--only`, `--day`, `--root` for another worktree);
+  - `npm test` now runs the real cat on a fake floor, the mini-mode bounds on a fake window and the header of the content security policy; a test run alone can no longer end early and look green; `PLATYPUS_TEST_PORT` chooses the port of the tests;
+  - the review's findings are in `docs/plans/2.17-visual-findings.md`, with before-and-after pictures in `docs/review/2.17/`.
+
+**What changes in what you were used to**: the mini strip shows three rows instead of four (plus the counts); the lobby title is above the tabs; the options panel is wider; the numbers on the board are aligned to the left; the dark corners of the CRT effect are gone (the scanlines stay); done items on the whiteboard are grey; the map views have new names.
+
 ## 2.16.0: lighter
 
 A pixel-art office should not keep a computer busy. 2.16 adds almost nothing you can see: it does the same with much less. The office now uses a fraction of the CPU it used, a little less memory, and a tenth of the traffic between the engine and the window; and a new energy-saving mode lightens it further in mini mode and on battery.

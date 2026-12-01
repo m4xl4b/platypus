@@ -96,7 +96,7 @@ const STATES = [
   { name: 'nonno-irreversible', group: 'characters', what: 'the Nonno with the IRREVERSIBILE stamp (queued level-3 fear)',
     js: `(async () => { __T.clean(); await ${GO(PROJ.portale)}; const c = [...chars.values()].find(c => !c.npc && c.phase === 'seated');
       fearState.queue.push({ sid: viewSid, agent: c.id, at: performance.now(), f: { id: 'tour', level: 3, shape: 'git push origin main', reasons: [tr('spinge sul branch principale')], advice: [] } }); return true; })()`,
-    until: `__T.center([...document.querySelectorAll('.balloon.st-npc')].find(b => /IRREVERSIB/.test(b.textContent)))`, timeout: 40000, settle: 500, resizeSettle: 450,
+    until: `__T.center([...document.querySelectorAll('.balloon.st-npc')].find(b => /IRREVERSIB/.test(b.textContent)))`, timeout: 75000, settle: 500, resizeSettle: 450,
     afterResize: `__T.center([...document.querySelectorAll('.balloon.st-npc')].find(b => /IRREVERSIB/.test(b.textContent)))` },
 
   // ---- mappa della realtà, le quattro viste (mind = bolla e stella polare)

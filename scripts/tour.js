@@ -6,7 +6,7 @@
 //   node scripts/tour.js [opzioni]
 //     --out DIR        dove scrivere (predefinito .review/tour-<data>-<ora>)
 //     --langs it,en    lingue (predefinito it,en): un avvio di Electron per lingua
-//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito tutte):
+//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito queste quattro) e doc (1280×760, per i documenti):
 //                      small 800×500, mid 980×620, big 1920×1080, hidpi 980×620 a 2×
 //     --only A,B       solo questi stati (nomi o prefissi, es. --only map,book-history)
 //     --list           elenca gli stati e esce
@@ -37,6 +37,7 @@ const SIZES = {
   mid: { w: 980, h: 620, dpr: 1, label: '980×620' },
   big: { w: 1920, h: 1080, dpr: 1, label: '1920×1080' },
   hidpi: { w: 980, h: 620, dpr: 2, label: '980×620 @2×' },
+  doc: { w: 1280, h: 760, dpr: 1, label: '1280×760 (immagini dei documenti)' }, // solo se chiesta con --sizes doc
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -44,7 +45,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function parseArgs(argv) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES), only: null, port: 47900, root: ROOT };
+  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES).filter(k => k !== 'doc'), only: null, port: 47900, root: ROOT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--out') o.out = path.resolve(next());
