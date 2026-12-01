@@ -190,6 +190,10 @@ async function runLang(lang, states, o, shots) {
     const base = `http://127.0.0.1:${o.port}/`;
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    // il giro guidato del primo avvio (2.17, V5) coprirebbe ogni foto: lo si segna come già visto, anche dopo ogni ricarica
+    const SEEN = "try { localStorage.setItem('ao.tourSeen', 'true'); } catch {}";
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: SEEN });
+    await evalJs(cdp, SEEN + "; window.guideStop && guideStop(); true");
     // la demo deve avere i suoi piani prima di cominciare
     await waitJs(cdp, 'typeof sessions === "function" && sessions().length >= 3', 60000, 'le sessioni della demo');
     await evalJs(cdp, PRELUDE);

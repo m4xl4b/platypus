@@ -247,11 +247,11 @@ function windowTests(ok, src) {
   const api = `({ shot: (wx, en, t) => { dress.wx = wx; energy = en; drawn = []; steps = []; drawDayWindow(10, 10, t, 1); return { drawn, steps }; } })`;
   let w = null;
   try { w = vm.runInNewContext(prelude + code + api, {}, { filename: 'game.js (finestre)' }); } catch (e) { ok(false, 'finestre: drawDayWindow e drawPrecip si estraggono da renderer/game.js (' + e.message + ')'); return; }
-  const drops = s => s.drawn.filter(d => d.w === 1 && d.h === 3).map(d => d.x + ',' + d.y).join(' ');
+  const drops = s => s.drawn.filter(d => d.w === 1 && d.h === 4).map(d => d.x + ',' + d.y).join(' ');
   const flakes = s => s.drawn.filter(d => d.w === 1 && d.h === 1 && d.c === 'white').map(d => d.x + ',' + d.y).join(' ');
   const cloud = s => { const c = s.drawn.find(d => d.w === 10 && d.h === 3); return c ? c.x : null; };
   const rainOn = w.shot('rain', true, 10000), rainOn2 = w.shot('rain', true, 10900), rainOff = w.shot('rain', false, 10000);
-  ok(drops(rainOn).split(' ').length === 12 && drops(rainOn) !== drops(rainOn2), 'finestre (UI-BUG-6c): con il risparmio energetico la pioggia c\'è e scende');
+  ok(drops(rainOn).split(' ').length === 16 && drops(rainOn) !== drops(rainOn2), 'finestre (UI-BUG-6c): con il risparmio energetico la pioggia c\'è e scende');
   ok(Math.min(...rainOn.steps) === 200 && Math.min(...rainOff.steps) === 100, `finestre (UI-BUG-6c): la pioggia chiede un ridisegno ogni 200 ms con il risparmio energetico (5 al secondo), ogni 100 senza (scatti: ${Math.min(...rainOn.steps)} e ${Math.min(...rainOff.steps)} ms)`);
   // stessa velocità: dopo 1,8 s le gocce sono scese uguale, con o senza risparmio
   ok(drops(w.shot('rain', true, 11800)) === drops(w.shot('rain', false, 11800)), 'finestre (UI-BUG-6c): la pioggia scende alla stessa velocità, solo a scatti più radi');
