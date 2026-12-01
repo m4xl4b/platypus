@@ -1191,13 +1191,21 @@ function relayoutPeople() {
     else { c.relocate = desk; c.fadeOut = true; c.deskKey = desk.key; } // stava camminando: ricompare alla sua scrivania
   }
   for (const n of npcs) {
+    // il gatto per strada resta dov'è e rifà la strada da lì, invece di ricomparire di colpo all'arrivo (UI-BUG-10b);
+    // se chi andava a trovare non ha più la scrivania, ci pensa updateNpcs a farlo rientrare
+    if (n.npc === 'cat' && n.path.length) {
+      const d = n.target && deskFor(n.target);
+      if (n.stroll) { n.stroll = false; n.until = 0; n.nextTrip = 0; }
+      catReroute(n, d ? besidePlace(d) : poufPlace());
+      continue;
+    }
     n.alpha = 0;
     // il Nonno va (o sta) da chi deve sentirlo: senza questa riga, quando le sale si spostano finiva all'ascensore e parlava da lì
     const tgt = n.npc === 'cat' ? n.target : n.npc === 'pest' && n.state === 'chat' ? n.victim : (n.npc === 'hr' || n.npc === 'elder') && n.state !== 'exit' ? n.victim : null;
     const d = tgt && deskFor(tgt);
     let place;
     if (d) place = besidePlace(d);
-    else if (n.npc === 'cat') { place = poufPlace(); n.target = null; }
+    else if (n.npc === 'cat') { place = poufPlace(); n.target = null; if (n.stroll) { n.stroll = false; n.until = 0; n.nextTrip = 0; } }
     else { place = { kind: 'elevator' }; if (n.npc === 'pest' && n.state !== 'exit') n.state = 'seek'; if (n.npc === 'janitor' && n.state === 'clean') n.lines = (n.lines || 0); if (n.npc === 'hr') { n.state = 'exit'; n.speech = ''; n.last = ''; const v = chars.get(n.victim); if (v) v.scoldedUntil = 0; } }
     const end = place.kind === 'spot' ? place.inner[place.inner.length - 1] : { x: ELEV.x, y: ELEV.y };
     n.x = end.x; n.y = end.y - (n.npc === 'cat' && !d ? 6 : 0); n.path = []; n.place = place;
@@ -1846,7 +1854,10 @@ function dropNpc(n) { if (n && n.el) { n.el.remove(); n.el = null; } npcs = npcs
 function resetNpcs() { for (const n of npcs) if (n.el) n.el.remove(); npcs = []; npcT0 = performance.now(); }
 
 // Il gatto senza avvisi: dorme da 1 a 3 minuti, poi va a trovare qualcuno per 15–40 secondi (scelta di Max, 2.17)
-const CAT_NAP_MS = [60000, 180000], CAT_VISIT_MS = [15000, 40000];
+// Un viaggio andato a vuoto (chi andava a trovare si è alzato) non costa un altro sonno intero: ci riprova dopo
+// CAT_RETRY_MS. Con nessuno seduto fa due passi fino a una lavagna o a una scrivania vuota, ci resta CAT_STROLL_MS
+// e torna (UI-BUG-10)
+const CAT_NAP_MS = [60000, 180000], CAT_VISIT_MS = [15000, 40000], CAT_RETRY_MS = 20000, CAT_STROLL_MS = [8000, 20000];
 // I viaggi del gatto tengono tutta la strada, da dove parte a dove va: così a metà può tornare sui suoi passi
 function catGo(cat, place) {
   const from = cat.place;
@@ -1862,6 +1873,28 @@ function catTurn(cat) {
   cat.way = way;
   const p = cat.place; cat.place = cat.from; cat.from = p;
 }
+// Dopo che le sale si sono spostate la strada di prima non vale più: da dove si trova il gatto raggiunge il corridoio
+// più vicino e da lì va a `place`, camminando (UI-BUG-10b). Da qui non si torna sui propri passi: niente cat.way.
+function catReroute(cat, place) {
+  let cy = floor.corridorY(0);
+  for (let l = 1; l < floor.lineYs.length; l++) if (Math.abs(floor.corridorY(l) - cat.y) < Math.abs(cy - cat.y)) cy = floor.corridorY(l);
+  const out = [{ x: cat.x, y: cy }];
+  if (Math.abs(cy - place.corr.y) > 0.5) out.push({ x: ELEV.x, y: cy }, { x: ELEV.x, y: place.corr.y });
+  out.push(place.corr, ...place.inner);
+  cat.path = out.filter((p, i, arr) => i === 0 ? p.x !== cat.x || p.y !== cat.y : p.x !== arr[i - 1].x || p.y !== arr[i - 1].y);
+  cat.place = place; cat.from = null; cat.way = null; cat.phase = 'walk';
+}
+// Dove può andare a fare due passi quando non c'è nessuno da trovare: davanti alle lavagne della sala creativa
+// (strada diretta dal pouf: `near`) o accanto a una scrivania dove adesso non siede nessuno
+function catStrollPlaces() {
+  const cr = floor.creative, home = poufPlace(), end = home.inner[home.inner.length - 1], out = [];
+  for (const b of cr.boards || []) {
+    const x = b.spot.x - 12;
+    out.push({ kind: 'spot', corr: home.corr, inner: [home.inner[0], { x, y: cr.y + 12 }, { x, y: b.spot.y }], near: [{ x, y: end.y }, { x, y: b.spot.y }] });
+  }
+  for (const r of floor.rooms || []) for (const d of r.desks) { const c = chars.get(d.agentId); if (!(c && c.phase === 'seated')) out.push(besidePlace(d)); }
+  return out;
+}
 function updateNpcs(dt, t) {
   if (!floor || !floor.creative) return;
   const fl = floor;
@@ -1876,21 +1909,35 @@ function updateNpcs(dt, t) {
     const alerted = c => !!(c && c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
     const seated = c => !!(c && c.phase === 'seated' && !c.errand && deskFor(c.id));
     // basta scrivanie: si torna al pouf, e l'ora del prossimo giretto si decide quando ci arriva
-    const rest = () => { cat.target = null; cat.idle = false; cat.until = 0; cat.nextTrip = 0; };
+    // short: il viaggio è andato a vuoto, ci riprova tra poco invece di rifare tutto il sonno (UI-BUG-10a). Altrimenti,
+    // se il sonno di prima non è stato speso in una visita (cat.nextTrip c'è ancora: l'aveva interrotto un avviso), vale
+    // quello che ne resta; dopo una visita vera ne comincia uno nuovo quando arriva al pouf.
+    const rest = short => { cat.target = null; cat.idle = false; cat.until = 0; cat.nextTrip = short || cat.nextTrip ? Math.max(short ? 0 : cat.nextTrip, t + CAT_RETRY_MS) : 0; };
     if (cat.path.length) {
       // per strada verso una scrivania: se il motivo sparisce (l'avviso, o chi andava a trovare si è alzato) il gatto
       // torna subito sui suoi passi, invece di arrivare fino in fondo e ripartire (UI-BUG-6b)
-      if (cat.target && !(cat.idle ? seated(chars.get(cat.target)) : alerted(chars.get(cat.target)))) { rest(); catTurn(cat); }
+      if (cat.target && !(cat.idle ? seated(chars.get(cat.target)) : alerted(chars.get(cat.target)))) {
+        rest(cat.idle);
+        if (cat.way && cat.from) catTurn(cat); else catReroute(cat, poufPlace()); // dopo uno spostamento delle sale non c'è una strada da rifare all'indietro
+      }
     } else {
       const stuck = [...chars.values()].find(alerted);
       if (stuck) { // un avviso viene prima di tutto: va da chi è bloccato e ci resta finché dura
         cat.idle = false;
+        if (cat.stroll) { cat.stroll = false; cat.until = 0; cat.nextTrip = 0; }
         if (cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
       } else if (cat.target) {
         // su una scrivania senza avvisi: una visita dura un po' (CAT_VISIT_MS), poi si torna al pouf; subito se l'avviso
         // è finito o se chi era seduto si è alzato
-        if (cat.idle && seated(chars.get(cat.target)) && !cat.until) cat.until = t + CAT_VISIT_MS[0] + Math.random() * (CAT_VISIT_MS[1] - CAT_VISIT_MS[0]);
-        else if (!cat.idle || !seated(chars.get(cat.target)) || t > cat.until) { rest(); catGo(cat, poufPlace()); }
+        if (cat.idle && seated(chars.get(cat.target)) && !cat.until) { cat.until = t + CAT_VISIT_MS[0] + Math.random() * (CAT_VISIT_MS[1] - CAT_VISIT_MS[0]); cat.nextTrip = 0; } // la visita c'è stata: il sonno è speso
+        else if (!cat.idle || !seated(chars.get(cat.target)) || t > cat.until) { rest(cat.idle && !(t > cat.until)); catGo(cat, poufPlace()); }
+      } else if (cat.stroll) {
+        // due passi: fermo dov'è arrivato per un po' (dorme anche lì, il piano resta fermo), poi torna sui suoi passi
+        if (!cat.until) cat.until = t + CAT_STROLL_MS[0] + Math.random() * (CAT_STROLL_MS[1] - CAT_STROLL_MS[0]);
+        else if (t > cat.until) {
+          cat.stroll = false; cat.until = 0; cat.nextTrip = 0;
+          if (cat.way && cat.from) { cat.phase = 'walk'; catTurn(cat); } else catGo(cat, poufPlace());
+        }
       } else if (!cat.nextTrip) cat.nextTrip = t + CAT_NAP_MS[0] + Math.random() * (CAT_NAP_MS[1] - CAT_NAP_MS[0]);
       else if (t > cat.nextTrip) {
         // Senza avvisi il gatto non dorme per sempre (UI-BUG-6a): ogni tanto va a trovare qualcuno che è seduto, meglio se
@@ -1898,7 +1945,16 @@ function updateNpcs(dt, t) {
         const all = [...chars.values()].filter(seated), done = all.filter(c => c.data && c.data.status === 'done');
         const from = done.length ? done : all, v = from[Math.floor(Math.random() * from.length)];
         if (v) { cat.target = v.id; cat.idle = true; cat.until = 0; catGo(cat, besidePlace(deskFor(v.id))); }
-        else cat.nextTrip = t + 30000; // nessuno seduto: ci riprova tra poco
+        else {
+          // nessuno seduto (tutti in pausa, sessione finita): non resta sul pouf per sempre, fa due passi (UI-BUG-10c)
+          const spots = catStrollPlaces(), p = spots[Math.floor(Math.random() * spots.length)];
+          if (!p) cat.nextTrip = t + 30000;
+          else {
+            cat.stroll = true; cat.until = 0;
+            catGo(cat, p);
+            if (p.near) { cat.path = p.near.map(q => ({ ...q })); cat.way = [{ x: cat.x, y: cat.y }, ...cat.path]; }
+          }
+        }
       }
     }
   }

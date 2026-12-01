@@ -12,7 +12,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 
 // le funzioni di game.js che servono, prese dal sorgente (finiscono alla prima "}" a inizio riga, come frameGate)
-const WANTED = ['settingOn', 'poufPlace', 'besidePlace', 'corridorEndPlace', 'npcGo', 'routeBetweenPlaces', 'makeNpc', 'dropNpc', 'catGo', 'catTurn', 'updateNpcs', 'drawCat', 'floorStill'];
+const WANTED = ['settingOn', 'poufPlace', 'besidePlace', 'corridorEndPlace', 'npcGo', 'routeBetweenPlaces', 'makeNpc', 'dropNpc', 'catGo', 'catTurn', 'catReroute', 'catStrollPlaces', 'relayoutPeople', 'updateNpcs', 'drawCat', 'floorStill'];
 function extract(src) {
   const out = [], missing = [];
   for (const name of WANTED) {
@@ -34,7 +34,8 @@ const chars = new Map();
 const confetti = [];
 let npcs = [], npcT0 = 0, energy = false;
 const DESKS = { a1: { agentId: 'a1', x: 100, top: 150, seatX: 110, seatY: 170 }, a2: { agentId: 'a2', x: 380, top: 150, seatX: 390, seatY: 170 } };
-const floor = { s: { id: 's1' }, lineYs: [60, 140], corridorY: line => 60 + line * 80, creative: { doorX: 300, line: 0, x: 260, y: 70, w: 100, h: 50 } };
+const floor = { s: { id: 's1' }, lineYs: [60, 140], corridorY: line => 60 + line * 80, creative: { doorX: 300, line: 0, x: 260, y: 70, w: 100, h: 50, boards: [{ key: 'A', spot: { x: 290, y: 108 } }] }, rooms: [{ desks: Object.values(DESKS) }] };
+function geomOf() { return null; }
 function deskFor(id) { const c = chars.get(id); return c && !c.noDesk && DESKS[id] || null; }
 function entryPath(desk) { const cy = floor.corridorY(1); return [{ x: ELEV.x, y: ELEV.y }, { x: ELEV.x, y: cy }, { x: desk.x, y: cy }, { x: desk.x, y: cy + 10 }, { x: desk.seatX, y: cy + 10 }, { x: desk.seatX, y: desk.seatY }]; }
 function placeEntry() { return { corr: { x: ELEV.x, y: floor.corridorY(0) }, inner: [{ x: ELEV.x, y: ELEV.y }] }; }
@@ -53,6 +54,8 @@ function deco(t, n) { return energy ? 0 : t / n; }
 const API = `
 ({
   chars, DESKS, snap, floor,
+  relayout: () => relayoutPeople(),
+  board: () => { const p = catStrollPlaces()[0]; return p.inner[p.inner.length - 1]; },
   cat: () => npcs.find(n => n.npc === 'cat'),
   npcs: () => npcs,
   step: (dt, t) => updateNpcs(dt, t),
@@ -198,13 +201,7 @@ function run(ok) {
     ok(going && back && !reached && near(cat, pouf), 'gatto (UI-BUG-6a): se chi andava a trovare si alza, torna al pouf senza arrivare alla scrivania');
   }
   {
-    // nessuno seduto: resta a dormire e ci riprova; con l'opzione spenta niente gatto; a 15 passi al secondo cammina lo stesso
-    const w = world(src);
-    w.setRandom(() => 0);
-    w.run(200);
-    const alone = w.cat().phase === 'nap' && near(w.cat(), { x: w.pouf().x, y: w.pouf().y - 6 });
-    w.seat('a1');
-    ok(alone && w.run(31, () => w.cat().phase === 'walk'), 'gatto (UI-BUG-6a): con nessuno seduto resta sul pouf, e appena qualcuno si siede ci riprova (entro 30 s)');
+    // con l'opzione spenta niente gatto; a 15 passi al secondo cammina lo stesso (nessuno seduto: più sotto, UI-BUG-10c)
     const w2 = world(src);
     w2.setRandom(() => 0); w2.snap.settings.catEnabled = false; w2.seat('a1');
     w2.run(200);
@@ -226,7 +223,108 @@ function run(ok) {
     const still39 = w4.cat().phase === 'keys';
     ok(late && goes && still39 && w4.run(5, () => w4.cat().phase === 'walk') && w4.t - t1 <= 41500, 'gatto (UI-BUG-6a): al più tardi dopo 3 minuti parte, e una visita dura al massimo 40 secondi');
   }
+  idleLifeTests(ok, src);
   windowTests(ok, src);
+}
+
+// ---- UI-BUG-10: le tre riserve del verificatore sulla vita del gatto senza avvisi
+function idleLifeTests(ok, src) {
+  // (a) un viaggio andato a vuoto non costa un altro sonno intero
+  {
+    const w = world(src);
+    w.setRandom(() => 0.999); // sonno di 3 minuti: se ripartisse da capo si vedrebbe
+    w.seat('a1'); const a2 = w.seat('a2', { data: { status: 'done' } });
+    w.run(1);
+    const cat = w.cat(), pouf = w.pouf();
+    w.run(185, () => cat.phase === 'walk');
+    w.run(2);
+    const going = cat.phase === 'walk' && cat.idle && cat.target === 'a2';
+    a2.phase = 'walk'; // si alza: viaggio a vuoto
+    const t0 = w.t;
+    const home = w.run(30, () => cat.phase === 'nap');
+    a2.phase = 'seated';
+    const again = w.run(40, () => cat.phase === 'walk');
+    const waited = (w.t - t0) / 1000;
+    ok(going && home && near(cat, pouf) && again && waited >= 19 && waited <= 22,
+      `gatto (UI-BUG-10a): dopo un viaggio andato a vuoto ci riprova dopo ${waited.toFixed(0)} s, non dopo un altro sonno intero (3 minuti)`);
+    // arrivato davvero, la visita spende il sonno: poi dorme di nuovo per intero
+    w.run(60, () => cat.phase === 'keys'); w.run(90, () => cat.phase === 'nap');
+    const t1 = w.t;
+    w.run(200, () => cat.phase === 'walk');
+    ok((w.t - t1) / 1000 > 170, `gatto (UI-BUG-10a): dopo una visita vera il sonno è di nuovo intero (${Math.round((w.t - t1) / 1000)} s)`);
+    // un avviso interrompe il sonno a metà: finito l'avviso vale il sonno che restava, non uno nuovo
+    const w2 = world(src);
+    w2.setRandom(() => 0.999);
+    const b1 = w2.seat('a1'); w2.run(1);
+    const c2 = w2.cat(), s0 = w2.t;
+    w2.run(100);
+    b1.alert = { kind: 'stuck', id: 'q' };
+    w2.run(60, () => c2.phase === 'keys'); b1.alert = null; w2.run(60, () => c2.phase === 'nap');
+    const napping = c2.phase === 'nap' && (w2.t - s0) < 150000;
+    w2.run(200, () => c2.phase === 'walk');
+    const total = (w2.t - s0) / 1000;
+    ok(napping && c2.idle && total > 175 && total < 185, `gatto (UI-BUG-10a): un avviso a metà sonno non lo fa ricominciare (il giretto parte a ${total.toFixed(0)} s dall'inizio, come senza avviso)`);
+  }
+  // (b) le sale si spostano mentre cammina: rifà la strada da dov'è, senza comparire altrove
+  {
+    const w = world(src);
+    w.setRandom(() => 0);
+    w.seat('a1'); const a2 = w.seat('a2', { data: { status: 'done' } });
+    w.run(1);
+    const cat = w.cat();
+    w.run(62, () => cat.phase === 'walk');
+    w.run(2);
+    const before = { x: cat.x, y: cat.y }, walking = cat.phase === 'walk' && cat.target === 'a2';
+    // la scrivania di a2 finisce 150 px più in là e una fila più giù, come quando compare una sala nuova
+    Object.assign(w.DESKS.a2, { x: 230, top: 230, seatX: 240, seatY: 250 }); a2.x = 240; a2.y = 250;
+    w.relayout();
+    const stayed = near(cat, before, 0.01) && cat.alpha === 1 && cat.phase === 'walk' && cat.path.length > 0 && cat.target === 'a2';
+    w.jump = 0;
+    const arrived = w.run(60, () => cat.phase === 'keys');
+    ok(walking && stayed && arrived && near(cat, w.beside('a2')) && w.jump < 8,
+      `gatto (UI-BUG-10b): se le sale si spostano mentre cammina resta dov'è e arriva alla scrivania nuova camminando (passo più lungo ${w.jump.toFixed(1)} px; prima saltava di 130–170)`);
+    // fermo (sulla tastiera) segue la scrivania che si sposta sotto di lui, come prima
+    Object.assign(w.DESKS.a2, { x: 300, seatX: 310 });
+    w.relayout();
+    ok(cat.phase === 'keys' && near(cat, w.beside('a2')), 'gatto (UI-BUG-10b): da fermo segue la scrivania che si è spostata');
+    // per strada verso qualcuno che dopo lo spostamento non ha più la scrivania: torna al pouf, camminando
+    w.run(60, () => cat.phase === 'nap'); w.run(62, () => cat.phase === 'walk'); w.run(2);
+    const tgt = w.chars.get(cat.target), onWay = cat.phase === 'walk' && !!tgt;
+    if (tgt) tgt.noDesk = true;
+    w.relayout();
+    w.jump = 0;
+    const home = w.run(60, () => cat.phase === 'nap');
+    ok(onWay && home && near(cat, w.pouf()) && !cat.target && w.jump < 8, 'gatto (UI-BUG-10b): se dopo lo spostamento non c\'è più la scrivania torna al pouf, sempre camminando');
+  }
+  // (c) nessuno seduto: due passi fino a una lavagna (o a una scrivania vuota) e ritorno
+  {
+    const w = world(src);
+    w.setRandom(() => 0); // sonno 60 s, la prima meta: la lavagna A
+    w.run(1);
+    const cat = w.cat(), pouf = w.pouf(), board = w.board();
+    let awake = 0;
+    w.run(58, () => { if (!w.still()) awake++; return false; });
+    const left = w.run(5, () => cat.phase === 'walk');
+    w.jump = 0;
+    const there = w.run(20, () => cat.phase === 'nap' && !cat.path.length);
+    const at = { x: cat.x, y: cat.y }, t0 = w.t;
+    w.run(7);
+    const stays = near(cat, at, 0.01) && w.still();
+    const back = w.run(30, () => near(cat, pouf) && cat.phase === 'nap' && !cat.path.length);
+    ok(awake === 0 && left && there && near(at, board) && !near(at, pouf, 30) && stays && back && w.jump < 8 && !cat.stroll && !cat.target,
+      `gatto (UI-BUG-10c): con nessuno seduto dopo il sonno fa due passi fino alla lavagna (${Math.round(at.x)},${Math.round(at.y)}) e dopo ${Math.round((w.t - t0) / 1000)} s è di nuovo sul pouf; da fermo il piano è fermo`);
+    ok(w.run(55) && cat.phase === 'nap' && near(cat, pouf), 'gatto (UI-BUG-10c): tornato dal giretto dorme di nuovo, non riparte subito');
+    // la meta può essere una scrivania vuota (chi ci lavora è in pausa)
+    w.seat('a1', { phase: 'break' });
+    w.setRandom(() => 0.5); // tra lavagna, a1 e a2: quella di mezzo
+    const toDesk = w.run(200, () => cat.phase === 'nap' && !cat.path.length && near(cat, w.beside('a1')));
+    ok(toDesk && cat.stroll && !cat.target, 'gatto (UI-BUG-10c): la meta può essere una scrivania dove adesso non siede nessuno');
+    // l'avviso viene prima anche durante i due passi
+    const a2 = w.seat('a2'); a2.alert = { kind: 'stuck', id: 'p' };
+    ok(w.run(30, () => cat.phase === 'keys' && cat.target === 'a2') && !cat.stroll, 'gatto (UI-BUG-10c): un avviso lo fa andare da chi è bloccato anche durante i due passi');
+    a2.alert = null;
+    ok(w.run(40, () => cat.phase === 'nap' && near(cat, pouf)), 'gatto (UI-BUG-10c): e poi torna al pouf');
+  }
 }
 
 // ---- UI-BUG-6c (scelta di Max, 2.17): il meteo alle finestre resta anche con il risparmio energetico (pioggia, neve,
