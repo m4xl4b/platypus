@@ -141,6 +141,29 @@ process.on('exit', code => {
   require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
   require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
   await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
+  // 2.17 (V6): il meteo non mostra mai il messaggio grezzo di un errore (come V-7). Il fetch è finto: nessuna rete.
+  {
+    console.log('meteo: errori');
+    const { Weather } = require('../src/core/weather');
+    const i18n = require('../src/i18n');
+    const tryWith = async (lang, fetchFn) => {
+      const prev = i18n.getLang(); i18n.setLang(lang);
+      const state = { settings: { weatherCity: 'Roma' }, weather: null, touch() {} };
+      try { await new Weather(state, { fetch: fetchFn }).refresh(true); } finally { i18n.setLang(prev); }
+      return state.weather || {};
+    };
+    const http = code => async () => ({ ok: false, status: code, json: async () => ({}) });
+    const it429 = await tryWith('it', http(429)), en429 = await tryWith('en', http(429));
+    ok(it429.error === 'Il servizio meteo ha risposto con un errore (429)' && en429.error === 'The weather service answered with an error (429)' && it429.kind === 'unknown',
+      `meteo: un errore HTTP arriva tradotto, non come "HTTP 429" («${it429.error}» / «${en429.error}»)`);
+    const down = await tryWith('en', async () => { throw new TypeError('fetch failed'); });
+    const junk = await tryWith('en', async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token < in JSON at position 0'); } }));
+    const none = await tryWith('en', async () => ({ ok: true, json: async () => ({ results: [] }) }));
+    ok(down.error === 'Weather service unreachable' && junk.error === 'Weather service unreachable' && none.error === 'City not found',
+      `meteo: rete assente o risposta illeggibile → "non raggiungibile"; città sconosciuta → il suo testo («${junk.error}», «${none.error}»)`);
+    const fine = await tryWith('en', async url => ({ ok: true, json: async () => (/geocoding/.test(url) ? { results: [{ latitude: 41.9, longitude: 12.5, name: 'Roma', country_code: 'IT' }] } : { current: { temperature_2m: 18, weather_code: 61, is_day: 1, wind_speed_10m: 5 } }) }));
+    ok(!fine.error && fine.kind === 'rain' && fine.city === 'Roma (IT)', 'meteo: con una risposta buona il meteo c\'è (pioggia a Roma)');
+  }
   require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
   require('./unit-mini').run(ok); // 2.17 (V6): la mini di Electron torna com'era (R3-1, R3-2)
   require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
