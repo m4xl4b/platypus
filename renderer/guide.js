@@ -545,5 +545,63 @@
   stage.addEventListener('scroll', () => { if (watchT) { markDirty(); strip(); } }, { passive: true });
   window.addEventListener('resize', () => { if (watchT) strip(); });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', labelPanels); else labelPanels();
+  // ================================================================ fuoco dei pannelli e righe da tastiera (UI-A11Y-F2, F3)
+  // Un pannello che si apre prende il fuoco (il pulsante di chiusura, o il primo comando), e chiudendosi lo ridà a chi
+  // l'aveva aperto. Un solo aiuto per tutti: guarda l'attributo hidden, così non serve toccare ogni apri/chiudi.
+  const PANELS = ['settings', 'help', 'worldmap', 'bottega', 'teams', 'info', 'roomlist', 'search'];
+  const openers = new Map();
+  function panelFocus(el) {
+    if (tour || hookDlg) return; // il giro e la finestra degli hook gestiscono il fuoco da soli
+    const act = document.activeElement;
+    if (!el.hidden) {
+      if (el.contains(act)) return; // ci ha già pensato il pannello (la ricerca mette il fuoco nel suo campo)
+      openers.set(el.id, act && act !== document.body ? act : null);
+      const first = [...el.querySelectorAll('.x, button, input, select, [tabindex="0"]')].find(shown);
+      if (first) first.focus({ preventScroll: true });
+    } else {
+      const back = openers.get(el.id);
+      openers.delete(el.id);
+      if ((!act || act === document.body || el.contains(act)) && back && back.isConnected && shown(back)) back.focus({ preventScroll: true });
+    }
+  }
+  // Le righe che si aprono con un clic (tabellone, archivio, elenco della sala, risultati della ricerca, righe della
+  // mini) si raggiungono con Tab e si aprono con Invio o Spazio: così anche la decima sessione si apre dalla tastiera.
+  const ROWS = '#board tr[data-sid], #board tr[data-book], #archive tr[data-key], #roomlist .row[data-id], #search .hit[data-i], #widget .it[data-i]';
+  let lastRow = null; // la riga del tabellone che aveva il fuoco: il tabellone si ridisegna spesso, e il fuoco deve restare lì
+  function kbRows(box) {
+    for (const r of box.querySelectorAll(ROWS)) {
+      if (r.hasAttribute('tabindex')) continue;
+      r.setAttribute('tabindex', '0');
+      if (r.tagName !== 'TR') r.setAttribute('role', 'button'); // una riga di tabella resta una riga, per chi la ascolta
+    }
+    if (lastRow && box.id === lastRow.box && (!document.activeElement || document.activeElement === document.body)) {
+      const again = [...box.querySelectorAll('tr[data-sid], tr[data-book], tr[data-key]')].find(r => (r.dataset.sid || r.dataset.book || r.dataset.key) === lastRow.key);
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+  function watchPanels() {
+    for (const id of PANELS) {
+      const el = document.getElementById(id);
+      if (el) new MutationObserver(() => panelFocus(el)).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    for (const id of ['board', 'archive', 'roomlist', 'search', 'widget']) {
+      const box = document.getElementById(id);
+      if (!box) continue;
+      kbRows(box);
+      new MutationObserver(() => kbRows(box)).observe(box, { childList: true, subtree: true });
+    }
+    document.addEventListener('focusin', e => {
+      const r = e.target.closest && e.target.closest('#board tr[tabindex], #archive tr[tabindex]');
+      lastRow = r ? { box: r.closest('#board, #archive').id, key: r.dataset.sid || r.dataset.book || r.dataset.key } : null;
+    });
+    document.addEventListener('keydown', e => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const r = e.target.matches && e.target.matches(ROWS + ', .roomfoot[tabindex]') ? e.target : null;
+      if (!r) return;
+      e.preventDefault(); e.stopPropagation();
+      r.click();
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { labelPanels(); watchPanels(); }); else { labelPanels(); watchPanels(); }
 })();

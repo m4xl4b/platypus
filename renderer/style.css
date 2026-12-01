@@ -134,7 +134,7 @@ input[type=range] { accent-color: var(--acc); }
 #hookstate { padding: var(--sp-4); border: var(--bw-2) solid currentColor; line-height: 12px; }
 #hookstate.on { color: var(--green); }
 #hookstate.off { color: var(--lgrey); }
-#titlebar button { height: var(--hit); padding: 0 var(--sp-4); }
+#titlebar button { height: var(--hit); min-width: var(--hit); padding: 0 var(--sp-4); } /* «?», «_», «[]» e «X» erano larghi 16 px (UI-A11Y-F5) */
 #titlebar button:focus-visible { outline-offset: -4px; }
 .win { display: none; gap: var(--sp-4); margin-left: var(--sp-4); }
 body.app .win { display: flex; }
@@ -166,6 +166,9 @@ body.app .win { display: flex; }
 #elevator button.cur small, #elevator button.cur b { color: var(--black); }
 #elevator button.wait { animation: lamp var(--dur-lamp) steps(1) infinite; }
 @keyframes lamp { 50% { background: var(--red); color: var(--black); } }
+/* sul rosso del lampeggio anche il numero e il nome del progetto diventano neri: il giallo si fermava a 3,2:1 (UI-A11Y-F1) */
+#elevator button.wait b, #elevator button.wait small { animation: lampink var(--dur-lamp) steps(1) infinite; }
+@keyframes lampink { 50% { color: var(--black); } }
 #elevator button.alert i { animation: alertbar var(--dur-alert) steps(1) infinite; }
 @keyframes alertbar { 50% { background: var(--orange) !important; width: 8px; } }
 #elevator .lobby { text-align: center; padding-left: var(--sp-4); }
@@ -209,6 +212,7 @@ body.app .win { display: flex; }
 .bacheca .cost b { font-size: var(--fs-20); color: var(--green); }
 .bacheca .cost.near b { color: var(--orange); } .bacheca .cost.over b { color: var(--red); }
 .bacheca .cost > i, .bacheca .cost em { color: var(--dim); }
+.ovm { margin-right: var(--sp-4); } /* il «!» di chi ha superato il budget (UI-A11Y-F7) */
 .bacheca .cost.near .bar i { background: var(--orange); } .bacheca .cost.over .bar i { background: var(--red); }
 .bacheca .alerts { margin: var(--sp-4) 0 var(--sp-2); padding: 0; list-style: none; }
 .bacheca .alerts li { padding: 0 var(--sp-4); margin: var(--sp-2) 0; border-left: var(--bw-4) solid var(--orange); background: var(--bg2); color: var(--ink); }
@@ -236,10 +240,10 @@ body.app .win { display: flex; }
 .wbtext .ti.done i { background: var(--green); border-color: var(--dgreen); }
 .wbtext .ti.doing { color: var(--brown); }
 .wbtext .ti.doing i { background: var(--orange); border-color: var(--brown); }
-.wbtext .more { display: block; color: var(--dgrey); font-size: .85em; }
-.wbtext .sig { position: absolute; right: 4px; bottom: 2px; color: var(--dgrey); font-size: .8em; }
+.wbtext .more { display: block; color: var(--dgrey); font-size: max(8px, .85em); } /* mai sotto gli 8 px (UI-A11Y-F4) */
+.wbtext .sig { position: absolute; right: 4px; bottom: 2px; color: var(--dgrey); font-size: max(8px, .8em); }
 .wbtext.plan .steps { display: flex; gap: var(--sp-2); margin-top: calc(var(--wb-font) * 0.7); }
-.wbtext.plan em { flex: 1; min-width: 0; font-size: .72em; line-height: 1; color: var(--navy); text-align: center; padding: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* due righe al massimo, con i puntini se il passo è più lungo */
+.wbtext.plan em { flex: 1; min-width: 0; font-size: max(8px, .72em); line-height: 1; color: var(--navy); text-align: center; padding: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* due righe al massimo, con i puntini se il passo è più lungo */
 
 /* ---------- fumetti ---------- */
 .balloon {
@@ -297,7 +301,7 @@ body.app .win { display: flex; }
 .balloon.asking { animation: none; }
 .balloon.asking .act { white-space: normal; }
 .balloon .ask { display: flex; gap: var(--sp-4); margin-top: var(--sp-4); overflow: visible; }
-.ask button { font-size: var(--bubble-nm); line-height: 1; color: var(--black); background: var(--green); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-8); box-shadow: var(--sh-2); }
+.ask button { min-height: var(--hit); font-size: var(--bubble-nm); line-height: 1; color: var(--black); background: var(--green); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-8); box-shadow: var(--sh-2); }
 .ask button:hover { color: var(--black); transform: translate(-1px, -1px); }
 .ask button[data-d="always"] { background: var(--yellow); }
 .ask button.no { background: var(--ink); }
@@ -337,6 +341,9 @@ body.tiny .podlabel small { display: none; }
 #board tr:hover td { background: var(--bg2); }
 #board tr.wait td { animation: rowblink var(--dur-blink) steps(1) infinite; }
 @keyframes rowblink { 50% { background: var(--plum); } }
+/* sulla riga che lampeggia (prugna) e su quella sotto il mouse il rosso non si legge (2,4 e 3,5:1): lì i numeri in
+   attesa e il costo oltre il budget sono chiari; che sono oltre lo dice il segno «!» (UI-A11Y-F1, F7) */
+#board tr.wait td.num.w, #board tr.wait td.cost, #board tr:hover td.num.w, #board tr:hover td.cost.over { color: var(--ink); }
 #board tr.sec td { color: var(--pink); background: transparent; padding: var(--sp-8) var(--sp-8) 0; cursor: default; }
 #board tr.sec:hover td { background: transparent; }
 #board .alc { margin-left: var(--sp-8); background: var(--orange); }
@@ -379,6 +386,8 @@ body.tiny .podlabel small { display: none; }
 #roomlist .row .d { color: var(--dim); }
 #roomlist .row.rel a { color: var(--blue); }
 #info { position: absolute; left: 8px; bottom: 8px; width: min(360px, calc(100% - 16px)); z-index: 60; max-height: calc(100% - 16px); overflow-y: auto; }
+/* nelle finestre strette la scheda è più stretta, per non coprire il testo della bacheca del piano (UI-LOOK-F2) */
+@media (max-width: 900px) { #info { width: min(328px, calc(100% - 16px)); } }
 #info dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: var(--sp-2) var(--sp-8); }
 #info dt { color: var(--dim); }
 #info dd { margin: 0; word-break: break-word; }
@@ -396,7 +405,8 @@ body.tiny .podlabel small { display: none; }
 .legend .st-supervising { background: var(--blue); } .legend .st-waiting { background: var(--red); }
 .legend .st-idle { background: var(--lgrey); } .legend .st-done { background: var(--green); border-style: dashed !important; }
 .legend .st-alert { background: var(--orange); }
-#empty { position: absolute; left: 50%; top: 52%; z-index: 30; transform: translate(-50%, -50%); text-align: center; padding: var(--sp-16) var(--sp-24); font-size: var(--fs-20); line-height: 24px; max-width: 92%; }
+/* in una finestra bassa (800×500, in italiano) il riquadro usciva sotto senza bordo: sta dentro e scorre (UI-I18N-F1) */
+#empty { position: absolute; left: 50%; top: 50%; z-index: 30; transform: translate(-50%, -50%); text-align: center; padding: var(--sp-16) var(--sp-24); font-size: var(--fs-20); line-height: 24px; max-width: 92%; max-height: calc(100% - 16px); overflow-y: auto; }
 #empty .coin { font-family: 'PS2P'; font-size: var(--fs-16); color: var(--yellow); animation: coin var(--dur-slow) steps(1) infinite; margin-bottom: var(--sp-8); }
 @keyframes coin { 50% { opacity: 0; } }
 #offline, #storenotice { position: absolute; left: 50%; transform: translateX(-50%); font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--black); padding: var(--sp-4) var(--sp-8); box-shadow: 0 0 0 2px var(--black), var(--sh-4); }
@@ -437,6 +447,8 @@ body.tiny .podlabel small { display: none; }
 #settings input[type=number] { width: 80px; }
 #settings input[type=text] { width: 160px; }
 #settings label select { flex: 0 1 auto; }
+/* i menu corti delle righe (spenta / ombra / attiva…) hanno tutti la stessa larghezza e lo stesso bordo sinistro (UI-LOOK-F5) */
+#settings .fbhooks label select, #settings .storeopts label select { flex: none; width: 120px; }
 #settings .note, #settings .fbhooks .fbn { color: var(--dim); line-height: 16px; margin: var(--sp-2) 0 var(--sp-8); } /* la frase d'onestà della paura (2.14) */
 #settings .fbhooks .fbn { display: block; margin: 0; }
 #settings .fbhooks .fbn:empty { display: none; }

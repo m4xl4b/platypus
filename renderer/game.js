@@ -154,6 +154,8 @@ function dec(x) { return LANG === 'it' ? String(x).replace('.', ',') : String(x)
 function tokText(n) { return n >= 1e6 ? dec((n / 1e6).toFixed(1)) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n || 0); }
 function budget() { return (snap && snap.settings && snap.settings.budgetUSD) || 0; }
 function costClass(v) { const b = budget(); if (!b) return ''; return v > b ? 'over' : v > b * 0.8 ? 'near' : ''; }
+// oltre il budget non lo dice solo il rosso: un «!» davanti alla cifra, con la spiegazione al passaggio del mouse (UI-A11Y-F7)
+function overMark(v) { return costClass(v) === 'over' ? `<i class="ovm" title="${esc(tr('oltre il budget'))}">!</i>` : ''; }
 function alertsOf(s) { return (s && s.alerts) || []; }
 function agentAlert(s, aid) { return alertsOf(s).find(a => a.agentId === aid && a.kind !== 'budget' && a.kind !== 'idle'); }
 function toast(msg, ok = true) {
@@ -515,7 +517,7 @@ function updateBoard() {
         `<td class="c-kind"><span class="kind ${kindCls(r.kind)}">${KIND_LABEL[r.kind]}</span></td>` +
         `<td class="num">${p2(r.c.agents)}</td><td class="num">${p2(r.c.busy)}</td>` +
         `<td class="num${r.c.wait ? ' w' : ''}">${p2(r.c.wait)}</td><td class="num c-done">${p2(r.c.done)}</td>` +
-        `<td class="num cost ${costClass(r.s.cost)}">${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
+        `<td class="num cost ${costClass(r.s.cost)}">${overMark(r.s.cost)}${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
         `<td class="c-hist">${historySvg(r.s.history, 120, 22)}</td>` +
         `<td class="act c-act">${esc(r.s.main.action)}</td></tr>`).join('') +
       `</tbody></table>` : `<div class="none">${tr('Nessuna sessione attiva')}</div>`) +
@@ -1278,7 +1280,7 @@ function updateFloorLabels() {
       `<span class="${c.wait ? 'w' : ''}">${p2(c.wait)}<em>${tr('in attesa')}</em></span><span>${p2(c.done)}<em>${tr('fatti')}</em></span></div>` +
       `<div class="chart">${historySvg(s.history, Math.round(Math.min(320, avail) * scale - 22), Math.round(Math.max(30, 14 * scale)), { axis: true })}` +
       `<div class="axis"><span>${tr('60 min fa')}</span><span>${tr('picco {peak} · finiti {done}', { peak: historyPeak(s.history), done: historyDone(s.history) })}</span><span>${tr('ora')}</span></div></div>` +
-      `<div class="cost ${costClass(s.cost)}"><span>${tr('COSTO')}</span> <b>${money(s.cost)}</b>${s.costEstimated ? ' <i>' + tr('stima') + '</i>' : ''}` +
+      `<div class="cost ${costClass(s.cost)}"><span>${tr('COSTO')}</span> <b>${overMark(s.cost)}${money(s.cost)}</b>${s.costEstimated ? ' <i>' + tr('stima') + '</i>' : ''}` +
       (budget() ? `<span class="bar"><i data-w="${Math.min(100, Math.round((s.cost || 0) / budget() * 100))}%"></i></span><em>${tr('budget {money}', { money: money(budget()) })}</em>` : '') +
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
@@ -1304,6 +1306,7 @@ function updateFloorLabels() {
     const total = active.length + done;
     const foot = label('foot:' + g.key, 'roomfoot');
     foot.dataset.room = g.key;
+    if (!foot.hasAttribute('tabindex')) { foot.setAttribute('tabindex', '0'); foot.setAttribute('role', 'button'); } // si apre anche da tastiera (UI-A11Y-F3)
     foot.onclick = () => showRoomList(g.key);
     const rc = g.type ? (s.costByType || {})[g.type] : g.members.concat(g.manager ? [g.manager] : []).reduce((t, a) => t + (a.cost || 0), 0);
     setHtml(foot, (others ? tr('<b>+{n}</b> fuori vista', { n: others }) : tr('{n} al lavoro', { n: active.length })) +

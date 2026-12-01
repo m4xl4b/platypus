@@ -71,12 +71,14 @@
 #permstrip {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 60; max-width: calc(100% - 24px);
   display: flex; align-items: center; gap: var(--sp-8); font-family: 'VT'; font-size: var(--fs-20); line-height: 1;
-  color: var(--ink); background: var(--red); border: var(--bw-2) solid var(--red); box-shadow: var(--sh-4);
+  color: var(--black); background: var(--red); border: var(--bw-2) solid var(--red); box-shadow: var(--sh-4); /* nero sul rosso (5,4:1), come il fumetto del permesso: il chiaro si fermava a 3,5 (UI-A11Y-F1) */
   padding: var(--sp-4) var(--sp-8); cursor: pointer; white-space: nowrap;
 }
 #permstrip[hidden] { display: none; }
-#permstrip b { font-family: 'PS2P'; font-size: var(--fs-8); font-weight: normal; color: var(--yellow); }
-#permstrip .g-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+/* con la scheda di un agente aperta (in basso a sinistra) la striscia sale in alto: copriva il pulsante MAPPA DELLA REALTÀ (UI-LOOK-F2) */
+#viewport:has(#info:not([hidden])) #permstrip { bottom: auto; top: 10px; }
+#permstrip b { font-family: 'PS2P'; font-size: var(--fs-8); font-weight: normal; color: var(--black); }
+#permstrip .g-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--black); }
 #permstrip i { font-family: 'PS2P'; font-size: var(--fs-8); font-style: normal; color: var(--black); background: var(--yellow); padding: var(--sp-4) var(--sp-4); }
 
 /* ---------- aiuto «?»: il contenuto ---------- */

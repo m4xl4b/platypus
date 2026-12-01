@@ -12,7 +12,7 @@
   margin-bottom: var(--sp-8); text-shadow: var(--sh-2);
 }
 #arcade .ac-x {
-  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: var(--fs-8); cursor: pointer; color: var(--ink);
+  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: var(--fs-8); cursor: pointer; color: var(--black);
   background: var(--red); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-8); line-height: 1;
 }
 #arcade .ac-x:hover { background: var(--pink); }
