@@ -1,0 +1,96 @@
+/* Platypus — trovare le cose (2.17, V5): giro guidato, collegamento a Claude Code, striscia dei permessi, aggiunte
+   all'aiuto e alla mappa. Solo token di tokens.css. La cornice dei pannelli esistenti resta in style.css. */
+
+/* quello che legge solo il lettore di schermo */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* ---------- giro guidato ---------- */
+#guide { position: fixed; inset: 0; z-index: 9000; }
+#guide.nospot { background: var(--shade-65); }
+#guide .g-spot {
+  position: absolute; border: var(--bw-3) solid var(--yellow); box-shadow: 0 0 0 9999px var(--shade-65);
+  pointer-events: none; animation: g-pulse var(--dur-slow) steps(2) infinite;
+}
+#guide.nospot .g-spot { display: none; }
+@keyframes g-pulse { 50% { border-color: var(--ink); } }
+#guide .g-card, .g-dialog .g-card {
+  position: absolute; box-sizing: border-box; width: 430px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto;
+  background: var(--bar); color: var(--ink); border: var(--bw-3) solid var(--yellow); box-shadow: var(--sh-6);
+  padding: var(--sp-10) var(--sp-14) var(--sp-10); font-size: var(--fs-18); line-height: 1.05;
+}
+#guide .g-card.wide { width: 520px; }
+#guide .g-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-10); }
+#guide .g-n { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--dim); }
+#guide .g-dots { display: flex; gap: var(--sp-4); }
+#guide .g-dots i { width: 8px; height: 8px; background: var(--ui-4); }
+#guide .g-dots i.on { background: var(--yellow); }
+#guide h3, .g-dialog h3 { font-family: 'PS2P'; font-size: var(--fs-10); line-height: 1.5; color: var(--yellow); margin: var(--sp-8) 0 var(--sp-6); }
+#guide .g-text p, .g-dialog p { margin: 0 0 var(--sp-6); }
+#guide .g-text ul, .g-dialog ol { margin: 0 0 var(--sp-6); padding-left: var(--sp-16); }
+#guide .g-text li, .g-dialog li { margin: var(--sp-3) 0; }
+#guide .g-text b, .g-dialog b { color: var(--yellow); font-weight: normal; }
+#guide .g-btnlist { list-style: none; padding-left: 0; columns: 2; column-gap: var(--sp-14); }
+#guide .g-btnlist li { break-inside: avoid; margin: 0 0 var(--sp-4); }
+#guide kbd, .g-dialog kbd, #help kbd { font-size: var(--fs-8); }
+#guide .btns { align-items: center; margin-top: var(--sp-8); }
+#guide .g-sp { flex: 1; }
+#guide .btns button, .g-dialog .btns button, .g-dialog li button, .g-empty .btns button, #help .g-helptop button, #settings .g-opts button { font-size: var(--fs-8); padding: var(--sp-6) var(--sp-8); }
+#guide .btns button.go { background: var(--yellow); color: var(--black); box-shadow: var(--bevel-on); }
+#guide .g-keys { font-size: var(--fs-14); margin: var(--sp-6) 0 0; text-align: right; }
+@media (max-width: 560px) { #guide .g-btnlist { columns: 1; } }
+
+/* ---------- il filo con Claude Code ---------- */
+.g-dialog { position: absolute; inset: 0; z-index: 6000; background: var(--shade-65); display: flex; align-items: center; justify-content: center; }
+.g-dialog .g-card { position: relative; width: 500px; max-height: calc(100% - 16px); border-color: var(--green); }
+.g-dialog h3 { color: var(--green); margin-top: 0; }
+.g-dialog h4 { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--yellow); margin: var(--sp-8) 0 var(--sp-4); }
+.g-dialog li button { margin-left: var(--sp-6); font-family: 'PS2P'; color: var(--ink); background: var(--ui-3); border: 0; cursor: pointer; box-shadow: var(--bevel); }
+.g-cmd { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--green); background: var(--black); padding: var(--sp-3) var(--sp-6); user-select: all; white-space: nowrap; }
+.g-state b { font-family: 'PS2P'; font-size: var(--fs-8); font-weight: normal; border: var(--bw-1) solid currentColor; padding: var(--sp-2) var(--sp-4); margin-right: var(--sp-4); white-space: nowrap; }
+.g-state.on b { color: var(--green); }
+.g-state.off b { color: var(--orange); }
+
+/* HOOK ON / OFF nella barra: si clicca; spento resta in vista anche nelle finestre strette, finché c'è posto */
+#hookstate { cursor: pointer; }
+#hookstate:hover { background: var(--ui-3); }
+#hookstate.off { color: var(--orange); }
+@media (min-width: 761px) and (max-width: 1100px) { #hookstate.off { display: inline-block; } }
+
+/* atrio senza sessioni e opzioni */
+.g-empty { margin-top: var(--sp-10); padding-top: var(--sp-8); border-top: var(--bw-2) solid var(--ui-3); font-size: var(--fs-18); }
+.g-empty p { margin: 0 0 var(--sp-6); }
+.g-empty .btns { justify-content: center; }
+#settings .g-opts p { margin: var(--sp-4) 0 var(--sp-6); font-size: var(--fs-16); color: var(--ink); }
+#board p.none { color: var(--board-ink); font-size: var(--fs-18); margin: var(--sp-8) 0; }
+
+/* ---------- permessi ---------- */
+/* che cosa copre SEMPRE, sotto i pulsanti (UI-FLOW-4) */
+.balloon .askhint { display: block; white-space: normal; margin-top: var(--sp-3); padding: var(--sp-1) var(--sp-3); font-size: calc(var(--bubble-font) * 0.85); background: var(--ink); color: var(--navy); }
+#widget .askhint, body.tiny .balloon .askhint { display: none; }
+/* la striscia «N in attesa · piano X» quando chi chiede non è in vista */
+#permstrip {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 60; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: var(--sp-8); font-family: 'VT'; font-size: var(--fs-18); line-height: 1;
+  color: var(--ink); background: var(--danger-bg); border: var(--bw-3) solid var(--red); box-shadow: var(--sh-4);
+  padding: var(--sp-5) var(--sp-10); cursor: pointer; white-space: nowrap;
+}
+#permstrip[hidden] { display: none; }
+#permstrip b { font-family: 'PS2P'; font-size: var(--fs-8); font-weight: normal; color: var(--yellow); }
+#permstrip .g-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--alert-crit-ink); }
+#permstrip i { font-family: 'PS2P'; font-size: var(--fs-8); font-style: normal; color: var(--black); background: var(--yellow); padding: var(--sp-3) var(--sp-5); }
+
+/* ---------- aiuto «?»: il contenuto ---------- */
+#help-body { max-width: 540px; }
+#help .g-helptop { margin: 0 0 var(--sp-8); }
+#help .g-keys li, #help .g-signs li { line-height: 1.1; }
+#help .g-signs b, #help-body ul:not(.legend):not(.g-keys) b { color: var(--yellow); font-weight: normal; }
+
+/* ---------- mappa della realtà: le viste su una riga loro, con il nome, le parole della mappa e una riga che spiega (UI-FLOW-6) ---------- */
+#worldmap .wm-viewbar { min-width: 0; }
+#worldmap .wm-viewbar .wm-views { gap: var(--sp-6); }
+#worldmap .wm-viewbar .wm-views button { flex: 1 1 0; max-width: none; font-size: var(--fs-8); line-height: 1.2; padding: var(--sp-5) var(--sp-6) var(--sp-3); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#worldmap .wm-views button small { display: block; font-family: 'VT'; font-size: var(--fs-16); line-height: 1; margin-top: var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#worldmap .wm-vhelp { font-size: var(--fs-16); line-height: 1; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
+@media (max-height: 560px) { #worldmap .wm-vhelp { display: none; } } /* finestra bassa: la riga è anche nel suggerimento di ogni vista */
+
+@media (prefers-reduced-motion: reduce) { #guide .g-spot { animation: none; } }

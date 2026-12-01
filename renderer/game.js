@@ -3072,6 +3072,7 @@ function updateElevator() {
   if (sig === elevSig) return;
   elevSig = sig;
   const cur = viewSid === 'archive' ? '-1' : viewSid === 'replay' ? 'S' : viewSid === 'relax' ? 'R' : viewSid ? floorNo(viewSid) : 'T';
+  if (window.guideHud) guideHud(); // guide.js: hook cliccabili, permessi in attesa, giro guidato al primo avvio
   const el = $('#elevator');
   el.innerHTML = `<div class="disp">${cur}<small>${tr('PIANO')}</small></div>` +
     items.slice().reverse().map((i, j, arr) => (twoWings && (j === 0 || arr[j - 1].wing !== i.wing) ? `<div class="lbl sec">${i.wing === 'cowork' ? 'COWORK' : 'CODE'}</div>` : '') + `<button data-sid="${esc(i.id)}" class="${i.id === viewSid ? 'cur' : ''} ${i.c.wait ? 'wait' : i.al ? 'alert' : ''}" title="${esc(i.p)}"><i data-bg="${i.col}"></i>${i.n}<b>${i.c.agents}</b><small>${esc(i.p)}</small></button>`).join('') +
@@ -3345,7 +3346,7 @@ function frame(t) {
 function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch(() => {}); }
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
-function toggleHelp() { $('#help').hidden = !$('#help').hidden; }
+function toggleHelp() { const h = $('#help'); h.hidden = !h.hidden; if (!h.hidden && window.guideHelp) guideHelp(); } // il contenuto lo scrive guide.js
 function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); markDirty(); }
 function toggleFollow() { follow = !follow; save('follow', follow); updateHud(); }
 function setZoom(z) { zoom = Math.max(0.5, Math.min(2.5, z)); save('zoom', zoom); if (snap) reconcile(); }
@@ -3648,6 +3649,7 @@ $('#btn-pin').onclick = togglePin;
 $('#btn-min').onclick = () => isApp && window.officeApp.minimize();
 function showMaximized(on) { $('#btn-max').classList.toggle('on', !!on); }
 $('#btn-max').onclick = async () => {
+  if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
   if (!isApp || !window.officeApp.toggleMaximize) return;
   if (widgetOn) toggleWidget(false); // dalla mini anche la pagina torna all'ufficio (la shell esce dalla mini da sé)
   showMaximized(await window.officeApp.toggleMaximize());
