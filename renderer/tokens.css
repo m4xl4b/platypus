@@ -42,6 +42,7 @@
   --fs-20: 20px;
   --fs-24: 24px;
   --bubble-font: 16px; /* i fumetti: game.js sceglie 16 o 24 secondo la scala del piano */
+  --wb-font: 12px;     /* il testo delle lavagne: segue la scala del piano (game.js), tra 9 e 17 px */
   --bubble-nm: 8px;    /* il nome nel fumetto e i suoi pulsanti: 8 px, 16 quando il fumetto è a 24 */
 
   /* spazi: la griglia da 8 px, con le due mezze misure per le cose piccole */

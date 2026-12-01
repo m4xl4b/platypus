@@ -456,8 +456,13 @@ function applySize(contentH) {
   canvas.style.width = cw + 'px'; canvas.style.height = chh + 'px';
   overlay.style.width = cw + 'px'; overlay.style.height = chh + 'px';
   wrap.style.width = cw + 'px'; wrap.style.height = chh + 'px';
-  const fpx = Math.max(12, Math.min(22, Math.round(scale * 7)));
-  document.documentElement.style.setProperty('--bubble-font', fpx + 'px');
+  // 2.17: i fumetti usano VT323 solo alle sue misure nette, 16 px e 24 px da uno zoom di 3,2 in su (prima da 12 a 22, sfocato);
+  // il nome e i pulsanti in Press Start 2P a 8 o 16. Solo il testo delle lavagne segue ancora la scala, perché deve stare
+  // dentro la lavagna disegnata (mai sotto 9 px).
+  const big = scale >= 3.2, rs = document.documentElement.style;
+  rs.setProperty('--bubble-font', (big ? 24 : 16) + 'px');
+  rs.setProperty('--bubble-nm', (big ? 16 : 8) + 'px');
+  rs.setProperty('--wb-font', Math.max(9, Math.min(17, Math.round(scale * 5.5))) + 'px');
   // con una soglia secca la classe sfarfalla quando la scala si ferma sul confine: qui
   // si accende sotto 1.35 e si spegne solo sopra 1.45
   document.body.classList.toggle('tiny', scale < (document.body.classList.contains('tiny') ? 1.45 : 1.35));
@@ -2643,12 +2648,12 @@ function drawDecor(x, y) {
 function drawFearStamp(c, t) {
   if (!c.stamp || !(c.stamp.until > t) || !fearOn()) return;
   const txt = c.stamp.text, w = txt.length * 4 + 3, x = Math.round(c.x), sx = Math.round(x - w / 2), sy = Math.round(c.y) + (c.phase === 'seated' ? 4 : 2);
-  const red = c.stamp.level >= 3 ? C.red : C.red;
+  const red = C.red, inv = c.stamp.level >= 3; // IRREVERSIBILE è il timbro in negativo (bianco su rosso): si distingue da PERICOLO anche senza il colore
   if (t - c.stamp.from < 150 || c.stamp.until - t < 400) live(); // il timbro compare o svanisce
   else redrawAt(c.stamp.until - 400); // da lì comincia a svanire
   ctx.globalAlpha = Math.max(0, Math.min(1, (t - c.stamp.from) / 150, (c.stamp.until - t) / 400));
-  R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, C.white);
-  pixText(txt, sx + 2, sy + 2, red);
+  R(sx - 2, sy - 2, w + 4, 13, C.black); R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, inv ? red : C.white);
+  pixText(txt, sx + 2, sy + 2, inv ? C.white : red);
   ctx.globalAlpha = 1;
 }
 
@@ -2882,7 +2887,7 @@ function permRiskHtml(p) {
   const parts = [tr('{level} (probabile): {why}.', { level: p.name, why: p.reasons.join(tr('; ')) })];
   if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
   parts.push(p.undo ? tr('Per tornare indietro: {how}.', { how: p.undo }) : tr('Non si torna indietro.'));
-  return '<span class="risk lv' + p.level + '">' + esc(parts.join(' ')) + '</span>';
+  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo tre righe: il testo intero al passaggio del mouse
 }
 function askButtons(ap) {
   return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
