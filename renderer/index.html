@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="arcade.css">
+<link rel="stylesheet" href="guide.css">
 <link rel="icon" href="favicon.png">
 </head>
 <body class="crt">
@@ -66,53 +67,8 @@
       <div id="roomlist" hidden></div>
       <div id="help" hidden>
         <header class="phead"><h3>AIUTO</h3><button type="button" class="x" aria-label="Chiudi" title="Chiudi">X</button></header>
-        <h2>COMANDI</h2>
-        <ul>
-          <li><kbd>↑</kbd> <kbd>↓</kbd> cambia piano &nbsp; <kbd>T</kbd> atrio &nbsp; <kbd>1</kbd>…<kbd>9</kbd> vai al piano</li>
-          <li><kbd>A</kbd> archivio nel seminterrato &nbsp; <kbd>Spazio</kbd> pausa del replay</li>
-          <li><kbd>R</kbd> area relax: si torna in atrio con <kbd>T</kbd>, <kbd>Esc</kbd> o la porta ATRIO</li>
-          <li><kbd>O</kbd> opzioni (budget, avvisi, personaggi)</li>
-          <li><kbd>/</kbd> cerca su tutti i piani &nbsp; <kbd>M</kbd> modalità mini</li>
-          <li><kbd>G</kbd> mappa della realtà dell'agente selezionato</li>
-          <li><kbd>W</kbd> squadre del piano: workflow, reparti e messaggi tra agenti</li>
-          <li><kbd>B</kbd> tutti i fumetti / solo gli importanti</li>
-          <li><kbd>F</kbd> segui chi chiede un permesso</li>
-          <li><kbd>+</kbd> <kbd>-</kbd> zoom &nbsp; <kbd>D</kbd> demo &nbsp; <kbd>S</kbd> suoni</li>
-          <li><kbd>C</kbd> effetto CRT &nbsp; <kbd>P</kbd> primo piano &nbsp; <kbd>H</kbd> aiuto</li>
-          <li>Clic su un agente o su un contatore: dettagli</li>
-        </ul>
-        <h2>COME LEGGERE IL PIANO</h2>
-        <ul>
-          <li><b>CLAUDE</b>: il capo della sessione, nell'ufficio a vetri in alto.</li>
-          <li><b>Sale</b>: ognuna raccoglie i sottoagenti dello stesso tipo.</li>
-          <li><b>Reparti a vetri</b>: appartengono a un sottoagente che ha lanciato altri agenti, il capo reparto.</li>
-          <li>I cavi portano gli ordini dal capo alle sale.</li>
-          <li><b>Gatto</b>: si sdraia sulla tastiera di chi è bloccato. Cliccalo per sapere perché.</li>
-          <li><b>RILASCI</b>: la bacheca sulla parete. Commit, PR e test verdi finiscono lì e fanno partire la festa.</li>
-          <li><b>Sala creativa</b>: la lavagna del capo ha la sua lista di cose da fare, quella libera i piani e i disegnini di chi finisce. Chi si arrabbia la butta per terra.</li>
-          <li><b>Risorse umane</b>: chi butta giù una lavagna, appena torna alla scrivania, riceve la visita della responsabile HR e un richiamo formale.</li>
-          <li>Con tanti agenti ne vedi al massimo 8 per sala: il contatore in basso dice quanti altri lavorano, quanti hanno finito e quanto è costata la sala.</li>
-          <li><b>! arancione</b>: un avviso da controllare (agente fermo, errori di fila, budget superato, sessione che ti aspetta).</li>
-          <li><b>SÌ · SEMPRE · NO</b>: i pulsanti nel fumetto rosso di chi chiede un permesso. Rispondi da qui senza passare dal terminale (SEMPRE = non chiedere più in questa sessione). Funziona anche dalla striscia mini.</li>
-          <li><b>Età e costumi</b>: più il modello di un agente è vecchio, più il personaggio è anziano; più l'effort è alto, più è vestito da supereroe.</li>
-          <li><b>Feste e meteo</b>: per le feste, con il freddo, il caldo o la pioggia i personaggi si vestono di conseguenza, e dalle finestre vedi il meteo della tua città (si sceglie nelle opzioni).</li>
-          <li><b>MAPPA DELLA REALTÀ</b>: dalla scheda di un agente (o con il tasto G) vedi il suo territorio, cioè i file che conosce con la nebbia su tutto il resto, e la sua traiettoria in uno spazio a 7 dimensioni che dice come sta lavorando.</li>
-          <li><b>MAPPA E TERRITORIO</b> · <b>SORPRESA E CAUSE</b>: le altre due viste della mappa. La prima mostra i ricordi scaduti, i percorsi inventati e le affermazioni senza prove; la seconda le sorprese di ogni agente e la catena errore → file citato → correzione.</li>
-          <li><b>LIBRO DELLA BOTTEGA</b> · <b>Nonno</b>: le lezioni del progetto dedotte dai fatti (comandi instabili, file fragili, correzioni già viste). Il Nonno le racconta a chi sta per ripetere un errore noto. Il libro si apre da LIBRO sulla bacheca del piano o da BOTTEGA nel tabellone dell'atrio.</li>
-          <li><b>FEEDBACK AGLI AGENTI</b>: se lo accendi dalle opzioni, una funzione alla volta, Platypus dice all'agente quello che vede (la lezione del Nonno, un giro in tondo); in «ombra» registra soltanto che cosa avrebbe detto. Il fumetto dell'agente mostra «Platypus ha detto…» o «avrebbe detto…», e la scheda FEEDBACK del Libro elenca ogni messaggio con quello che l'agente ha fatto dopo. Servono gli hook di feedback, che si installano dalle opzioni.</li>
-          <li><b>Area relax</b>: la porta RELAX in atrio porta alla caffetteria, dove gli impiegati prendono il caffè e si riposano. Passa il mouse su un impiegato per vederne il ruolo in azienda; clic su un cabinato (PAC-MAN, TETRIS, SPACE INVADERS, FROGGER) per giocare.</li>
-          <li><b>VAI ALLA FINESTRA</b>: dalla bacheca o dalla scheda di un agente, porta in primo piano il terminale o l'app di quella sessione.</li>
-        </ul>
-        <h2>LEGENDA</h2>
-        <ul class="legend">
-          <li><i class="st-working"></i> lavora con uno strumento</li>
-          <li><i class="st-thinking"></i> pensa / valuta</li>
-          <li><i class="st-supervising"></i> coordina i sottoagenti</li>
-          <li><i class="st-waiting"></i> aspetta il tuo permesso</li>
-          <li><i class="st-idle"></i> ha finito, tocca a te</li>
-          <li><i class="st-alert"></i> avviso da controllare</li>
-        </ul>
-        <p class="dim">Premi H per chiudere</p>
+        <!-- scorciatoie e significato dei segni: li scrive guide.js (guideHelp) -->
+        <div id="help-body"></div>
       </div>
       <div id="crt-fx"></div>
     </section>
@@ -134,5 +90,6 @@
   <script src="worldmap.js"></script>
   <script src="bottega.js"></script>
   <script src="teams.js"></script>
+  <script src="guide.js"></script>
 </body>
 </html>

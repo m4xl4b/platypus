@@ -13,7 +13,7 @@
   "significato: prova della demo (sinonimi)": "meaning: demo test (synonyms)",
   "significato: {source} · {model}": "meaning: {source} · {model}",
   "MOTORE DEL SIGNIFICATO": "MEANING ENGINE",
-  "Come la bolla e la stella polare misurano di che cosa parla un agente. Il lessicale confronta le parole; un modello neurale capisce anche i sinonimi («login» e «autenticazione»). I testi restano sul computer.": "How the bubble and the north star measure what an agent is talking about. Lexical compares words; a neural model also understands synonyms (\"login\" and \"authentication\"). The texts stay on the computer.",
+  "Come la bolla e la stella polare misurano di che cosa parla un agente. Il lessicale confronta le parole; un modello neurale capisce anche i sinonimi («login» e «autenticazione»). I testi restano sul computer.": "How the context bubble and the north star measure what an agent is talking about. Lexical compares words; a neural model also understands synonyms (\"login\" and \"authentication\"). The texts stay on the computer.",
   "Fonte dei vettori": "Vector source",
   "Prova della demo": "Demo test",
   "Vuoto: il primo modello di embedding presente in Ollama, preferendo i multilingue.": "Empty: the first embedding model found in Ollama, multilingual ones first.",

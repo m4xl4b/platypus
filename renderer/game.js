@@ -148,7 +148,7 @@ function getSession(sid) {
   return sessionById(sid);
 }
 function floorLabel(s) { return s && s._replay ? 'S' : floorNo(s.id); }
-function money(v) { return v == null ? '—' : aoMoney(v, v >= 100 ? 0 : v >= 10 ? 1 : 2); }
+function money(v) { return v == null ? '—' : aoMoney(v, 2); } // sempre due decimali (UI-I18N-5)
 // numero con la virgola in italiano, con il punto nelle altre lingue
 function dec(x) { return LANG === 'it' ? String(x).replace('.', ',') : String(x); }
 function tokText(n) { return n >= 1e6 ? dec((n / 1e6).toFixed(1)) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n || 0); }
@@ -161,6 +161,8 @@ function toast(msg, ok = true) {
   el.textContent = msg; el.className = ok ? 'ok' : 'ko'; el.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, 3500);
 }
+// MAPPA sulla bacheca del piano (UI-FLOW-5): la mappa della realtà del capo del piano
+function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
 // SQUADRE: workflow, squadre e messaggi tra agenti della sessione (solo se ce ne sono)
 function teamsButton(s) {
   const ti = window.teamsInfo ? teamsInfo(s) : null;
@@ -170,6 +172,7 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
     const r = await api('/api/focus', { sid });
     toast(r.ok ? (r.approx ? tr('Ho portato in primo piano {app} (non sono sicuro della finestra esatta)', { app: r.app || tr('l\'app') }) : tr('Finestra in primo piano: {app}', { app: r.app || '' })) : (r.reason || tr('Non trovata')), r.ok);
@@ -378,7 +381,7 @@ function renderArchive() {
         `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
         `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
-    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Nessuna sessione trovata in .claude/projects')) + '</div>') +
+    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
@@ -533,7 +536,7 @@ function boardTabs() {
 function bindBoardTabs() {
   for (const b of $('#board').querySelectorAll('[data-tab]')) b.onclick = () => { boardTab = b.dataset.tab; boardSig = ''; updateBoard(); };
   const r = $('#board').querySelector('[data-do=report]');
-  if (r) r.onclick = () => window.open('/report', '_blank');
+  if (r) r.onclick = () => { window.open('/report', '_blank'); if (isApp) toast(tr('Il report di oggi si apre nel browser del computer.')); }; // UI-FLOW-9
 }
 // mappa contro territorio del piano che stai guardando: chiesta al massimo ogni 10 s (il disco si guarda solo lì)
 const ground = { sid: null, t: 0, busy: false, stale: new Set(), claim: new Map(), bang: new Map(), puzzled: new Set(), seen: new Map() };
@@ -628,7 +631,7 @@ function booksHtml() {
   const d = booksData || [];
   return `<h2>${tr('LIBRO DELLA BOTTEGA')} <span>${tr('la memoria di ogni progetto, dedotta dalle sessioni')}</span></h2>` +
     (d.length ? `<table><thead><tr><th>${tr('PROGETTO')}</th><th>${tr('LEZIONI')}</th><th>${tr('OSSERVAZIONI')}</th><th>${tr('ULTIMO CASO')}</th></tr></thead><tbody>${d.map(b => `<tr data-book="${esc(b.key)}" class="click"><td class="proj">${esc(b.name)}</td><td class="num">${b.strong}</td><td class="num">${b.lessons - b.strong}</td><td>${esc(new Date(b.last).toLocaleDateString(AO_I18N.locale || 'it-IT'))}</td></tr>`).join('')}</tbody></table>`
-      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni, oppure dal pulsante «Impara dall\'archivio» nel libro di un piano.')}</p>`) +
+      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni. Per cominciare subito sali su un piano, premi LIBRO sulla bacheca e poi «IMPARA DALL\'ARCHIVIO».')}</p>`) +
     `<div class="foot">${tr('Le lezioni sono deduzioni dai fatti, non regole certe. Restano in .platypus/bottega.')}</div>`;
 }
 function costsHtml() {
@@ -650,6 +653,7 @@ function costsHtml() {
   });
   const sum = d.reduce((t, x) => t + x.total, 0), week = d.slice(-7).reduce((t, x) => t + x.total, 0);
   return `<h2>${tr('COSTI NEL TEMPO')} <span>${tr('ultimi 14 giorni · totale {sum} · ultimi 7 giorni {week}', { sum: money(sum), week: money(week) })}</span></h2>` +
+    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori, o premi D per vedere la demo.')}</p>`) +
     `<svg class="costs" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" role="img" aria-label="${esc(tr('Costi degli ultimi 14 giorni'))}">${svg}</svg>` +
     `<div class="legend2">${top.map((p, k) => `<span><i data-bg="${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i data-bg="${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
     `<div class="foot">${esc(snap && snap.demo && !d.some(x => x.total && !snap.demo) ? tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db (in demo: dati finti).') : tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db.'))}</div>`;
@@ -1271,7 +1275,7 @@ function updateFloorLabels() {
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + teamsButton(s) + '</div>' : '<div class="btns">' + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
@@ -2899,7 +2903,7 @@ function updateBalloon(c) {
   const bw = c.el.offsetWidth, bh = c.el.offsetHeight;
   // il Nonno che racconta sceglie il posto prima degli agenti al lavoro (la lezione dura poco e deve stargli vicino), ma dopo chi aspetta un tuo OK
   const prio = (focusId === c.id ? 10 : 0) + (c.npc === 'elder' && c.speech ? 4 : 0) + (status === 'waiting' ? 5 : 0) + (c.role === 'boss' ? 3 : c.role === 'manager' ? 2 : 0) + (walking ? 0 : 1);
-  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio };
+  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio, ask: !!ap };
 }
 
 // ---- permessi: rispondi dal fumetto (o dalla striscia mini) senza passare dal terminale
@@ -2931,9 +2935,12 @@ function permRiskHtml(p) {
   return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo tre righe: il testo intero al passaggio del mouse
 }
 function askButtons(ap) {
-  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
-    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti e non chiedere più per questa sessione')) + '">' + tr('SEMPRE') + '</button>' : '') +
-    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta')) + '">' + tr('NO') + '</button></span>';
+  // SEMPRE (UI-FLOW-4): il motore rimanda a Claude Code la regola che Claude Code stesso propone per questa richiesta
+  // (permission_suggestions): quale strumento o comando, e se vale per la sessione o per il progetto, lo decide lui
+  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta (tasto Y)')) + '" aria-label="' + esc(tr('Sì: consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
+    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti, e applica la regola «non chiedere più» che Claude Code propone per questa richiesta: di solito questo strumento o questo comando, per la sessione o per il progetto. È la stessa scelta che vedi nel terminale (tasto E).')) + '" aria-label="' + esc(tr('Sempre: consenti e non chiedere più per richieste come questa')) + '">' + tr('SEMPRE') + '</button>' : '') +
+    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta (tasto N)')) + '" aria-label="' + esc(tr('No: rifiuta')) + '">' + tr('NO') + '</button></span>' +
+    (ap.always ? '<span class="askhint">' + esc(tr('SEMPRE = sì, e non lo chiede più per richieste così')) + '</span>' : '');
 }
 async function answerApproval(ap, decision) {
   // SEMPRE su un'azione irreversibile: una conferma in più (2.14, R6)
@@ -2947,7 +2954,7 @@ async function answerApproval(ap, decision) {
       body: JSON.stringify(ap.demo ? { demo: true, sid: ap.sid, agentId: ap.agentId, decision } : { id: ap.id, decision }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { toast(j.reason || tr('Non sono riuscito a rispondere: usa il terminale.'), false); return; }
-    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito, e non lo chiederà più in questa sessione.') : tr('Consentito.'));
+    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito: per richieste così non lo chiederà più.') : tr('Consentito.'));
     beep(decision === 'deny' ? [330, 220] : [660, 880], 0.06);
   } catch { toast(tr('Ufficio non raggiungibile.'), false); }
 }
@@ -2965,7 +2972,10 @@ function placeBalloons(items) {
   measurePlaced(); // unico punto che usa _rect: le misure servono fresche solo qui
   items.sort((a, b) => b.prio - a.prio || a.c.y - b.c.y);
   const placed = [...labels.values()].filter(e => e.style.display !== 'none').map(e => e._rect).filter(Boolean);
-  const maxX = W * scale, gap = 3;
+  const maxX = W * scale, maxY = H * scale, gap = 3;
+  // chi chiede un permesso resta nella parte di piano che si vede (UI-BUG-3): il rettangolo visibile, nelle coordinate dell'overlay
+  let view = null;
+  const seen = () => { if (!view) { const o = overlay.getBoundingClientRect(), s = stage.getBoundingClientRect(); view = { x0: s.left - o.left, y0: s.top - o.top, x1: s.left - o.left + stage.clientWidth, y1: s.top - o.top + stage.clientHeight }; } return view; };
   // anche i personaggi sono ostacoli: un fumetto non deve coprire la testa o il busto di nessuno, nemmeno del suo
   const bodies = [];
   for (const o of [...chars.values(), ...npcs]) if (o.alpha == null || o.alpha > 0.3) bodies.push({ o, x: (o.x - 7) * scale, y: (o.y - 25) * scale, w: 14 * scale, h: 20 * scale });
@@ -2990,9 +3000,14 @@ function placeBalloons(items) {
     const cands = [[center, top], [sideL, top], [sideR, top], [hx + 10 * scale, besideY], [hx - 10 * scale - bw, besideY], [center, top - bh - 4], [sideL, top - bh - 4], [sideR, top - bh - 4], [center, top + bh * 0.5 + 30]];
     const order = c._cand != null ? [c._cand, ...cands.keys()] : [...cands.keys()];
     let best = null, bestScore = Infinity;
+    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
+    let lim = null;
+    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
     for (const i of order) {
       const [x0, y0] = cands[i];
       const r = { x: Math.max(2, Math.min(maxX - bw - 2, x0)), y: Math.max(2, y0), w: bw, h: bh };
+      // in basso vince sul bordo alto: i pulsanti sono in fondo al fumetto
+      if (lim) { r.x = Math.max(lim.x0 + 2, Math.min(lim.x1 - bw - 2, r.x)); r.y = Math.min(Math.max(lim.y0 + 2, r.y), lim.y1 - bh - 2); }
       const ov = overlap(r);
       const sc = ov + i * 0.5;
       if (sc < bestScore) { bestScore = sc; best = { r, i }; }
@@ -3140,6 +3155,7 @@ function updateHud() {
   hs.textContent = on ? 'HOOK ON' : 'HOOK OFF';
   hs.className = on ? 'on' : 'off';
   hs.title = on ? tr('Gli hook di Claude Code sono installati: eventi istantanei.') : tr('Hook non installati: l\'ufficio legge i transcript (va bene lo stesso). Installa gli hook dal menu dell\'icona per i permessi in tempo reale.');
+  if (window.guideHud) guideHud(); // guide.js: hook cliccabili, permessi in attesa, giro guidato al primo avvio
   $('#btn-demo').classList.toggle('on', !!snap.demo);
   $('#btn-balloons').classList.toggle('on', allBalloons);
   $('#btn-follow').classList.toggle('on', follow);
@@ -3428,7 +3444,7 @@ function frame(t) {
 function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch(() => {}); }
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
-function toggleHelp() { $('#help').hidden = !$('#help').hidden; }
+function toggleHelp() { const h = $('#help'); h.hidden = !h.hidden; if (!h.hidden && window.guideHelp) guideHelp(); } // il contenuto lo scrive guide.js
 function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); markDirty(); }
 function toggleFollow() { follow = !follow; save('follow', follow); updateHud(); }
 function setZoom(z) { zoom = Math.max(0.5, Math.min(2.5, z)); save('zoom', zoom); if (snap) reconcile(); }
@@ -3740,6 +3756,7 @@ function toggleSettings() {
     const r = await api('/api/settings', body);
     if (r && r.budgetUSD != null) { snap.settings = r; dress.t = -1e9; toast(tr('Opzioni salvate')); box.hidden = true; boardSig = ''; reconcile(); } else toast(tr('Non sono riuscito a salvare'), false);
   };
+  if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
   box.hidden = false;
 }
 $('#btn-settings').onclick = toggleSettings;

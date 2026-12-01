@@ -39,6 +39,14 @@
     axes: ['work', 'novelty', 'friction'], hover: null, tiles: [], timer: null, fetching: false, layoutSig: '', layout: null, lastFrame: 0,
     view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
   const VIEWS = ['map', 'mind', 'ground', 'surp'];
+  // i nomi delle viste (UI-FLOW-6): un nome che si capisce subito, sotto le parole della mappa (la bolla e la stella polare
+  // si trovano per nome), e una riga che dice che cosa si vede e a che cosa serve
+  const VIEW_NAMES = [
+    ['map', tr('DOVE LAVORA'), tr('territorio e traiettoria'), tr('I file che conosce, con la nebbia su tutto il resto, e come si sta muovendo: esplora, costruisce, gira in tondo.')],
+    ['mind', tr('COSA HA IN TESTA'), tr('bolla e stella polare'), tr('La bolla del contesto: che cosa ha davanti e quanto è piena. La stella polare: quanto resta sul compito.')],
+    ['ground', tr('DICE IL VERO?'), tr('mappa contro territorio'), tr('Quello che sa e afferma, contro quello che c\'è davvero: ricordi scaduti, file inventati, frasi senza prove.')],
+    ['surp', tr('SORPRESE'), tr('sismografo e cause'), tr('Ogni volta che il mondo gli ha dato torto (un test rosso, un comando che non va) e che cosa ha fatto dopo.')],
+  ];
   const usesGround = () => W.view === 'ground' || W.view === 'surp'; // le due viste leggono /api/grounding
   const energy = () => !!(window.platypusEnergy && platypusEnergy()); // il risparmio energetico dell'ufficio (game.js, P5)
 
@@ -73,12 +81,13 @@
       <div class="wm-head">
         <h3>${esc(tr('MAPPA DELLA REALTÀ'))}</h3>
         <select class="wm-agent">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === W.aid ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-        <span class="wm-views">${[['map', tr('TERRITORIO E TRAIETTORIA')], ['mind', tr('BOLLA E STELLA POLARE')], ['ground', tr('MAPPA E TERRITORIO')], ['surp', tr('SORPRESA E CAUSE')]].map(([v, l]) => `<button data-v="${v}" title="${esc(l)}">${esc(l)}</button>`).join('')}</span>
         <span class="wm-phase"></span>
         <span class="wm-stats"></span>
         <button type="button" class="wm-help-btn" aria-label="${esc(tr('Come si legge'))}" title="${esc(tr('Come si legge'))}">?</button>
         <button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>
       </div>
+      <div class="wm-viewbar"><span class="wm-views">${VIEW_NAMES.map(([v, l, sub, help]) => `<button data-v="${v}" title="${esc(help)}">${esc(l)}<small>${esc(sub)}</small></button>`).join('')}</span></div>
+      <div class="wm-vhelp"></div>
       <div class="wm-body">
         <div class="wm-terr"><div class="wm-cap">${esc(tr('TERRITORIO'))} <span class="dim">${esc(tr('che cosa conosce'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>
         <div class="wm-side">
@@ -109,8 +118,8 @@
         <p><b>${esc(tr('Le 7 dimensioni'))}</b>: ${DIM_LABELS.map((l, i) => `<i>${esc(l)}</i> ${esc(DIM_HELP[i])}`).join(' · ')}. ${esc(tr('Sono calcolate sulle ultime 8 azioni.'))}</p>
         <p><b>${esc(tr('Bolla del contesto'))}</b>: ${esc(tr('ogni punto è un pezzo di quello che l\'agente ha davanti: il compito, i file letti, i risultati dei comandi e delle ricerche, le sue risposte. Pezzi che parlano delle stesse cose stanno vicini. Più il punto è grande, più token occupa. La bolla si gonfia man mano che il contesto si riempie (verde, poi giallo, poi rosso); quando Claude lo compatta, la bolla si sgonfia e i pezzi dimenticati escono fuori come polvere grigia, mentre il riassunto resta dentro.'))}</p>
         <p><b>${esc(tr('Stella polare'))}</b>: ${esc(tr('la stella è il compito che gli è stato dato. Il grafico dice quanto ogni azione parla delle stesse cose del compito, rispetto alle sue prime azioni: se resta bassa a lungo l\'agente sta andando alla deriva. Una nuova richiesta sposta la stella.'))}</p>
-        <p><b>${esc(tr('Mappa e territorio'))}</b>: ${esc(tr('confronta quello che l\'agente sa e dice con quello che c\'è davvero. Contorno arancione con l\'orologio: un file che ha letto ed è poi cambiato (da un altro agente o fuori dalla sessione) senza che lui lo rileggesse, un ricordo scaduto. Caselle viola tratteggiate con il punto di domanda: file che ha cercato, aperto o citato e che non esistono, i percorsi inventati; più chiare se poi qualcuno li ha creati (era un\'intenzione). A destra, le sue affermazioni («i test passano», «ho corretto X»…) confrontate con quello che ha fatto nello stesso turno: ancorata se c\'è un fatto che la prova, senza prove se non c\'è, smentita se l\'ultimo esito è un fallimento. L\'indice di ancoraggio è la quota di affermazioni ancorate. Clic su una voce per andare a quel momento.'))}</p>
-        <p><b>${esc(tr('Sorpresa e cause'))}</b>: ${esc(tr('ogni punta del sismografo è un fallimento (un test rosso, un comando che non va, un file che non c\'è…), alta quanto era inatteso: di più se prima funzionava, di meno se era il primo tentativo o un test appena scritto. Il colore dice cosa ha fatto dopo: verde si corregge, rosso insiste con lo stesso comando, grigio si ferma. A destra le catene: l\'errore, i file che cita, la prima modifica (verde se tocca un file citato, arancione se cerca altrove) e la conferma, quando lo stesso comando torna a riuscire. In ufficio, «!?» sopra la testa per una sorpresa forte e una nuvoletta grigia per chi insiste.'))}</p>
+        <p><b>${esc(tr('Dice il vero? (mappa contro territorio)'))}</b>: ${esc(tr('confronta quello che l\'agente sa e dice con quello che c\'è davvero. Contorno arancione con l\'orologio: un file che ha letto ed è poi cambiato (da un altro agente o fuori dalla sessione) senza che lui lo rileggesse, un ricordo scaduto. Caselle viola tratteggiate con il punto di domanda: file che ha cercato, aperto o citato e che non esistono, i percorsi inventati; più chiare se poi qualcuno li ha creati (era un\'intenzione). A destra, le sue affermazioni («i test passano», «ho corretto X»…) confrontate con quello che ha fatto nello stesso turno: ancorata se c\'è un fatto che la prova, senza prove se non c\'è, smentita se l\'ultimo esito è un fallimento. L\'indice di ancoraggio è la quota di affermazioni ancorate. Clic su una voce per andare a quel momento.'))}</p>
+        <p><b>${esc(tr('Sorprese (sismografo e cause)'))}</b>: ${esc(tr('ogni punta del sismografo è un fallimento (un test rosso, un comando che non va, un file che non c\'è…), alta quanto era inatteso: di più se prima funzionava, di meno se era il primo tentativo o un test appena scritto. Il colore dice cosa ha fatto dopo: verde si corregge, rosso insiste con lo stesso comando, grigio si ferma. A destra le catene: l\'errore, i file che cita, la prima modifica (verde se tocca un file citato, arancione se cerca altrove) e la conferma, quando lo stesso comando torna a riuscire. In ufficio, «!?» sopra la testa per una sorpresa forte e una nuvoletta grigia per chi insiste.'))}</p>
         <p><b>${esc(tr('Zoom'))}</b>: ${esc(tr('rotella per ingrandire attorno al cursore, trascina per spostarti (nei grafici 3D con Maiusc o con il tasto destro, perché il trascinamento li ruota), doppio clic o il tasto «1:1» per tornare alla vista intera. Il territorio ingrandito mostra i nomi dei file; il sismografo ingrandisce solo il tempo.'))}</p>
         <p class="dim">${esc(tr('Motore lessicale sperimentale: confronta le parole importanti (anche dentro i nomi dei file e del codice), non il significato profondo. Funziona tutto sul computer, senza scaricare modelli.'))}</p>
         <p class="dim">${esc(tr('La mappa è ricostruita da quello che l\'agente fa (file, comandi, ricerche, esiti), non da quello che pensa: i suoi pensieri non sono visibili.'))}</p>
@@ -163,6 +172,8 @@
     e.classList.toggle('view-ground', W.view === 'ground');
     e.classList.toggle('view-surp', W.view === 'surp');
     for (const b of e.querySelectorAll('.wm-views button')) b.classList.toggle('on', b.dataset.v === W.view);
+    const vh = e.querySelector('.wm-vhelp'), vn = VIEW_NAMES.find(x => x[0] === W.view);
+    if (vh && vn) vh.textContent = vn[3] + ' ' + tr('Con [ e ] cambi vista.');
     W.layoutSig = '';
     if ((W.view === 'mind' && !W.mind) || (usesGround() && !W.ground)) refresh();
   }
