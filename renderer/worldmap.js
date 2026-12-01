@@ -83,7 +83,7 @@
         <div class="wm-terr"><div class="wm-cap">${esc(tr('TERRITORIO'))} <span class="dim">${esc(tr('che cosa conosce'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>
         <div class="wm-side">
           <div class="wm-traj"><div class="wm-cap">${esc(tr('TRAIETTORIA'))} <span class="dim">${esc(tr('come sta lavorando'))}</span></div><canvas></canvas>
-            <div class="wm-axes">X ${axSel(0)} Y ${axSel(1)} Z ${axSel(2)}</div></div>
+            <div class="wm-axes"><label>X ${axSel(0)}</label><label>Y ${axSel(1)}</label><label>Z ${axSel(2)}</label></div></div>
           <div class="wm-radar"><div class="wm-cap">${esc(tr('ADESSO'))} <span class="dim">${esc(tr('le 7 dimensioni'))}</span></div><canvas></canvas></div>
         </div>
       </div>
@@ -346,7 +346,7 @@
     const { ctx, w, h } = fitCanvas(cv);
     ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const d = W.data;
-    if (!d) { ctx.fillStyle = C.lav; ctx.font = '18px VT, monospace'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
+    if (!d) { ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
     const g = box === '.wm-gterr' ? W.ground : null;
     const sig = w + 'x' + h + '|' + d.nodes.length + '|' + (d.tree ? d.tree.files.length : 0) + '|' + W.aid + '|' + (g ? g.ghosts.length : -1);
     if (sig !== W.layoutSig) { W.layout = layoutTree(buildHierarchy(), w, h); W.layoutSig = sig; }
@@ -378,7 +378,7 @@
       if (lv === 0) { ctx.fillStyle = fogPat; ctx.fillRect(x, y, ww, hh); continue; }
       let col;
       if (lv === 1) col = C.navy;
-      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix(C.navy, C.blue, k); }
+      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix(C.lav, C.blue, k); } // letto: dal lavanda all'azzurro pieno, sempre con il nome in nero leggibile
       else if (lv === 3) col = C.yellow;
       else col = C.green;
       ctx.fillStyle = col; ctx.fillRect(x, y, ww, hh);
@@ -387,13 +387,13 @@
       if (W.T == null && last && Date.now() - last < 15000 && ((stepT(t, 250)) | 0) % 2) { ctx.strokeStyle = C.white; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
       // il nome resta dentro la parte visibile della casella (ingrandita può uscire dal bordo)
       const lx = Math.max(x, 0), ly = Math.max(y, 0), lw = Math.min(x + ww, w) - lx;
-      if (lw > 46 && y + hh - ly > 12) { ctx.fillStyle = lv >= 3 ? C.black : lv === 1 ? C.lav : PAL.tint.bg; ctx.font = '13px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 11); }
+      if (lw > 46 && y + hh - ly > 14) { ctx.fillStyle = lv === 1 ? C.lgrey : C.black; ctx.font = '16px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 12); }
     }
     for (const b of boxes) {
       ctx.strokeStyle = b.special ? C.plum : b.depth === 1 ? C.dgrey : PAL.tint.raised;
       ctx.lineWidth = 1;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-      if (b.w > 40 && b.h > 26 && b.y >= 0) { ctx.fillStyle = b.special ? C.pink : C.lgrey; ctx.font = '13px VT, monospace'; const bx = Math.max(b.x, 0); ctx.fillText(clipText(ctx, b.name + '/', Math.min(b.x + b.w, w) - bx - 6), bx + 3, b.y + 10); }
+      if (b.w > 40 && b.h > 26 && b.y >= 0) { ctx.fillStyle = b.special ? C.pink : C.lgrey; ctx.font = '16px VT, monospace'; const bx = Math.max(b.x, 0); ctx.fillText(clipText(ctx, b.name + '/', Math.min(b.x + b.w, w) - bx - 6), bx + 3, b.y + 10); }
     }
     // la scia degli ultimi posti visitati e la posizione attuale
     const traj = d.trajectories;
@@ -423,7 +423,7 @@
         ctx.setLineDash([3, 2]); ctx.strokeStyle = C.pink; ctx.lineWidth = 1.5;
         ctx.strokeRect(tl.x + 1, tl.y + 1, Math.max(1, tl.w - 2), Math.max(1, tl.h - 2));
         ctx.setLineDash([]);
-        if (tl.w > 9 && tl.h > 9) { ctx.fillStyle = C.pink; ctx.font = '14px VT, monospace'; ctx.fillText('?', tl.x + tl.w - 8, tl.y + tl.h - 3); }
+        if (tl.w > 9 && tl.h > 9) { ctx.fillStyle = C.pink; ctx.font = '16px VT, monospace'; ctx.fillText('?', tl.x + tl.w - 8, tl.y + tl.h - 3); }
       }
       for (const [key] of staleAt) {
         const tl = byKey.get(key); if (!tl) continue;
@@ -523,7 +523,7 @@
     const { ctx, w, h } = fitCanvas(cv);
     ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const g = W.ground;
-    ctx.font = '15px VT, monospace';
+    ctx.font = '16px VT, monospace';
     if (!g) { ctx.fillStyle = C.lav; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
     const T = nowT();
     const list = g.surprises.filter(s => s.t <= T);
@@ -664,8 +664,8 @@
     ctx.strokeStyle = PAL.wash.greenStrong;
     for (const [a, b] of E) line(ctx, project(CUBE[a], w, h), project(CUBE[b], w, h));
     // etichette degli assi
-    ctx.font = '13px VT, monospace'; ctx.fillStyle = C.green;
-    const lab = (p, s) => { const q = project(p, w, h); ctx.fillText(s, q[0] + 3, q[1] - 3); };
+    ctx.font = '16px VT, monospace'; ctx.fillStyle = C.green;
+    const lab = (p, s) => { const q = project(p, w, h), tw = ctx.measureText(s).width; ctx.fillText(s, Math.max(2, Math.min(w - tw - 2, q[0] + 3)), Math.max(14, q[1] - 3)); }; // il nome dell'asse resta dentro il riquadro
     lab([1.05, -1, -1], 'X ' + AXES[W.axes[0]].label);
     lab([-1, 1.05, -1], 'Y ' + AXES[W.axes[1]].label);
     lab([-1, -1, 1.1], 'Z ' + AXES[W.axes[2]].label);
@@ -724,7 +724,7 @@
       for (let i = 0; i <= n; i++) { const a = ang(i % n); const x = cx + Math.cos(a) * R * k, y = cy + Math.sin(a) * R * k; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
       ctx.stroke();
     }
-    ctx.font = '13px VT, monospace'; ctx.fillStyle = C.lgrey;
+    ctx.font = '16px VT, monospace'; ctx.fillStyle = C.lgrey;
     for (let i = 0; i < n; i++) {
       const a = ang(i);
       ctx.strokeStyle = PAL.tint.raised; line(ctx, [cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
@@ -802,7 +802,7 @@
 
 
   // ================================================================ BOLLA DEL CONTESTO E STELLA POLARE (sperimentale)
-  const KIND_COL = { prompt: C.yellow, file: C.blue, search: C.blue, output: C.green, web: C.pink, reply: C.white, thinking: C.lav, report: C.orange, action: C.lav, result: C.lav, summary: C.white };
+  const KIND_COL = { prompt: C.yellow, file: C.blue, search: C.dgreen, output: C.green, web: C.pink, reply: C.white, thinking: C.lgrey, report: C.orange, action: C.lav, result: C.lav, summary: C.peach }; // 2.17: ricerche, pensieri e riassunti hanno di nuovo un colore loro
   const KIND_NAME = { prompt: tr('compito'), file: tr('file letto'), search: tr('risultati di ricerca'), output: tr('output di un comando'), web: tr('pagina web'), reply: tr('sua risposta'), thinking: tr('suo ragionamento'), report: tr('rapporto di un sottoagente'), action: tr('azione'), result: tr('risultato'), summary: tr('riassunto della compattazione') };
   const CLUSTER_COLS = [C.green, C.blue, C.yellow, C.pink, C.orange, C.lgrey];
   // la finestra di contesto: 1M con [1m] nel nome del modello, o quando il contesto visto supera 200k (src/core/models.js)
@@ -826,7 +826,7 @@
     ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const m = W.mind;
     srcLabel(e, m);
-    if (!m || m.empty || !m.pieces) { ctx.fillStyle = C.lav; ctx.font = '18px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
+    if (!m || m.empty || !m.pieces) { ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
     W.pz = zoomOf('bub');
     if (!W.drag && W.pz.k === 1) W.yaw += 0.002 * W.dt * 60;
     const T = nowT();
@@ -875,7 +875,7 @@
     }
     ctx.globalAlpha = 1;
     // etichette dei gruppi di significato, al centro dei loro pezzi presenti
-    ctx.font = '13px VT, monospace';
+    ctx.font = '16px VT, monospace';
     for (const c of m.clusters) {
       const mem = pts.filter(it => !it.forgotten && it.p[8] === c.id);
       if (mem.length < 2) continue;
@@ -892,7 +892,7 @@
       const q = proj([g[2] * k, g[3] * k, g[4] * k]);
       const cur = curGoal.get(g[5]) === g;
       drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? C.yellow : C.dgrey);
-      if (cur && single) { ctx.fillStyle = C.yellow; ctx.font = '14px VT, monospace'; ctx.fillText(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4); }
+      if (cur && single) { ctx.fillStyle = C.yellow; ctx.font = '16px VT, monospace'; ctx.fillText(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4); }
     });
     // percentuale di riempimento
     ctx.font = '16px VT, monospace'; ctx.fillStyle = bubCol;
@@ -953,7 +953,7 @@
     ctx.fillStyle = C.red; ctx.fillRect(0, y(th.rel), w, y(0) - y(th.rel));
     ctx.globalAlpha = 1;
     // cambi di compito
-    ctx.font = '13px VT, monospace';
+    ctx.font = '16px VT, monospace';
     for (const g of m.goals) { if (g[0] > T || g[0] < a) continue; ctx.strokeStyle = C.yellow; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x(g[0]), 0); ctx.lineTo(x(g[0]), h); ctx.stroke(); ctx.setLineDash([]); drawStarShape(ctx, x(g[0]) + 5, 8, 4, C.yellow); }
     // punti grezzi e linea smussata
     for (const p of al) { ctx.fillStyle = p[6] ? C.red : C.dgrey; ctx.fillRect(x(p[0]) - 1, y(p[1] / p[3]) - 1, 2, 2); }
