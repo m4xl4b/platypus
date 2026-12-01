@@ -3661,6 +3661,18 @@ function toggleSettings() {
     box.hidden = true;
   };
   box.querySelector('.x').onclick = box._tryClose;
+  // L'indice delle sezioni (2.17, UI-FLOW-7): un menu che resta fermo sotto il titolo e porta alla sezione scelta.
+  // Si costruisce dalle intestazioni che ci sono, così una sezione nuova ci finisce da sola.
+  const sections = [...box.querySelectorAll('fieldset > legend')];
+  const nav = document.createElement('div');
+  nav.className = 'index';
+  nav.innerHTML = `<select aria-label="${esc(tr('Vai a una sezione delle opzioni'))}"><option value="">${esc(tr('Vai alla sezione…'))}</option>${sections.map((l, i) => `<option value="${i}">${esc(l.textContent)}</option>`).join('')}</select>`;
+  box.querySelector('.phead').after(nav);
+  nav.firstChild.onchange = e => {
+    const l = sections[Number(e.target.value)];
+    if (e.target.value !== '' && l) box.scrollTop = l.parentNode.offsetTop - box.querySelector('.phead').offsetHeight - nav.offsetHeight - 8;
+    e.target.value = '';
+  };
   bindFeedbackHooks(box);
   if (window.embedOptionsBind) embedOptionsBind(box); // motore del significato (embed-ui.js)
   if (window.storeOptionsBind) storeOptionsBind(box); // lo storico (store-ui.js)

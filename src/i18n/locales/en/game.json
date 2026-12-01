@@ -340,5 +340,7 @@
  "LINGUA E CARTELLE": "LANGUAGE AND FOLDERS",
  "Modifiche non salvate": "Unsaved changes",
  "Ci sono modifiche non salvate: premi SALVA, oppure chiudi di nuovo per lasciarle perdere.": "You have unsaved changes: press SAVE, or close again to discard them.",
- "Il piano di Claude comparirà qui (modalità piano)": "Claude's plan will show up here (plan mode)"
+ "Il piano di Claude comparirà qui (modalità piano)": "Claude's plan will show up here (plan mode)",
+  "Vai alla sezione…": "Go to section…",
+  "Vai a una sezione delle opzioni": "Go to a section of the options"
 }

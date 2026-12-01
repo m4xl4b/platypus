@@ -420,9 +420,8 @@ body.tiny .podlabel small { display: none; }
 /* ---------- opzioni ---------- */
 #settings { position: absolute; right: 8px; top: 8px; z-index: 75; width: min(480px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; }
 /* l'indice delle sezioni: sta fermo sotto il titolo e porta alla sezione (UI-FLOW-7) */
-#settings .index { position: sticky; top: calc(var(--hit) - var(--pad)); z-index: 2; display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--sp-8); padding: var(--sp-8) var(--pad); background: var(--bg1); border-bottom: var(--bw-2) solid var(--bg2); }
-#settings .index button { padding: var(--sp-4); box-shadow: none; background: var(--bg2); color: var(--dim); }
-#settings .index button:hover { color: var(--yellow); }
+#settings .index { position: sticky; top: calc(var(--hit) - var(--pad)); z-index: 2; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--sp-8); padding: var(--sp-8) var(--pad); background: var(--bg1); border-bottom: var(--bw-2) solid var(--bg2); }
+#settings .index select { width: 100%; }
 /* gruppi di opzioni per argomento */
 #settings fieldset { border: 0; border-top: var(--bw-2) solid var(--bg2); margin: var(--sp-16) 0 0; padding: var(--sp-8) 0 0; min-width: 0; scroll-margin-top: 96px; } /* min-width: 0, se no un menu lungo allarga il pannello */
 #settings legend { padding: 0 var(--sp-8) 0 0; }
