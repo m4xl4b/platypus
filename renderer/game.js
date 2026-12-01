@@ -1012,7 +1012,7 @@ function sceneHit(wx, wy) {
 function showTip(h) {
   if (!h || !h.tip) { const el = labels.get('scenetip'); if (el) el.style.display = 'none'; return; }
   const el = label('scenetip', 'roomplate');
-  el.style.display = ''; el.style.background = h.col; el.style.zIndex = '1000';
+  el.style.display = ''; el.style.background = h.col; el.style.color = inkOn(h.col); el.style.zIndex = '1000';
   setHtml(el, esc(h.tip));
   const r = h.door || { x: h.cab.x, y: h.cab.top + 12, w: 18 };
   placeLabel(el, Math.max(2, Math.min(W * scale - el.offsetWidth - 2, (r.x + r.w / 2) * scale - el.offsetWidth / 2)), Math.max(2, (r.y - 13) * scale - el.offsetHeight));
@@ -1282,7 +1282,7 @@ function updateFloorLabels() {
     const g = r.g;
     const active = g.members.filter(a => !a.finished);
     const plate = label('plate:' + g.key, 'roomplate');
-    plate.style.background = r.color;
+    plate.style.background = r.color; plate.style.color = inkOn(r.color);
     const nAg = active.length + (g.manager && !g.manager.finished ? 1 : 0);
     setHtml(plate, esc(g.title) + `<small>${trn('{n} agente', '{n} agenti', nAg)}</small>`);
     placeLabel(plate, (r.x + 34) * scale, (r.y + 1) * scale, (r.w - 40) * scale);

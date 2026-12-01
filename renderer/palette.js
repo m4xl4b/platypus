@@ -34,6 +34,13 @@ const PAL = {
   glowNight: { working: 'rgba(0,228,54,0.14)', writing: 'rgba(0,228,54,0.14)', thinking: 'rgba(255,163,0,0.14)', supervising: 'rgba(41,173,255,0.14)', waiting: 'rgba(255,0,77,0.2)', done: 'rgba(0,228,54,0.14)' },
 };
 
+// Il colore del testo su un fondo colorato scelto dai dati (la targhetta di una sala): nero, oppure chiaro sui fondi scuri
+// (prugna, marrone, blu notte), dove il nero scendeva sotto 4,5:1.
+function inkOn(hex) {
+  const v = [1, 3, 5].map(i => parseInt(String(hex).slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] < 0.17 ? C.white : C.black;
+}
+
 // Colori e larghezze che cambiano con i dati non si scrivono nell'HTML come attributo style (la CSP li vieterà: SEC-XSS-3):
 // l'HTML porta data-bg, data-fg e data-w, e questa funzione li applica subito dopo ogni innerHTML.
 function applyDyn(root) {

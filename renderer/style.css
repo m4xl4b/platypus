@@ -324,10 +324,11 @@ body.tiny .podlabel small { display: none; }
 #board td.num, #archive td.num { color: var(--yellow); } /* a sinistra, sotto la propria intestazione */
 #board td.num.w { color: var(--red); }
 #board td.fl { font-family: 'PS2P'; font-size: var(--fs-16); color: var(--black); text-align: center; }
-#board td.proj, #archive td.proj { color: var(--ink); width: 30%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#board td.proj, #archive td.proj { color: var(--ink); width: 50%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #board td.proj small, #archive td.proj small { display: block; color: var(--dim); font-size: var(--fs-16); line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
-#board td.act { color: var(--green); width: 40%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#board td.act { color: var(--green); width: 50%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #board td.c-hist { padding: var(--sp-2) var(--sp-8); }
+#board td:not(.proj):not(.act), #archive td:not(.proj) { width: 1%; } /* le colonne corte prendono solo il loro posto: il resto va a progetto e azione */
 #board td.cost.near { color: var(--orange); } #board td.cost.over { color: var(--red); }
 #board tr { cursor: pointer; }
 #board tr:hover td { background: var(--bg2); }
