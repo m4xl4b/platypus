@@ -1,33 +1,33 @@
 /* cabinet arcade (modale) */
 #arcade {
   position: fixed; inset: 0; z-index: 6000; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, .78); user-select: none;
+  background: var(--veil); user-select: none;
 }
 #arcade .ac-cab {
-  position: relative; max-width: calc(100% - 20px); padding: 10px 16px 10px; text-align: center;
-  background: #1d2b53; border: 4px solid #ff77a8; box-shadow: 0 0 0 3px #000, 8px 8px 0 rgba(0, 0, 0, .6), 0 0 28px rgba(255, 119, 168, .25);
+  position: relative; max-width: calc(100% - 20px); padding: var(--sp-8) var(--sp-16) var(--sp-8); text-align: center;
+  background: var(--navy); border: var(--bw-4) solid var(--pink); box-shadow: 0 0 0 3px var(--black), 8px 8px 0 var(--black);
 }
 #arcade .ac-mq {
-  font-family: 'PS2P'; font-size: 14px; color: #ffec27; background: #7e2553; border: 3px solid #000; padding: 8px 40px 8px 12px;
-  margin-bottom: 10px; text-shadow: 0 0 8px rgba(255, 236, 39, .7), 2px 2px 0 #000; letter-spacing: 1px;
+  font-family: 'PS2P'; font-size: var(--fs-16); color: var(--yellow); background: var(--plum); border: var(--bw-2) solid var(--black); padding: var(--sp-8) var(--sp-40) var(--sp-8) var(--sp-16);
+  margin-bottom: var(--sp-8); text-shadow: var(--sh-2);
 }
 #arcade .ac-x {
-  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: 10px; cursor: pointer; color: #fff1e8;
-  background: #ff004d; border: 2px solid #000; padding: 4px 6px; line-height: 1;
+  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: var(--fs-8); cursor: pointer; color: var(--black);
+  background: var(--red); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-8); line-height: 1;
 }
-#arcade .ac-x:hover { background: #ff77a8; }
-#arcade .ac-bez { position: relative; display: inline-block; background: #000; border: 4px solid #5f574f; box-shadow: inset 0 0 0 2px #000; line-height: 0; }
-#arcade canvas { display: block; image-rendering: pixelated; background: #000; }
+#arcade .ac-x:hover { background: var(--pink); }
+#arcade .ac-bez { position: relative; display: inline-block; background: var(--black); border: var(--bw-4) solid var(--dgrey); box-shadow: inset 0 0 0 2px var(--black); line-height: 0; }
+#arcade canvas { display: block; image-rendering: pixelated; background: var(--black); }
 #arcade .ac-msg {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  background: rgba(0, 0, 0, .65); line-height: 1.4; text-align: center; padding: 8px;
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-16);
+  background: var(--veil); line-height: 1.4; text-align: center; padding: var(--sp-8);
 }
 #arcade .ac-msg[hidden] { display: none; }
-#arcade .ac-msg b { font-family: 'PS2P'; font-size: 16px; color: #ff004d; text-shadow: 2px 2px 0 #000; font-weight: normal; }
-#arcade .ac-msg span { font-family: 'PS2P'; font-size: 8px; color: #ffec27; }
+#arcade .ac-msg b { font-family: 'PS2P'; font-size: var(--fs-16); color: var(--red); text-shadow: var(--sh-2); font-weight: normal; }
+#arcade .ac-msg span { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--yellow); }
 #arcade .ac-hud {
-  display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-family: 'PS2P'; font-size: 9px; color: #00e436;
+  display: flex; justify-content: space-between; gap: var(--sp-16); margin-top: var(--sp-8); font-family: 'PS2P'; font-size: var(--fs-8); color: var(--green);
 }
-#arcade .ac-hud span:nth-child(2) { color: #ffa300; }
-#arcade .ac-hud span:nth-child(3) { color: #29adff; }
-#arcade .ac-hint { margin-top: 6px; font-family: 'VT'; font-size: 17px; color: #83769c; }
+#arcade .ac-hud span:nth-child(2) { color: var(--orange); }
+#arcade .ac-hud span:nth-child(3) { color: var(--blue); }
+#arcade .ac-hint { margin-top: var(--sp-8); font-family: 'VT'; font-size: var(--fs-16); color: var(--dim); }

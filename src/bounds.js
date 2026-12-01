@@ -25,4 +25,20 @@ function fitBounds(bounds, areas) {
   return b;
 }
 
-module.exports = { fitBounds };
+// Con lo schermo al 125% una finestra senza cornice nasce un po' più grande di quanto chiesto (1284×800 chiesti →
+// 1290×804 veri). Salvando i limiti misurati, a ogni avvio seguito da uno spostamento la finestra cresceva di qualche
+// pixel (UI-BUG-8). Qui si misura la differenza alla creazione e la si toglie da quello che si salva: una finestra
+// solo spostata salva di nuovo le dimensioni chieste, e al prossimo avvio rinasce uguale.
+// asked: {width, height} chiesti alla creazione · got: i limiti misurati subito dopo
+// → funzione che dai limiti misurati dà quelli da salvare (la posizione non si tocca)
+const MAX_DRIFT = 16; // oltre non è un arrotondamento: il sistema ha stretto o allargato la finestra per conto suo
+function keepAsked(asked, got) {
+  const d = k => {
+    const v = asked && got && Number.isFinite(asked[k]) && Number.isFinite(got[k]) ? got[k] - asked[k] : 0;
+    return Math.abs(v) <= MAX_DRIFT ? v : 0;
+  };
+  const dw = d('width'), dh = d('height');
+  return nb => ({ ...nb, width: nb.width - dw, height: nb.height - dh });
+}
+
+module.exports = { fitBounds, keepAsked };

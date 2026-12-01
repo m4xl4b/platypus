@@ -6,18 +6,15 @@
    Il disegno è fatto a rettangoli su un canvas a bassa risoluzione; testi e fumetti sono HTML. */
 
 // ================================================================ costanti
-const C = {
-  black: '#000000', navy: '#1D2B53', plum: '#7E2553', dgreen: '#008751', brown: '#AB5236',
-  dgrey: '#5F574F', lgrey: '#C2C3C7', white: '#FFF1E8', red: '#FF004D', orange: '#FFA300',
-  yellow: '#FFEC27', green: '#00E436', blue: '#29ADFF', lav: '#83769C', pink: '#FF77A8', peach: '#FFCCAA',
-};
+// la tavolozza (C, PAL) e applyDyn stanno in palette.js, caricato prima di questo file
 const SESSION_COLORS = [C.pink, C.blue, C.yellow, C.green, C.orange, C.lav, C.red, C.peach];
 const GROUP_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.peach, C.red];
 const TYPE_SHIRTS = { 'Explore': C.green, 'Plan': C.lav, 'general-purpose': C.blue };
-const SKINS = ['#FFCCAA', '#E8B48A', '#C68A5E', '#8D5A3B'];
-const HAIRS = ['#1a1a1a', '#5F3A1E', '#AB5236', '#FFEC27', '#C2C3C7', '#7E2553', '#2b2b3a'];
+const SKINS = [C.peach, PAL.people.skinTan, PAL.people.skinBrown, PAL.people.skinDark];
+const HAIRS = [PAL.people.hairBlack, PAL.people.hairBrown, C.brown, C.yellow, C.lgrey, C.plum, PAL.people.hairBlue];
 const KIND_LABEL = { cli: tr('TERMINALE'), ide: 'IDE', desktop: 'DESKTOP', sdk: 'SDK', remote: tr('REMOTO'), cowork: 'COWORK', other: tr('ALTRO'), unknown: 'CODE' };
-const KIND_COLOR = { cli: C.green, ide: C.blue, desktop: C.pink, sdk: C.orange, remote: C.lav, cowork: C.yellow, other: C.lgrey, unknown: C.lgrey };
+// il colore di ogni origine sta nel CSS (.kind.k-… e .kindtag.k-… in style.css): qui solo la classe
+const kindCls = k => (KIND_LABEL[k] ? 'k-' + k : '');
 
 const WALL_H = 58, ROW_H = 62, PITCH = 72, LM = 40, MAX_SEATS = 8, SPEED = 52;
 const OFF_W = 156, OFF_H = 88;
@@ -70,6 +67,11 @@ function colorFor(sid) {
 }
 function groupColor(key) { return GROUP_COLORS[hash(key) % GROUP_COLORS.length]; }
 function R(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), w, h); }
+// L'intestazione comune dei pannelli (2.17, V4): la striscia con il titolo e un vero pulsante di chiusura, con il suo nome
+// per chi usa un lettore di schermo (UI-LOOK-P1, UI-A11Y-4). Chi la usa collega poi il clic a box.querySelector('.x').
+function panelHead(titleHtml, close = true) {
+  return '<header class="phead">' + titleHtml + (close ? `<button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>` : '') + '</header>';
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m])); }
 function p2(n) { return String(n).padStart(2, '0'); }
 function agentName(a) {
@@ -133,8 +135,8 @@ function sessions() { return snap ? snap.sessions : []; }
 // per Cowork la cartella dice poco: meglio il titolo della sessione
 function projName(s) { return s.wing === 'cowork' ? (s.title || s.project) : s.project; }
 const THEMES = {
-  code: { wall: '#1D2B53', stripe: '#22325f', trim: '#3a4a7a', carpetA: '#2f2840', carpetB: '#352d48', corridor: '#3b3350' },
-  cowork: { wall: '#3b1f4a', stripe: '#47275a', trim: '#6a3d80', carpetA: '#1f2f36', carpetB: '#25373f', corridor: '#2c4049' },
+  code: { wall: C.navy, stripe: PAL.tint.raised, trim: C.lav, carpetA: PAL.tint.raised, carpetB: PAL.floor.weave, corridor: PAL.tint.panel },
+  cowork: { wall: PAL.tint.raised, stripe: C.plum, trim: C.pink, carpetA: C.navy, carpetB: PAL.tint.raised, corridor: PAL.tint.panel },
 };
 function themeOf(s) { return THEMES[s && s.wing === 'cowork' ? 'cowork' : 'code']; }
 function sessionById(id) { return sessions().find(s => s.id === id) || null; }
@@ -146,12 +148,14 @@ function getSession(sid) {
   return sessionById(sid);
 }
 function floorLabel(s) { return s && s._replay ? 'S' : floorNo(s.id); }
-function money(v) { return v == null ? '—' : aoMoney(v, v >= 100 ? 0 : v >= 10 ? 1 : 2); }
+function money(v) { return v == null ? '—' : aoMoney(v, 2); } // sempre due decimali (UI-I18N-5)
 // numero con la virgola in italiano, con il punto nelle altre lingue
 function dec(x) { return LANG === 'it' ? String(x).replace('.', ',') : String(x); }
 function tokText(n) { return n >= 1e6 ? dec((n / 1e6).toFixed(1)) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n || 0); }
 function budget() { return (snap && snap.settings && snap.settings.budgetUSD) || 0; }
 function costClass(v) { const b = budget(); if (!b) return ''; return v > b ? 'over' : v > b * 0.8 ? 'near' : ''; }
+// oltre il budget non lo dice solo il rosso: un «!» davanti alla cifra, con la spiegazione al passaggio del mouse (UI-A11Y-F7)
+function overMark(v) { return costClass(v) === 'over' ? `<i class="ovm" title="${esc(tr('oltre il budget'))}">!</i>` : ''; }
 function alertsOf(s) { return (s && s.alerts) || []; }
 function agentAlert(s, aid) { return alertsOf(s).find(a => a.agentId === aid && a.kind !== 'budget' && a.kind !== 'idle'); }
 function toast(msg, ok = true) {
@@ -159,6 +163,8 @@ function toast(msg, ok = true) {
   el.textContent = msg; el.className = ok ? 'ok' : 'ko'; el.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, 3500);
 }
+// MAPPA sulla bacheca del piano (UI-FLOW-5): la mappa della realtà del capo del piano
+function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
 // SQUADRE: workflow, squadre e messaggi tra agenti della sessione (solo se ce ne sono)
 function teamsButton(s) {
   const ti = window.teamsInfo ? teamsInfo(s) : null;
@@ -168,6 +174,7 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
     const r = await api('/api/focus', { sid });
     toast(r.ok ? (r.approx ? tr('Ho portato in primo piano {app} (non sono sicuro della finestra esatta)', { app: r.app || tr('l\'app') }) : tr('Finestra in primo piano: {app}', { app: r.app || '' })) : (r.reason || tr('Non trovata')), r.ok);
@@ -212,11 +219,11 @@ function historySvg(hist, w, h, opts = {}) {
     const hb = b * sc, hw = wt * sc, hi = Math.max(0, a - b - wt) * sc;
     let y = base;
     if (hb) { y -= hb; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hb.toFixed(1)}" fill="${C.green}"/>`; }
-    if (hi) { y -= hi; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hi.toFixed(1)}" fill="#5f5a78"/>`; }
+    if (hi) { y -= hi; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hi.toFixed(1)}" fill="${C.lav}"/>`; }
     if (hw) { y -= hw; r += `<rect x="${xx}" y="${y.toFixed(1)}" width="${ww}" height="${hw.toFixed(1)}" fill="${C.red}"/>`; }
     if (d) { const dh = Math.max(1, Math.round(d / maxD * (h - base - 1))); r += `<rect x="${xx}" y="${base + 1}" width="${ww}" height="${dh}" fill="${C.yellow}"/>`; }
   });
-  r += `<rect x="0" y="${base}" width="${w}" height="0.6" fill="#4a4266"/>`;
+  r += `<rect x="0" y="${base}" width="${w}" height="0.6" fill="${PAL.tint.raised}"/>`;
   return `<svg class="hist" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" shape-rendering="crispEdges" aria-label="${esc(tr('Attività dell\'ultima ora'))}">${r}</svg>`;
 }
 function historyPeak(hist) { let m = 0; for (const x of hist || []) if (x) m = Math.max(m, x[0]); return m; }
@@ -364,19 +371,19 @@ function renderArchive() {
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
-  el.innerHTML = `<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>` +
-    (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
+  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>`, false) +
+    (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
     list.map(x => {
       const kind = x.kind || 'unknown';
       const name = kind === 'cowork' ? (x.title || x.project) : x.project;
       return `<tr data-key="${esc(x.key)}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
-        `<td><span class="kind" style="color:${KIND_COLOR[kind]}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
+        `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
         `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
         `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
-    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Nessuna sessione trovata in .claude/projects')) + '</div>') +
+    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
@@ -393,18 +400,18 @@ function renderArchive() {
 
 function drawBasement(t) {
   // cemento, tubi, scaffali con le scatole dell'archivio
-  for (let y = 0; y < H; y += 10) for (let x = 0; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? '#3a3a44' : '#34343e');
-  R(0, 0, W, WALL_H, '#2a2a33');
-  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, '#24242c');
-  R(0, 14, W, 4, '#5F574F'); R(0, 14, W, 1, '#83769C'); R(0, 26, W, 3, '#6d6878');
-  for (let x = 30; x < W; x += 140) { R(x, 10, 6, 12, '#83769C'); R(x + 60, 22, 6, 10, '#6d6878'); }
+  for (let y = 0; y < H; y += 10) for (let x = -20; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.tint.raised : PAL.floor.weave); // da -20: le file sfalsate lasciavano blocchi neri sul bordo sinistro (UI-LOOK-P7)
+  R(0, 0, W, WALL_H, PAL.tint.panel);
+  for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.tint.bg);
+  R(0, 14, W, 4, C.dgrey); R(0, 14, W, 1, C.lav); R(0, 26, W, 3, C.lav);
+  for (let x = 30; x < W; x += 140) { R(x, 10, 6, 12, C.lav); R(x + 60, 22, 6, 10, C.lav); }
   const flick = Math.sin(t / 130) > -0.92;
-  for (let x = 80; x < W; x += 220) { R(x, 0, 2, 8, C.dgrey); R(x - 6, 8, 14, 3, flick ? C.yellow : '#7a6a20'); }
+  for (let x = 80; x < W; x += 220) { R(x, 0, 2, 8, C.dgrey); R(x - 6, 8, 14, 3, flick ? C.yellow : C.dgrey); }
   for (let x = 20; x + 60 < W; x += 120) {
-    R(x, WALL_H - 10, 60, H - WALL_H, '#5F574F');
+    R(x, WALL_H - 10, 60, H - WALL_H, C.dgrey);
     for (let y = WALL_H; y < H - 10; y += 26) {
-      R(x, y, 60, 2, '#83769C');
-      for (let k = 0; k < 4; k++) { const c = [C.brown, '#c27c4e', '#8a4a2a', '#d9a066'][(x + y + k) % 4]; R(x + 4 + k * 14, y - 12, 12, 12, c); R(x + 8 + k * 14, y - 9, 4, 2, C.white); }
+      R(x, y, 60, 2, C.lav);
+      for (let k = 0; k < 4; k++) { const c = [C.brown, C.brown, C.brown, C.peach][(x + y + k) % 4]; R(x + 4 + k * 14, y - 12, 12, 12, c); R(x + 8 + k * 14, y - 9, 4, 2, C.white); }
     }
   }
   pixText(tr('ARCHIVIO'), 12, 34, C.yellow, 7);
@@ -454,8 +461,13 @@ function applySize(contentH) {
   canvas.style.width = cw + 'px'; canvas.style.height = chh + 'px';
   overlay.style.width = cw + 'px'; overlay.style.height = chh + 'px';
   wrap.style.width = cw + 'px'; wrap.style.height = chh + 'px';
-  const fpx = Math.max(12, Math.min(22, Math.round(scale * 7)));
-  document.documentElement.style.setProperty('--bubble-font', fpx + 'px');
+  // 2.17: i fumetti usano VT323 solo alle sue misure nette, 16 px e 24 px da uno zoom di 3,2 in su (prima da 12 a 22, sfocato);
+  // il nome e i pulsanti in Press Start 2P a 8 o 16. Solo il testo delle lavagne segue ancora la scala, perché deve stare
+  // dentro la lavagna disegnata (mai sotto 9 px).
+  const big = scale >= 3.2, rs = document.documentElement.style;
+  rs.setProperty('--bubble-font', (big ? 24 : 16) + 'px');
+  rs.setProperty('--bubble-nm', (big ? 16 : 8) + 'px');
+  rs.setProperty('--wb-font', Math.max(9, Math.min(17, Math.round(scale * 5.5))) + 'px');
   // con una soglia secca la classe sfarfalla quando la scala si ferma sul confine: qui
   // si accende sotto 1.35 e si spegne solo sopra 1.45
   document.body.classList.toggle('tiny', scale < (document.body.classList.contains('tiny') ? 1.45 : 1.35));
@@ -468,7 +480,7 @@ function layoutLobby() {
   // altezza esatta della finestra: niente scorrimento nell'atrio
   H = Math.floor((stage.clientHeight || 500) / scale);
   if (canvas.height !== H) { canvas.height = H; canvas.style.height = H * scale + 'px'; overlay.style.height = H * scale + 'px'; wrap.style.height = H * scale + 'px'; drawSoon(); }
-  if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: '#E8B48A', hair: '#7E2553', style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
+  if (!receptionist) receptionist = { key: 'reception', x: 0, y: 0, phase: 'seated', alpha: 1, dir: 'down', moving: false, data: { status: 'idle', kind: 'sub' }, look: { skin: PAL.people.skinTan, hair: C.plum, style: 1, shirt: C.red, pants: C.navy, acc: 'headset' } };
   receptionist.x = Math.round(W / 2) - 8;
   receptionist.y = H - 26;
 }
@@ -490,40 +502,44 @@ function updateBoard() {
     return { s, i, c, col, kind };
   });
   if (boardTab !== 'sessions') return renderBoardTab();
+  tabSig = ''; // tornando a una scheda la si ridisegna: BOTTEGA → SESSIONI → BOTTEGA restava sulle sessioni (V-4)
   const sig = JSON.stringify(rows.map(r => [r.s.id, r.s.project, r.s.title, r.kind, r.c, r.s.main.action, r.s.ended, r.s.history, Math.round((r.s.cost || 0) * 100), alertsOf(r.s).map(a => a.text), wfChip(r.s)]));
   if (sig === boardSig) return;
   boardSig = sig;
   const tot = rows.reduce((t, r) => ({ a: t.a + r.c.agents, b: t.b + r.c.busy, w: t.w + r.c.wait, d: t.d + r.c.done }), { a: 0, b: 0, w: 0, d: 0 });
-  $('#board').innerHTML = boardTabs() +
+  $('#board').innerHTML = boardFrame(
     `<h2>${tr('TABELLONE SESSIONI')} <span>${trn('{n} PIANO', '{n} PIANI', list.length, { n: p2(list.length) })} · ${trn('{n} AGENTE', '{n} AGENTI', tot.a, { n: p2(tot.a) })} · ${tr('{n} AL LAVORO', { n: p2(tot.b) })}${tot.w ? ' · ' + tr('{n} IN ATTESA', { n: p2(tot.w) }) : ''}</span></h2>` +
-    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th>${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th>${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th>${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
+    (rows.length ? `<table><thead><tr><th>${tr('PIANO')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('AGENTI')}</th><th class="c-busy">${tr('LAVORO')}</th><th>${tr('ATTESA')}</th><th class="c-done">${tr('FATTI')}</th><th>${tr('COSTO')}</th><th class="c-hist">${tr('ULTIMA ORA')}</th><th class="c-act">${tr('CLAUDE STA…')}</th></tr></thead><tbody>` +
       rows.map((r, j) => (rows.some(x => x.s.wing === 'cowork') && (j === 0 || rows[j - 1].s.wing !== r.s.wing)
           ? `<tr class="sec"><td colspan="11">${r.s.wing === 'cowork' ? 'COWORK' : 'CLAUDE CODE'}</td></tr>` : '') +
         `<tr data-sid="${esc(r.s.id)}" class="${r.c.wait ? 'wait' : ''}">` +
-        `<td class="fl" style="background:${r.col}">${r.i + 1}</td>` +
+        `<td class="fl" data-bg="${r.col}">${r.i + 1}</td>` +
         `<td class="proj">${esc(projName(r.s))}${r.s.demo ? ' [DEMO]' : ''}${wfChip(r.s)}<small>${esc(r.s.wing === 'cowork' ? r.s.project : (r.s.title || ''))}</small></td>` +
-        `<td><span class="kind" style="color:${KIND_COLOR[r.kind]}">${KIND_LABEL[r.kind]}</span></td>` +
-        `<td class="num">${p2(r.c.agents)}</td><td class="num">${p2(r.c.busy)}</td>` +
-        `<td class="num" style="color:${r.c.wait ? C.red : ''}">${p2(r.c.wait)}</td><td class="num">${p2(r.c.done)}</td>` +
-        `<td class="num cost ${costClass(r.s.cost)}">${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
+        `<td class="c-kind"><span class="kind ${kindCls(r.kind)}">${KIND_LABEL[r.kind]}</span></td>` +
+        `<td class="num">${p2(r.c.agents)}</td><td class="num c-busy">${p2(r.c.busy)}</td>` +
+        `<td class="num${r.c.wait ? ' w' : ''}">${p2(r.c.wait)}</td><td class="num c-done">${p2(r.c.done)}</td>` +
+        `<td class="num cost ${costClass(r.s.cost)}">${overMark(r.s.cost)}${money(r.s.cost)}${alertsOf(r.s).length ? `<span class="alc" title="${esc(alertsOf(r.s).map(a => a.text).join('\n'))}">!${alertsOf(r.s).length}</span>` : ''}</td>` +
         `<td class="c-hist">${historySvg(r.s.history, 120, 22)}</td>` +
         `<td class="act c-act">${esc(r.s.main.action)}</td></tr>`).join('') +
       `</tbody></table>` : `<div class="none">${tr('Nessuna sessione attiva')}</div>`) +
     `<div class="foot">${tr('Clic su una riga o premi il numero del piano per salire.')}` +
-    (snap.hiddenCowork ? ' ' + coworkNote() : '') + `</div>`;
+    (snap.hiddenCowork ? ' ' + coworkNote() : '') + `</div>`);
+  applyDyn($('#board'));
   for (const row of $('#board').querySelectorAll('tr[data-sid]')) row.onclick = () => goTo(row.dataset.sid);
   bindBoardTabs();
 }
 
 // ---- schede del tabellone: sessioni, costi nel tempo, onori
 let boardTab = 'sessions', costsData = null, costsT = 0, honorsData = null, honorsT = 0;
+// il titolo della scheda (il primo h2) va sulla striscia del pannello, sopra le schede
+function boardFrame(html) { const i = html.indexOf('</h2>') + 5; return panelHead(html.slice(0, i), false) + boardTabs() + html.slice(i); }
 function boardTabs() {
   return `<div class="tabs">${[['sessions', tr('SESSIONI')], ['costs', tr('COSTI')], ['honors', tr('ONORI')], ['bottega', tr('BOTTEGA')]].map(([k, l]) => `<button data-tab="${k}" class="${boardTab === k ? 'on' : ''}">${l}</button>`).join('')}<button data-do="report" title="${esc(tr('Apre il report di oggi'))}">${tr('REPORT DI OGGI')}</button></div>`;
 }
 function bindBoardTabs() {
   for (const b of $('#board').querySelectorAll('[data-tab]')) b.onclick = () => { boardTab = b.dataset.tab; boardSig = ''; updateBoard(); };
   const r = $('#board').querySelector('[data-do=report]');
-  if (r) r.onclick = () => window.open('/report', '_blank');
+  if (r) r.onclick = () => { window.open('/report', '_blank'); if (isApp) toast(tr('Il report di oggi si apre nel browser del computer.')); }; // UI-FLOW-9
 }
 // mappa contro territorio del piano che stai guardando: chiesta al massimo ogni 10 s (il disco si guarda solo lì)
 const ground = { sid: null, t: 0, busy: false, stale: new Set(), claim: new Map(), bang: new Map(), puzzled: new Set(), seen: new Map() };
@@ -605,9 +621,10 @@ let tabSig = '';
 async function renderBoardTab() {
   if (boardTab === 'costs') await loadCosts(); else if (boardTab === 'bottega') await loadBooks(); else await loadHonors();
   const html = boardTab === 'costs' ? costsHtml() : boardTab === 'bottega' ? booksHtml() : honorsHtml();
-  if (html === tabSig) return;
-  tabSig = html;
-  $('#board').innerHTML = boardTabs() + html;
+  if (boardTab + '|' + html === tabSig) return;
+  tabSig = boardTab + '|' + html;
+  $('#board').innerHTML = boardFrame(html);
+  applyDyn($('#board'));
   bindBoardTabs();
   for (const r of $('#board').querySelectorAll('tr[data-book]')) r.onclick = () => window.openBottega && openBottega(null, null, { key: r.dataset.book });
 }
@@ -617,7 +634,7 @@ function booksHtml() {
   const d = booksData || [];
   return `<h2>${tr('LIBRO DELLA BOTTEGA')} <span>${tr('la memoria di ogni progetto, dedotta dalle sessioni')}</span></h2>` +
     (d.length ? `<table><thead><tr><th>${tr('PROGETTO')}</th><th>${tr('LEZIONI')}</th><th>${tr('OSSERVAZIONI')}</th><th>${tr('ULTIMO CASO')}</th></tr></thead><tbody>${d.map(b => `<tr data-book="${esc(b.key)}" class="click"><td class="proj">${esc(b.name)}</td><td class="num">${b.strong}</td><td class="num">${b.lessons - b.strong}</td><td>${esc(new Date(b.last).toLocaleDateString(AO_I18N.locale || 'it-IT'))}</td></tr>`).join('')}</tbody></table>`
-      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni, oppure dal pulsante «Impara dall\'archivio» nel libro di un piano.')}</p>`) +
+      : `<p>${tr('Ancora nessun libro: le lezioni nascono mentre l\'ufficio segue le sessioni. Per cominciare subito sali su un piano, premi LIBRO sulla bacheca e poi «IMPARA DALL\'ARCHIVIO».')}</p>`) +
     `<div class="foot">${tr('Le lezioni sono deduzioni dai fatti, non regole certe. Restano in .platypus/bottega.')}</div>`;
 }
 function costsHtml() {
@@ -639,8 +656,9 @@ function costsHtml() {
   });
   const sum = d.reduce((t, x) => t + x.total, 0), week = d.slice(-7).reduce((t, x) => t + x.total, 0);
   return `<h2>${tr('COSTI NEL TEMPO')} <span>${tr('ultimi 14 giorni · totale {sum} · ultimi 7 giorni {week}', { sum: money(sum), week: money(week) })}</span></h2>` +
+    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori, o premi D per vedere la demo.')}</p>`) +
     `<svg class="costs" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" role="img" aria-label="${esc(tr('Costi degli ultimi 14 giorni'))}">${svg}</svg>` +
-    `<div class="legend2">${top.map((p, k) => `<span><i style="background:${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i style="background:${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
+    `<div class="legend2">${top.map((p, k) => `<span><i data-bg="${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i data-bg="${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
     `<div class="foot">${esc(snap && snap.demo && !d.some(x => x.total && !snap.demo) ? tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db (in demo: dati finti).') : tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db.'))}</div>`;
 }
 function honorsHtml() {
@@ -658,13 +676,13 @@ function honorsHtml() {
 function drawLobby(t) {
   // pavimento in marmo
   for (let y = WALL_H; y < H; y += 16) for (let x = 0; x < W; x += 16) {
-    R(x, y, 16, 16, ((x + y) / 16) % 2 ? '#4a4560' : '#544e6c');
-    R(x, y, 16, 1, '#5e587a');
+    R(x, y, 16, 16, ((x + y) / 16) % 2 ? PAL.tint.raised : PAL.floor.weave);
+    R(x, y, 16, 1, PAL.tint.panel);
   }
   // parete
-  R(0, 0, W, WALL_H, '#1D2B53');
-  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, '#22325f');
-  R(0, 0, W, 2, '#3a4a7a'); R(0, WALL_H - 5, W, 5, '#5F574F'); R(0, WALL_H - 5, W, 1, '#83769C');
+  R(0, 0, W, WALL_H, C.navy);
+  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, C.navy);
+  R(0, 0, W, 2, C.navy); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
   // finestre
   let wi = 0;
   const door = relaxDoor();
@@ -674,24 +692,24 @@ function drawLobby(t) {
   const cx = Math.round(W / 2);
   [['CODE', -40, C.green], ['COWORK', 8, C.pink]].forEach(([lbl, dx, col]) => {
     const ex = cx + dx;
-    R(ex - 2, WALL_H - 38, 36, 38, '#5F574F');
-    R(ex, WALL_H - 36, 32, 36, '#a3a2b0'); R(ex + 15, WALL_H - 36, 2, 36, '#6d6878');
+    R(ex - 2, WALL_H - 38, 36, 38, C.dgrey);
+    R(ex, WALL_H - 36, 32, 36, C.lgrey); R(ex + 15, WALL_H - 36, 2, 36, C.lav);
     R(ex + 16 - lbl.length * 2 - 2, WALL_H - 46, lbl.length * 4 + 3, 8, C.black); pixText(lbl, ex + 16 - lbl.length * 2, WALL_H - 45, col, 4);
   });
   R(cx - 4, WALL_H - 22, 3, 5, C.dgrey); R(cx - 3, WALL_H - 21, 1, 1, ((t / 500) | 0) % 2 ? C.yellow : C.dgrey);
   // insegna
   const label = 'PLATYPUS';
   const tw = label.length * 8;
-  R(cx - tw / 2 - 5, 1, tw + 10, 12, '#120c22');
-  pixText(label, cx - tw / 2, 2, Math.sin(t / 900) > -0.97 ? C.pink : '#5a2a44', 7);
+  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.tint.panel);
+  pixText(label, cx - tw / 2, 2, Math.sin(t / 900) > -0.97 ? C.pink : C.plum, 7);
   // tappeto, piante, reception
-  R(cx - 70, H - 46, 140, 44, '#7E2553'); R(cx - 66, H - 42, 132, 36, '#9a3366');
+  R(cx - 70, H - 46, 140, 44, C.plum); R(cx - 66, H - 42, 132, 36, C.plum);
   drawDecor(16, H - 40); drawDecor(W - 32, H - 40);
   if (receptionist) drawChar(receptionist, t);
   drawEmployeePortrait(t);
-  drawDoor(door, 'RELAX', C.green, t);
+  drawDoor(door, tr('RELAX'), C.green, t);
   const dx = cx - 48, dy = H - 30;
-  R(dx, dy, 96, 6, '#e0a070'); R(dx, dy + 6, 96, 18, '#8a4a2a'); R(dx + 4, dy + 9, 88, 1, '#a35a32');
+  R(dx, dy, 96, 6, C.peach); R(dx, dy + 6, 96, 18, C.brown); R(dx + 4, dy + 9, 88, 1, C.brown);
   pixText('RECEPTION', dx + 30, dy + 13, C.yellow, 4);
   R(dx + 70, dy - 3, 5, 3, C.yellow); R(dx + 72, dy - 4, 1, 1, C.yellow);
 }
@@ -701,17 +719,17 @@ function drawEmployeePortrait(t) {
   const emp = honorsData && honorsData.employee;
   if (!emp) { loadHonors(); return; }
   const x = Math.round(W / 2) + 64, y = 8;
-  R(x - 3, y - 3, 34, 44, '#c8a040'); R(x - 1, y - 1, 30, 40, '#8a6a20'); R(x, y, 28, 38, '#1a1426');
-  const look = { skin: '#E8B48A', hair: '#5F3A1E', style: 1, ...uniformFor(emp.type) };
+  R(x - 3, y - 3, 34, 44, C.orange); R(x - 1, y - 1, 30, 40, C.brown); R(x, y, 28, 38, PAL.tint.panel);
+  const look = { skin: PAL.people.skinTan, hair: PAL.people.hairBrown, style: 1, ...uniformFor(emp.type) };
   drawChar({ key: 'portrait', x: x + 14, y: y + 34, phase: 'stand', alpha: 1, dir: 'down', moving: false, look, data: { status: 'idle', kind: 'sub' } }, t);
-  R(x + 2, y + 30, 24, 7, '#c8a040'); pixText('TOP', x + 8, y + 31, '#3a2a10', 4);
+  R(x + 2, y + 30, 24, 7, C.orange); pixText('TOP', x + 8, y + 31, C.dgrey, 4);
   const nm = String(emp.type).toUpperCase().slice(0, 9);
   pixText(nm, x + 14 - nm.length * 2, y + 44, C.yellow, 4);
   if (((t / 900) | 0) % 2) R(x + 25, y + 2, 2, 2, C.white);
 }
 
 function drawPlant(x, y) {
-  R(x + 2, y + 14, 10, 10, C.brown); R(x + 1, y + 14, 12, 2, '#c46a40');
+  R(x + 2, y + 14, 10, 10, C.brown); R(x + 1, y + 14, 12, 2, C.brown);
   R(x + 5, y + 2, 4, 12, C.dgreen); R(x, y + 4, 6, 4, C.green); R(x + 8, y, 6, 5, C.green); R(x + 3, y - 4, 6, 6, C.dgreen); R(x + 9, y + 7, 5, 4, C.dgreen);
 }
 
@@ -719,10 +737,10 @@ function drawPlant(x, y) {
 // Si entra dalla porta RELAX dell'atrio (o con R). Niente agenti: impiegati qualunque che prendono
 // il caffè, si siedono, giocano ai cabinati. Uno mangia sempre una banana, e chi gli passa vicino commenta.
 const ARCADES = [
-  { id: 'pacman', name: 'PAC-MAN', col: C.yellow, body: '#1D2B53', scr: '#000000' },
-  { id: 'tetris', name: 'TETRIS', col: C.red, body: '#7E2553', scr: '#0b1430' },
-  { id: 'invaders', name: 'SPACE INVADERS', col: C.green, body: '#2b2b3a', scr: '#000000' },
-  { id: 'frogger', name: 'FROGGER', col: C.blue, body: '#008751', scr: '#1D2B53' },
+  { id: 'pacman', name: 'PAC-MAN', col: C.yellow, body: C.navy, scr: C.black },
+  { id: 'tetris', name: 'TETRIS', col: C.red, body: C.plum, scr: PAL.tint.panel },
+  { id: 'invaders', name: 'SPACE INVADERS', col: C.green, body: PAL.tint.raised, scr: C.black },
+  { id: 'frogger', name: 'FROGGER', col: C.blue, body: C.dgreen, scr: C.navy },
 ];
 const PAC_ICON = ['01110', '11100', '11000', '11100', '01110'];
 const INV_ICON = ['0100010', '0111110', '1101011', '1111111', '1010101'];
@@ -744,12 +762,12 @@ let relax = null;
 // porta dell'area relax in atrio, a destra del quadro del dipendente della settimana
 function relaxDoor() { return { x: Math.round(W / 2) + 104, y: WALL_H - 36, w: 22, h: 36 }; }
 function drawDoor(d, sign, col, t) {
-  R(d.x - 2, d.y - 2, d.w + 4, d.h + 2, '#5F574F');
-  R(d.x, d.y, d.w, d.h, '#8a4a2a'); R(d.x + 3, d.y + 14, d.w - 6, 18, '#a35a32');
+  R(d.x - 2, d.y - 2, d.w + 4, d.h + 2, C.dgrey);
+  R(d.x, d.y, d.w, d.h, C.brown); R(d.x + 3, d.y + 14, d.w - 6, 18, C.brown);
   // oblò con la luce calda: ogni tanto di là passa qualcuno
-  R(d.x + 6, d.y + 3, d.w - 12, 8, '#ffd27a');
+  R(d.x + 6, d.y + 3, d.w - 12, 8, C.peach);
   const p = ((t / 70) | 0) % 140, a = Math.max(d.x + 6, d.x + 2 + p), b = Math.min(d.x + d.w - 6, d.x + 6 + p);
-  if (b > a) R(a, d.y + 5, b - a, 6, '#5a3a2a');
+  if (b > a) R(a, d.y + 5, b - a, 6, C.dgrey);
   R(d.x + d.w - 5, d.y + 19, 2, 3, C.yellow);
   const tw = sign.length * 4;
   R(d.x + d.w / 2 - tw / 2 - 2, d.y - 11, tw + 3, 8, C.black);
@@ -893,7 +911,7 @@ function drawCabinet(c, t) {
   else if (c.id === 'tetris') { R(x + 3, y + 2, 6, 2, C.red); R(x + 5, y + 4, 2, 2, C.red); R(x + 10, y + 4, 4, 2, C.blue); R(x + 12, y + 2, 4, 2, C.blue); }
   else if (c.id === 'frogger') drawIcon(FROG_ICON, x + 5, y + 2, C.green);
   else drawIcon(INV_ICON, x + 5, y + 2, C.green);
-  R(x + 2, y + 9, 14, 12, '#111'); R(x + 3, y + 10, 12, 10, c.scr);
+  R(x + 2, y + 9, 14, 12, PAL.tint.bg); R(x + 3, y + 10, 12, 10, c.scr);
   drawArcadeScreen(c, x + 3, y + 10, t);
   // comandi: il joystick si muove solo se c'è qualcuno
   R(x - 1, y + 21, 20, 4, shade(c.body, 1.5)); R(x - 1, y + 25, 20, 1, C.black);
@@ -901,30 +919,30 @@ function drawCabinet(c, t) {
   R(x + 5, y + 20, 1, 2, C.black); R(x + 4 + j, y + 18, 3, 2, C.red);
   R(x + 10, y + 22, 2, 1, play && ((t / 150) | 0) % 2 ? C.white : C.yellow); R(x + 13, y + 22, 2, 1, C.blue);
   // gettoniera
-  R(x + 6, y + 28, 6, 7, '#111'); R(x + 8, y + 30, 2, 2, ((t / 600) | 0) % 2 ? C.orange : '#7a4a00');
+  R(x + 6, y + 28, 6, 7, PAL.tint.bg); R(x + 8, y + 30, 2, 2, ((t / 600) | 0) % 2 ? C.orange : C.brown);
   R(x, y + 37, 18, 1, C.black);
 }
 function drawKitchen(t) {
   const x = relax.kx, at = relax.spots.find(s => s.kind === 'coffee').by;
   const brewing = at && at.act === 'brew' && !at.moving;
   // pensili e piastrelle
-  R(x, 14, 76, 13, '#c2a36b');
-  for (let i = 0; i < 4; i++) { R(x + 1 + i * 19, 15, 17, 11, '#d9b87a'); R(x + 9 + i * 19, 22, 2, 1, '#5a3a10'); }
-  for (let yy = 28; yy < WALL_H - 4; yy += 4) for (let xx = 0; xx < 76; xx += 4) R(x + xx, yy, 4, 4, ((xx + yy) / 4) % 2 ? '#e8e0d0' : '#9fd3c7');
+  R(x, 14, 76, 13, C.peach);
+  for (let i = 0; i < 4; i++) { R(x + 1 + i * 19, 15, 17, 11, C.peach); R(x + 9 + i * 19, 22, 2, 1, C.dgrey); }
+  for (let yy = 28; yy < WALL_H - 4; yy += 4) for (let xx = 0; xx < 76; xx += 4) R(x + xx, yy, 4, 4, ((xx + yy) / 4) % 2 ? C.white : C.lgrey);
   // bancone
-  R(x, WALL_H - 4, 78, 4, '#d9d9d9'); R(x, WALL_H, 78, 14, '#8a4a2a');
-  for (let i = 1; i < 4; i++) R(x + i * 19, WALL_H + 2, 1, 10, '#6a3a20');
+  R(x, WALL_H - 4, 78, 4, C.lgrey); R(x, WALL_H, 78, 14, C.brown);
+  for (let i = 1; i < 4; i++) R(x + i * 19, WALL_H + 2, 1, 10, C.brown);
   R(x, WALL_H + 13, 78, 1, C.black);
   // macchina del caffè: lucina verde e tazzina sotto quando c'è qualcuno che aspetta
   const m = x + 8;
-  R(m - 1, WALL_H - 24, 18, 3, C.dgrey); R(m, WALL_H - 21, 16, 17, '#5F574F');
-  R(m + 2, WALL_H - 19, 12, 3, brewing && ((t / 250) | 0) % 2 ? C.green : '#1a3a1a');
-  R(m + 6, WALL_H - 14, 4, 2, '#111');
-  if (brewing) { R(m + 6, WALL_H - 9, 4, 5, C.white); R(m + 7, WALL_H - 12 + ((t / 120) | 0) % 3, 1, 1, '#6b3a1a'); }
-  if (brewing || ((t / 2000) | 0) % 4 === 0) R(m + 13, WALL_H - 28 - ((t / 200) | 0) % 3, 1, 2, '#ffffff88');
+  R(m - 1, WALL_H - 24, 18, 3, C.dgrey); R(m, WALL_H - 21, 16, 17, C.dgrey);
+  R(m + 2, WALL_H - 19, 12, 3, brewing && ((t / 250) | 0) % 2 ? C.green : C.dgreen);
+  R(m + 6, WALL_H - 14, 4, 2, PAL.tint.bg);
+  if (brewing) { R(m + 6, WALL_H - 9, 4, 5, C.white); R(m + 7, WALL_H - 12 + ((t / 120) | 0) % 3, 1, 1, C.brown); }
+  if (brewing || ((t / 2000) | 0) % 4 === 0) R(m + 13, WALL_H - 28 - ((t / 200) | 0) % 3, 1, 2, PAL.light.mid);
   [C.red, C.blue, C.yellow].forEach((c, i) => R(x + 30 + i * 4, WALL_H - 7, 3, 3, c));
   // microonde e frigorifero
-  R(x + 46, WALL_H - 14, 18, 10, C.lgrey); R(x + 48, WALL_H - 12, 10, 6, '#222'); R(x + 60, WALL_H - 12, 2, 1, C.red);
+  R(x + 46, WALL_H - 14, 18, 10, C.lgrey); R(x + 48, WALL_H - 12, 10, 6, PAL.tint.bg); R(x + 60, WALL_H - 12, 2, 1, C.red);
   R(x + 80, WALL_H - 34, 16, 48, C.white); R(x + 80, WALL_H - 14, 16, 1, C.lgrey);
   R(x + 93, WALL_H - 30, 1, 10, C.dgrey); R(x + 93, WALL_H - 10, 1, 8, C.dgrey); R(x + 82, WALL_H - 32, 3, 3, C.pink);
   R(x + 80, WALL_H + 13, 16, 1, C.black);
@@ -936,9 +954,9 @@ function drawSofaFront(s) {
   R(s.x, WALL_H + 10, 34, 4, d); R(s.x, WALL_H - 2, 4, 16, shade(s.col, 0.85)); R(s.x + 30, WALL_H - 2, 4, 16, shade(s.col, 0.85));
   R(s.x + 2, WALL_H + 14, 2, 1, C.black); R(s.x + 30, WALL_H + 14, 2, 1, C.black);
 }
-function drawChairs(tb) { for (const dx of [-7, 7]) { R(tb.x + dx - 4, tb.y - 17, 8, 9, '#c46a40'); R(tb.x + dx - 4, tb.y - 17, 8, 1, '#e0a070'); R(tb.x + dx - 4, tb.y - 3, 1, 5, C.dgrey); R(tb.x + dx + 3, tb.y - 3, 1, 5, C.dgrey); } }
+function drawChairs(tb) { for (const dx of [-7, 7]) { R(tb.x + dx - 4, tb.y - 17, 8, 9, C.brown); R(tb.x + dx - 4, tb.y - 17, 8, 1, C.peach); R(tb.x + dx - 4, tb.y - 3, 1, 5, C.dgrey); R(tb.x + dx + 3, tb.y - 3, 1, 5, C.dgrey); } }
 function drawTable(tb) {
-  R(tb.x - 14, tb.y - 8, 28, 5, '#e0d6c4'); R(tb.x - 14, tb.y - 3, 28, 1, '#a89a80');
+  R(tb.x - 14, tb.y - 8, 28, 5, C.white); R(tb.x - 14, tb.y - 3, 28, 1, C.lgrey);
   R(tb.x - 1, tb.y - 2, 2, 6, C.dgrey); R(tb.x - 5, tb.y + 4, 10, 1, C.dgrey);
   R(tb.x - 1, tb.y - 10, 3, 2, C.white); // portatovaglioli
 }
@@ -950,26 +968,26 @@ function drawBanana(n, t) {
   const hx = x + 5, hy = up ? by - 12 : by - 8;
   if (p < 0.7) {
     const len = 6 - Math.floor(p / 0.7 * 5), curve = [0, 0, 1, 1, 1, 0];
-    for (let i = 0; i < len; i++) { R(hx + curve[i], hy - 1 - i, 2, 1, C.yellow); R(hx + curve[i] + 1, hy - 1 - i, 1, 1, '#c9b800'); }
-    if (len === 6) R(hx, hy - 7, 1, 1, '#5a3a10');
-  } else if (p < 0.85) { R(hx - 1, hy - 3, 1, 3, C.yellow); R(hx + 2, hy - 3, 1, 3, C.yellow); R(hx, hy - 2, 2, 2, '#c9b800'); }
+    for (let i = 0; i < len; i++) { R(hx + curve[i], hy - 1 - i, 2, 1, C.yellow); R(hx + curve[i] + 1, hy - 1 - i, 1, 1, C.yellow); }
+    if (len === 6) R(hx, hy - 7, 1, 1, C.dgrey);
+  } else if (p < 0.85) { R(hx - 1, hy - 3, 1, 3, C.yellow); R(hx + 2, hy - 3, 1, 3, C.yellow); R(hx, hy - 2, 2, 2, C.yellow); }
   R(hx, hy, 2, 2, n.look.skin);
 }
 
 function drawRelax(t) {
   const { kx, bx } = relax;
   // pavimento a scacchi da tavola calda, parete color mattone
-  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? '#3e5a5e' : '#47676b');
-  R(0, 0, W, WALL_H, '#7a3b2e');
-  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, '#6c3328');
-  R(0, 0, W, 2, '#e0a070'); R(0, WALL_H - 5, W, 5, '#5F574F'); R(0, WALL_H - 5, W, 1, '#83769C');
+  for (let y = WALL_H; y < H; y += 10) for (let x = 0; x < W; x += 10) R(x, y, 10, 10, (x + y - WALL_H) / 10 % 2 ? C.dgrey : PAL.floor.weave);
+  R(0, 0, W, WALL_H, C.brown);
+  for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, C.brown);
+  R(0, 0, W, 2, C.peach); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
   let wi = 7;
   for (let x = kx + 106; x + 46 <= bx - 6; x += 92, wi++) drawWindow(x, 16, t, wi);
   const name = tr('CAFFETTERIA'), tw = name.length * 8, cx = Math.round(W / 2);
-  R(cx - tw / 2 - 5, 1, tw + 10, 12, '#120c22');
-  pixText(name, cx - tw / 2, 2, Math.sin(t / 800) > -0.96 ? C.orange : '#5a3a10', 7);
+  R(cx - tw / 2 - 5, 1, tw + 10, 12, PAL.tint.panel);
+  pixText(name, cx - tw / 2, 2, Math.sin(t / 800) > -0.96 ? C.orange : C.dgrey, 7);
   drawDoor(relax.door, tr('ATRIO'), C.yellow, t);
-  R(bx + 5, 28, 25, 9, C.black); pixText('RELAX', bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : '#5a2a44', 4);
+  R(bx + 5, 28, 25, 9, C.black); pixText(tr('RELAX'), bx + 8, 30, Math.sin(t / 500) > -0.9 ? C.pink : C.plum, 4);
   drawClock(bx + 150, 32);
   drawKitchen(t);
   for (const s of relax.sofas) drawSofaBack(s);
@@ -981,7 +999,7 @@ function drawRelax(t) {
   for (const n of relax.npcs) list.push({ y: n.phase === 'seated' ? n.y : n.y + 0.1, draw: () => {
     drawChar(n, t);
     if (n.banana) drawBanana(n, t);
-    else if (n.cup && n.phase === 'seated') { R(Math.round(n.x) + 5, Math.round(n.y) - 11, 3, 3, C.white); if (((t / 500) | 0) % 2) R(Math.round(n.x) + 6, Math.round(n.y) - 14, 1, 2, '#ffffff88'); }
+    else if (n.cup && n.phase === 'seated') { R(Math.round(n.x) + 5, Math.round(n.y) - 11, 3, 3, C.white); if (((t / 500) | 0) % 2) R(Math.round(n.x) + 6, Math.round(n.y) - 14, 1, 2, PAL.light.mid); }
   } });
   list.push({ y: H, draw: () => { drawDecor(4, H - 28); drawDecor(W - 18, H - 28); } });
   list.sort((a, b) => a.y - b.y);
@@ -1001,7 +1019,7 @@ function sceneHit(wx, wy) {
 function showTip(h) {
   if (!h || !h.tip) { const el = labels.get('scenetip'); if (el) el.style.display = 'none'; return; }
   const el = label('scenetip', 'roomplate');
-  el.style.display = ''; el.style.background = h.col; el.style.zIndex = '1000';
+  el.style.display = ''; el.style.background = h.col; el.style.color = inkOn(h.col); el.style.zIndex = '1000';
   setHtml(el, esc(h.tip));
   const r = h.door || { x: h.cab.x, y: h.cab.top + 12, w: 18 };
   placeLabel(el, Math.max(2, Math.min(W * scale - el.offsetWidth - 2, (r.x + r.w / 2) * scale - el.offsetWidth / 2)), Math.max(2, (r.y - 13) * scale - el.offsetHeight));
@@ -1176,13 +1194,21 @@ function relayoutPeople() {
     else { c.relocate = desk; c.fadeOut = true; c.deskKey = desk.key; } // stava camminando: ricompare alla sua scrivania
   }
   for (const n of npcs) {
+    // il gatto per strada resta dov'è e rifà la strada da lì, invece di ricomparire di colpo all'arrivo (UI-BUG-10b);
+    // se chi andava a trovare non ha più la scrivania, ci pensa updateNpcs a farlo rientrare
+    if (n.npc === 'cat' && n.path.length) {
+      const d = n.target && deskFor(n.target);
+      if (n.stroll) { n.stroll = false; n.until = 0; n.nextTrip = 0; }
+      catReroute(n, d ? besidePlace(d) : poufPlace());
+      continue;
+    }
     n.alpha = 0;
     // il Nonno va (o sta) da chi deve sentirlo: senza questa riga, quando le sale si spostano finiva all'ascensore e parlava da lì
     const tgt = n.npc === 'cat' ? n.target : n.npc === 'pest' && n.state === 'chat' ? n.victim : (n.npc === 'hr' || n.npc === 'elder') && n.state !== 'exit' ? n.victim : null;
     const d = tgt && deskFor(tgt);
     let place;
     if (d) place = besidePlace(d);
-    else if (n.npc === 'cat') { place = poufPlace(); n.target = null; }
+    else if (n.npc === 'cat') { place = poufPlace(); n.target = null; if (n.stroll) { n.stroll = false; n.until = 0; n.nextTrip = 0; } }
     else { place = { kind: 'elevator' }; if (n.npc === 'pest' && n.state !== 'exit') n.state = 'seek'; if (n.npc === 'janitor' && n.state === 'clean') n.lines = (n.lines || 0); if (n.npc === 'hr') { n.state = 'exit'; n.speech = ''; n.last = ''; const v = chars.get(n.victim); if (v) v.scoldedUntil = 0; } }
     const end = place.kind === 'spot' ? place.inner[place.inner.length - 1] : { x: ELEV.x, y: ELEV.y };
     n.x = end.x; n.y = end.y - (n.npc === 'cat' && !d ? 6 : 0); n.path = []; n.place = place;
@@ -1232,7 +1258,9 @@ function measurePlaced() {
   for (const el of rectQueue) { const r = el._rect; if (r) { r.w = el.offsetWidth; r.h = el.offsetHeight; } }
   rectQueue.length = 0;
 }
-function setHtml(el, html) { if (el._h !== html) { el.innerHTML = html; el._h = html; } }
+// colori e larghezze che cambiano non stanno nell'HTML (niente attributo style: SEC-XSS-3): l'HTML porta data-bg, data-fg e data-w,
+// e applyDyn (palette.js) li applica ogni volta che l'HTML viene riscritto
+function setHtml(el, html) { if (el._h !== html) { el.innerHTML = html; el._h = html; applyDyn(el); } }
 
 function updateFloorLabels() {
   for (const el of labels.values()) el._used = false;
@@ -1241,7 +1269,7 @@ function updateFloorLabels() {
   const kind = s.kind || 'unknown';
   // targa del piano sulla parete
   const fp = label('floorplate', 'floorplate');
-  setHtml(fp, `${s._replay ? tr('SEMINTERRATO · REPLAY') : tr('PIANO {n}', { n: floorLabel(s) })} · ${esc(s._replay && replayFrame ? replayFrame.title || projName(s) : projName(s))}${s.demo ? ' [DEMO]' : ''}<span class="kindtag" style="background:${KIND_COLOR[kind]};color:#000">${KIND_LABEL[kind]}</span>`);
+  setHtml(fp, `${s._replay ? tr('SEMINTERRATO · REPLAY') : tr('PIANO {n}', { n: floorLabel(s) })} · ${esc(s._replay && replayFrame ? replayFrame.title || projName(s) : projName(s))}${s.demo ? ' [DEMO]' : ''}<span class="kindtag ${kindCls(kind)}">${KIND_LABEL[kind]}</span>`);
   placeLabel(fp, (LM + 2) * scale, 4 * scale, (W - LM - 70) * scale);
   // bacheca accanto all'ufficio del capo
   const bx = LM + OFF_W + 16, avail = W - bx - 10;
@@ -1253,12 +1281,12 @@ function updateFloorLabels() {
       `<span class="${c.wait ? 'w' : ''}">${p2(c.wait)}<em>${tr('in attesa')}</em></span><span>${p2(c.done)}<em>${tr('fatti')}</em></span></div>` +
       `<div class="chart">${historySvg(s.history, Math.round(Math.min(320, avail) * scale - 22), Math.round(Math.max(30, 14 * scale)), { axis: true })}` +
       `<div class="axis"><span>${tr('60 min fa')}</span><span>${tr('picco {peak} · finiti {done}', { peak: historyPeak(s.history), done: historyDone(s.history) })}</span><span>${tr('ora')}</span></div></div>` +
-      `<div class="cost ${costClass(s.cost)}"><span>${tr('COSTO')}</span> <b>${money(s.cost)}</b>${s.costEstimated ? ' <i>' + tr('stima') + '</i>' : ''}` +
-      (budget() ? `<span class="bar"><i style="width:${Math.min(100, Math.round((s.cost || 0) / budget() * 100))}%"></i></span><em>${tr('budget {money}', { money: money(budget()) })}</em>` : '') +
+      `<div class="cost ${costClass(s.cost)}"><span>${tr('COSTO')}</span> <b>${overMark(s.cost)}${money(s.cost)}</b>${s.costEstimated ? ' <i>' + tr('stima') + '</i>' : ''}` +
+      (budget() ? `<span class="bar"><i data-w="${Math.min(100, Math.round((s.cost || 0) / budget() * 100))}%"></i></span><em>${tr('budget {money}', { money: money(budget()) })}</em>` : '') +
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + teamsButton(s) + '</div>' : '<div class="btns">' + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
@@ -1269,7 +1297,7 @@ function updateFloorLabels() {
     const g = r.g;
     const active = g.members.filter(a => !a.finished);
     const plate = label('plate:' + g.key, 'roomplate');
-    plate.style.background = r.color;
+    plate.style.background = r.color; plate.style.color = inkOn(r.color);
     const nAg = active.length + (g.manager && !g.manager.finished ? 1 : 0);
     setHtml(plate, esc(g.title) + `<small>${trn('{n} agente', '{n} agenti', nAg)}</small>`);
     placeLabel(plate, (r.x + 34) * scale, (r.y + 1) * scale, (r.w - 40) * scale);
@@ -1279,10 +1307,11 @@ function updateFloorLabels() {
     const total = active.length + done;
     const foot = label('foot:' + g.key, 'roomfoot');
     foot.dataset.room = g.key;
+    if (!foot.hasAttribute('tabindex')) { foot.setAttribute('tabindex', '0'); foot.setAttribute('role', 'button'); } // si apre anche da tastiera (UI-A11Y-F3)
     foot.onclick = () => showRoomList(g.key);
     const rc = g.type ? (s.costByType || {})[g.type] : g.members.concat(g.manager ? [g.manager] : []).reduce((t, a) => t + (a.cost || 0), 0);
     setHtml(foot, (others ? tr('<b>+{n}</b> fuori vista', { n: others }) : tr('{n} al lavoro', { n: active.length })) +
-      (done ? ' · ' + tr('{n} fatti', { n: done }) : '') + (rc ? ` · ≈${money(rc)}` : '') + (total > 1 && done ? `<span class="bar"><i style="width:${Math.round(done / total * 100)}%"></i></span>` : '') + ' ›');
+      (done ? ' · ' + tr('{n} fatti', { n: done }) : '') + (rc ? ` · ≈${money(rc)}` : '') + (total > 1 && done ? `<span class="bar"><i data-w="${Math.round(done / total * 100)}%"></i></span>` : '') + ' ›');
     placeLabel(foot, (r.x + 4) * scale, (r.y + r.h - 13) * scale, (r.w - 8) * scale);
   }
   // bacheca dei rilasci appesa alla parete
@@ -1308,8 +1337,9 @@ function updateFloorLabels() {
 
 // ================================================================ personaggi
 // Divise: tutti gli agenti dello stesso tipo hanno lo stesso colore, accessorio e motivo,
-// così una squadra si riconosce a colpo d'occhio; viso e capelli restano personali.
-const UNIFORM_COLORS = ['#00E436', '#29ADFF', '#FFA300', '#FF77A8', '#83769C', '#FFEC27', '#FF004D', '#00B5A5', '#C2C3C7', '#B13EDB', '#6ABE30', '#4DD2FF'];
+// così una squadra si riconosce a colpo d'occhio; viso, capelli e pantaloni restano personali (2.17: due agenti
+// dello stesso tipo, seduti vicini, si distinguono anche da lontano: UI-LOOK-O7).
+const UNIFORM_COLORS = [C.green, C.blue, C.orange, C.pink, C.lav, C.yellow, C.red, C.dgreen, C.lgrey, C.plum, C.peach, C.brown];
 const EXTRA_ACC = ['cap', 'beret', 'bowtie', 'visor', 'badge', 'scarf', 'headset', 'none'];
 const uniformCache = new Map();
 function shade(hex, k) {
@@ -1337,7 +1367,7 @@ function uniformFor(type) {
   const u = {
     shirt, acc, accColor,
     pattern: ['plain', 'stripes', 'vest', 'plain'][(h >>> 9) % 4],
-    pants: [C.navy, C.dgrey, '#3a2a1a', '#2b2b3a'][(h >>> 13) % 4],
+    pants: [C.navy, C.dgrey, C.dgrey, C.brown][(h >>> 13) % 4],
   };
   uniformCache.set(key, u);
   return u;
@@ -1346,7 +1376,7 @@ function makeLook(key, a, sid) {
   const h = hash(key);
   const personal = { skin: SKINS[h % SKINS.length], hair: HAIRS[(h >>> 3) % HAIRS.length], style: (h >>> 7) % 4 };
   if (a.kind === 'main') return { ...personal, shirt: colorFor(sid), pants: C.navy, acc: 'tie', pattern: 'plain', accColor: C.plum };
-  return { ...personal, ...uniformFor(a.type) };
+  return { ...personal, ...uniformFor(a.type), pants: [C.navy, C.dgrey, C.brown, C.plum][(h >>> 11) % 4] };
 }
 
 // percorso dall'ascensore alla scrivania (e al contrario per uscire)
@@ -1648,13 +1678,13 @@ function scheduleBoards(t) {
 
 function drawCreativeBack(cr, t) {
   ctx.globalAlpha = 0.14; R(cr.x, cr.y, cr.w, cr.h, C.yellow); ctx.globalAlpha = 1;
-  R(cr.x - 2, cr.y - 2, 14, 5, '#5F574F'); R(cr.x + 30, cr.y - 2, cr.w - 28, 5, '#5F574F');
-  R(cr.x - 2, cr.y - 2, cr.w + 3, 1, '#83769C');
-  R(cr.x + 12, cr.y - 2, 18, 2, '#1a1626');
-  R(cr.x - 2, cr.y - 2, 3, cr.h + 2, '#5F574F'); R(cr.x + cr.w - 1, cr.y - 2, 3, cr.h + 2, '#5F574F');
+  R(cr.x - 2, cr.y - 2, 14, 5, C.dgrey); R(cr.x + 30, cr.y - 2, cr.w - 28, 5, C.dgrey);
+  R(cr.x - 2, cr.y - 2, cr.w + 3, 1, C.lav);
+  R(cr.x + 12, cr.y - 2, 18, 2, PAL.tint.panel);
+  R(cr.x - 2, cr.y - 2, 3, cr.h + 2, C.dgrey); R(cr.x + cr.w - 1, cr.y - 2, 3, cr.h + 2, C.dgrey);
   // pouf e pianta: è pur sempre la sala creativa
   const px = cr.x + cr.w - 22, py = cr.y + cr.h - 16;
-  R(px, py, 14, 9, C.pink); R(px + 2, py - 2, 10, 3, '#ff9fc4'); R(px + 1, py + 8, 12, 2, '#c4527e');
+  R(px, py, 14, 9, C.pink); R(px + 2, py - 2, 10, 3, C.pink); R(px + 1, py + 8, 12, 2, C.pink);
 }
 
 function drawBoard(g, t) {
@@ -1669,12 +1699,12 @@ function drawBoard(g, t) {
     const hh = Math.max(7, Math.round(h * (1 - k) + 7 * k));
     const yy = Math.round(y * (1 - k) + (y + h + 6) * k) + Math.round((h - hh) * (1 - k) * 0);
     const ww = Math.round(w + k * 8), xx = x - Math.round(k * 4);
-    R(xx - 1, yy - 1, ww + 2, hh + 2, '#83769C'); R(xx, yy, ww, hh, '#e8e2d6');
+    R(xx - 1, yy - 1, ww + 2, hh + 2, C.lav); R(xx, yy, ww, hh, C.white);
     if (k > 0.8) { // gambe all'aria, pennarelli sparsi
       R(x + 6, yy - 8, 2, 8, C.dgrey); R(x + w - 8, yy - 8, 2, 8, C.dgrey);
       R(x + 4, yy - 10, 6, 2, C.black); R(x + w - 10, yy - 10, 6, 2, C.black);
       R(x + 20, yy + hh + 2, 5, 1, C.red); R(x + 40, yy + hh + 4, 5, 1, C.blue); R(x + 58, yy + hh + 1, 5, 1, C.dgreen);
-      for (let i = 0; i < 4; i++) R(x + 12 + i * 16, yy + 2, 7, 1, '#b8b2a6');
+      for (let i = 0; i < 4; i++) R(x + 12 + i * 16, yy + 2, 7, 1, C.lgrey);
     }
     return;
   }
@@ -1682,11 +1712,11 @@ function drawBoard(g, t) {
   R(x + 6, y + h, 2, 14, C.dgrey); R(x + w - 8, y + h, 2, 14, C.dgrey);
   R(x + 2, y + h + 13, 10, 2, C.dgrey); R(x + w - 12, y + h + 13, 10, 2, C.dgrey);
   R(x + 3, y + h + 15, 2, 2, C.black); R(x + 9, y + h + 15, 2, 2, C.black); R(x + w - 11, y + h + 15, 2, 2, C.black); R(x + w - 5, y + h + 15, 2, 2, C.black);
-  R(x - 2, y - 2, w + 4, h + 4, '#C2C3C7'); R(x - 2, y - 2, w + 4, 1, C.white);
-  R(x, y, w, h, '#fbf8f0');
-  R(x + 4, y + h, w - 8, 3, '#8b8a9a'); R(x + 10, y + h, 6, 2, C.red); R(x + 18, y + h, 6, 2, C.blue); R(x + 26, y + h, 6, 2, C.dgreen);
+  R(x - 2, y - 2, w + 4, h + 4, C.lgrey); R(x - 2, y - 2, w + 4, 1, C.white);
+  R(x, y, w, h, C.white);
+  R(x + 4, y + h, w - 8, 3, C.lav); R(x + 10, y + h, 6, 2, C.red); R(x + 18, y + h, 6, 2, C.blue); R(x + 26, y + h, 6, 2, C.dgreen);
   const legTxt = g.key === 'A' ? tr('CAPO') : tr('LIBERA');
-  pixText(legTxt, Math.round(x + (w - legTxt.length * 4) / 2), y + h + 6, '#5F574F', 4); // in mezzo, tra le gambe
+  pixText(legTxt, Math.round(x + (w - legTxt.length * 4) / 2), y + h + 6, C.dgrey, 4); // in mezzo, tra le gambe
   // contenuto disegnato a pixel (i testi sono etichette HTML)
   const ct = b.content;
   if (ct && ct.kind === 'art' && ARTS[ct.art]) {
@@ -1809,10 +1839,10 @@ function routeBetweenPlaces(a, b) {
 
 function makeNpc(kind) {
   const base = { key: 'npc:' + kind, id: 'npc:' + kind, npc: kind, x: ELEV.x, y: ELEV.y, path: [], dir: 'down', moving: false, alpha: 0, phase: 'walk', state: 'enter', until: 0, speech: '', role: 'npc' };
-  if (kind === 'pest') return { ...base, look: { skin: '#E8B48A', hair: '#5F3A1E', style: 3, shirt: '#d4a017', pants: C.navy, acc: 'bowtie', accColor: C.red, pattern: 'stripes' }, data: { status: 'idle', kind: 'sub', type: tr('collega'), name: (snap.settings && snap.settings.pestName) || 'Ugo Pignolo', action: '', description: '' } };
-  if (kind === 'hr') return { ...base, look: { skin: '#F2C6A0', hair: '#2B1B17', style: 1, shirt: C.white, pants: C.navy, acc: 'badge', accColor: C.plum, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('risorse umane'), name: hrName(), action: '', description: '' } };
-  if (kind === 'elder') return { ...base, age: 3, look: { skin: '#E8B48A', hair: '#F2F2F2', style: 0, shirt: '#8B5A2B', pants: '#5F574F', acc: 'none', accColor: '#8B5A2B', pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('memoria del progetto'), name: tr('Nonno'), action: '', description: '' } };
-  if (kind === 'janitor') return { ...base, look: { skin: '#C68A5E', hair: '#C2C3C7', style: 0, shirt: '#2c6e49', pants: '#1f3d2b', acc: 'cap', accColor: '#2c6e49', pattern: 'plain' }, data: { status: 'idle', kind: 'sub', type: tr('pulizie'), name: tr('Pulizie'), action: '', description: '' } };
+  if (kind === 'pest') return { ...base, look: { skin: PAL.people.skinTan, hair: PAL.people.hairBrown, style: 3, shirt: C.orange, pants: C.navy, acc: 'bowtie', accColor: C.red, pattern: 'stripes' }, data: { status: 'idle', kind: 'sub', type: tr('collega'), name: (snap.settings && snap.settings.pestName) || 'Ugo Pignolo', action: '', description: '' } };
+  if (kind === 'hr') return { ...base, look: { skin: C.peach, hair: PAL.tint.bg, style: 1, shirt: C.white, pants: C.navy, acc: 'badge', accColor: C.plum, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('risorse umane'), name: hrName(), action: '', description: '' } };
+  if (kind === 'elder') return { ...base, age: 3, look: { skin: PAL.people.skinTan, hair: C.white, style: 0, shirt: C.brown, pants: C.dgrey, acc: 'none', accColor: C.brown, pattern: 'vest' }, data: { status: 'idle', kind: 'sub', type: tr('memoria del progetto'), name: tr('Nonno'), action: '', description: '' } };
+  if (kind === 'janitor') return { ...base, look: { skin: PAL.people.skinBrown, hair: C.lgrey, style: 0, shirt: C.dgreen, pants: C.dgreen, acc: 'cap', accColor: C.dgreen, pattern: 'plain' }, data: { status: 'idle', kind: 'sub', type: tr('pulizie'), name: tr('Pulizie'), action: '', description: '' } };
   // gatto
   return { ...base, x: 0, y: 0, alpha: 1, state: 'nap', place: null };
 }
@@ -1827,6 +1857,48 @@ function hrName() { return (snap.settings && snap.settings.hrName) || 'Dott.ssa 
 function dropNpc(n) { if (n && n.el) { n.el.remove(); n.el = null; } npcs = npcs.filter(x => x !== n); }
 function resetNpcs() { for (const n of npcs) if (n.el) n.el.remove(); npcs = []; npcT0 = performance.now(); }
 
+// Il gatto senza avvisi: dorme da 1 a 3 minuti, poi va a trovare qualcuno per 15–40 secondi (scelta di Max, 2.17)
+// Un viaggio andato a vuoto (chi andava a trovare si è alzato) non costa un altro sonno intero: ci riprova dopo
+// CAT_RETRY_MS. Con nessuno seduto fa due passi fino a una lavagna o a una scrivania vuota, ci resta CAT_STROLL_MS
+// e torna (UI-BUG-10)
+const CAT_NAP_MS = [60000, 180000], CAT_VISIT_MS = [15000, 40000], CAT_RETRY_MS = 20000, CAT_STROLL_MS = [8000, 20000];
+// I viaggi del gatto tengono tutta la strada, da dove parte a dove va: così a metà può tornare sui suoi passi
+function catGo(cat, place) {
+  const from = cat.place;
+  cat.phase = 'walk';
+  if (from && from.inner) cat.y = from.inner[from.inner.length - 1].y; // dal pouf: dormiva un po' più su
+  npcGo(cat, place);
+  cat.from = from; cat.way = [{ x: cat.x, y: cat.y }, ...cat.path];
+}
+function catTurn(cat) {
+  if (!cat.way || !cat.from) return;
+  const way = cat.way.slice().reverse();
+  cat.path = way.slice(cat.path.length); // le tappe già passate, all'indietro, fino al punto di partenza
+  cat.way = way;
+  const p = cat.place; cat.place = cat.from; cat.from = p;
+}
+// Dopo che le sale si sono spostate la strada di prima non vale più: da dove si trova il gatto raggiunge il corridoio
+// più vicino e da lì va a `place`, camminando (UI-BUG-10b). Da qui non si torna sui propri passi: niente cat.way.
+function catReroute(cat, place) {
+  let cy = floor.corridorY(0);
+  for (let l = 1; l < floor.lineYs.length; l++) if (Math.abs(floor.corridorY(l) - cat.y) < Math.abs(cy - cat.y)) cy = floor.corridorY(l);
+  const out = [{ x: cat.x, y: cy }];
+  if (Math.abs(cy - place.corr.y) > 0.5) out.push({ x: ELEV.x, y: cy }, { x: ELEV.x, y: place.corr.y });
+  out.push(place.corr, ...place.inner);
+  cat.path = out.filter((p, i, arr) => i === 0 ? p.x !== cat.x || p.y !== cat.y : p.x !== arr[i - 1].x || p.y !== arr[i - 1].y);
+  cat.place = place; cat.from = null; cat.way = null; cat.phase = 'walk';
+}
+// Dove può andare a fare due passi quando non c'è nessuno da trovare: davanti alle lavagne della sala creativa
+// (strada diretta dal pouf: `near`) o accanto a una scrivania dove adesso non siede nessuno
+function catStrollPlaces() {
+  const cr = floor.creative, home = poufPlace(), end = home.inner[home.inner.length - 1], out = [];
+  for (const b of cr.boards || []) {
+    const x = b.spot.x - 12;
+    out.push({ kind: 'spot', corr: home.corr, inner: [home.inner[0], { x, y: cr.y + 12 }, { x, y: b.spot.y }], near: [{ x, y: end.y }, { x, y: b.spot.y }] });
+  }
+  for (const r of floor.rooms || []) for (const d of r.desks) { const c = chars.get(d.agentId); if (!(c && c.phase === 'seated')) out.push(besidePlace(d)); }
+  return out;
+}
 function updateNpcs(dt, t) {
   if (!floor || !floor.creative) return;
   const fl = floor;
@@ -1837,13 +1909,57 @@ function updateNpcs(dt, t) {
     cat.x = last.x; cat.y = last.y - 6; cat.place = p; cat.phase = 'nap'; npcs.push(cat);
   }
   if (!settingOn('catEnabled') && cat) { dropNpc(cat); cat = null; }
-  if (cat && !cat.path.length) {
-    const stuck = [...chars.values()].find(c => c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
-    if (stuck && cat.target !== stuck.id) {
-      cat.target = stuck.id; cat.phase = 'walk'; cat.y = cat.place && cat.place.inner ? cat.place.inner[cat.place.inner.length - 1].y : cat.y;
-      npcGo(cat, besidePlace(deskFor(stuck.id)));
-    } else if (!stuck && cat.target) {
-      cat.target = null; cat.phase = 'walk'; npcGo(cat, poufPlace());
+  if (cat) {
+    const alerted = c => !!(c && c.alert && (c.alert.kind === 'stuck' || c.alert.kind === 'errors') && c.phase === 'seated' && deskFor(c.id));
+    const seated = c => !!(c && c.phase === 'seated' && !c.errand && deskFor(c.id));
+    // basta scrivanie: si torna al pouf, e l'ora del prossimo giretto si decide quando ci arriva
+    // short: il viaggio è andato a vuoto, ci riprova tra poco invece di rifare tutto il sonno (UI-BUG-10a). Altrimenti,
+    // se il sonno di prima non è stato speso in una visita (cat.nextTrip c'è ancora: l'aveva interrotto un avviso), vale
+    // quello che ne resta; dopo una visita vera ne comincia uno nuovo quando arriva al pouf.
+    const rest = short => { cat.target = null; cat.idle = false; cat.until = 0; cat.nextTrip = short || cat.nextTrip ? Math.max(short ? 0 : cat.nextTrip, t + CAT_RETRY_MS) : 0; };
+    if (cat.path.length) {
+      // per strada verso una scrivania: se il motivo sparisce (l'avviso, o chi andava a trovare si è alzato) il gatto
+      // torna subito sui suoi passi, invece di arrivare fino in fondo e ripartire (UI-BUG-6b)
+      if (cat.target && !(cat.idle ? seated(chars.get(cat.target)) : alerted(chars.get(cat.target)))) {
+        rest(cat.idle);
+        if (cat.way && cat.from) catTurn(cat); else catReroute(cat, poufPlace()); // dopo uno spostamento delle sale non c'è una strada da rifare all'indietro
+      }
+    } else {
+      const stuck = [...chars.values()].find(alerted);
+      if (stuck) { // un avviso viene prima di tutto: va da chi è bloccato e ci resta finché dura
+        cat.idle = false;
+        if (cat.stroll) { cat.stroll = false; cat.until = 0; cat.nextTrip = 0; }
+        if (cat.target !== stuck.id) { cat.target = stuck.id; catGo(cat, besidePlace(deskFor(stuck.id))); }
+      } else if (cat.target) {
+        // su una scrivania senza avvisi: una visita dura un po' (CAT_VISIT_MS), poi si torna al pouf; subito se l'avviso
+        // è finito o se chi era seduto si è alzato
+        if (cat.idle && seated(chars.get(cat.target)) && !cat.until) { cat.until = t + CAT_VISIT_MS[0] + Math.random() * (CAT_VISIT_MS[1] - CAT_VISIT_MS[0]); cat.nextTrip = 0; } // la visita c'è stata: il sonno è speso
+        else if (!cat.idle || !seated(chars.get(cat.target)) || t > cat.until) { rest(cat.idle && !(t > cat.until)); catGo(cat, poufPlace()); }
+      } else if (cat.stroll) {
+        // due passi: fermo dov'è arrivato per un po' (dorme anche lì, il piano resta fermo), poi torna sui suoi passi
+        if (!cat.until) cat.until = t + CAT_STROLL_MS[0] + Math.random() * (CAT_STROLL_MS[1] - CAT_STROLL_MS[0]);
+        else if (t > cat.until) {
+          cat.stroll = false; cat.until = 0; cat.nextTrip = 0;
+          if (cat.way && cat.from) { cat.phase = 'walk'; catTurn(cat); } else catGo(cat, poufPlace());
+        }
+      } else if (!cat.nextTrip) cat.nextTrip = t + CAT_NAP_MS[0] + Math.random() * (CAT_NAP_MS[1] - CAT_NAP_MS[0]);
+      else if (t > cat.nextTrip) {
+        // Senza avvisi il gatto non dorme per sempre (UI-BUG-6a): ogni tanto va a trovare qualcuno che è seduto, meglio se
+        // ha appena finito. Mentre dorme non chiede niente al ciclo: l'ora si guarda nel controllo che gira comunque.
+        const all = [...chars.values()].filter(seated), done = all.filter(c => c.data && c.data.status === 'done');
+        const from = done.length ? done : all, v = from[Math.floor(Math.random() * from.length)];
+        if (v) { cat.target = v.id; cat.idle = true; cat.until = 0; catGo(cat, besidePlace(deskFor(v.id))); }
+        else {
+          // nessuno seduto (tutti in pausa, sessione finita): non resta sul pouf per sempre, fa due passi (UI-BUG-10c)
+          const spots = catStrollPlaces(), p = spots[Math.floor(Math.random() * spots.length)];
+          if (!p) cat.nextTrip = t + 30000;
+          else {
+            cat.stroll = true; cat.until = 0;
+            catGo(cat, p);
+            if (p.near) { cat.path = p.near.map(q => ({ ...q })); cat.way = [{ x: cat.x, y: cat.y }, ...cat.path]; }
+          }
+        }
+      }
     }
   }
   // il collega fastidioso: arriva dall'ascensore, disturba un paio di persone, se ne va, poi torna
@@ -1985,7 +2101,7 @@ function updateNpcs(dt, t) {
 
 function drawCat(n, t) {
   let x = Math.round(n.x), y = Math.round(n.y);
-  const O = C.orange, D = '#c97a00';
+  const O = C.orange, D = C.orange;
   if (n.phase === 'keys') { // sulla tastiera di chi è bloccato
     const d = deskFor(n.target);
     if (d) { x = d.x + 12; y = d.top + 24; }
@@ -2019,7 +2135,7 @@ function npcDrawables(t) {
         drawChar(n, t);
         if (n.npc === 'janitor') { // carrello con l'aspirapolvere
           const x = Math.round(n.x) + (n.dir === 'left' ? -14 : 8), y = Math.round(n.y);
-          R(x, y - 9, 8, 8, '#5F574F'); R(x + 1, y - 8, 6, 3, C.yellow); R(x, y - 1, 2, 2, C.black); R(x + 6, y - 1, 2, 2, C.black);
+          R(x, y - 9, 8, 8, C.dgrey); R(x + 1, y - 8, 6, 3, C.yellow); R(x, y - 1, 2, 2, C.black); R(x + 6, y - 1, 2, 2, C.black);
           if (n.moving && ((tk(t, 150)) | 0) % 2) R(x - 2, y - 2, 1, 1, C.lgrey);
         }
       } });
@@ -2065,17 +2181,35 @@ function drawConfetti() { for (const p of confetti) R(p.x, p.y, p.w, p.w === 2 ?
 
 // ================================================================ notte in ufficio
 function drawNight(t) {
-  ctx.fillStyle = 'rgba(6, 4, 28, 0.38)';
+  ctx.fillStyle = PAL.night.dim;
   ctx.fillRect(0, WALL_H, W, H - WALL_H);
-  // lampade da tavolo accese per chi lavora tardi
-  const lit = d => { const o = occupantOf(d); return o && o.phase === 'seated' && o.data && o.data.status !== 'idle'; };
-  const desks = [floor.bossDesk, ...floor.rooms.flatMap(r => r.desks)];
-  for (const d of desks) {
-    if (!lit(d)) continue;
-    ctx.fillStyle = 'rgba(255, 220, 120, 0.13)';
-    ctx.beginPath(); ctx.ellipse(d.x + 20, d.top + 22, 30, 18, 0, 0, Math.PI * 2); ctx.fill();
-    R(d.x + 26, d.top + 9, 12, 9, 'rgba(0, 228, 54, 0.18)');
-  }
+  // lampade da tavolo accese per chi lavora tardi: sopra il buio, così sono loro a tenere la scena
+  drawDeskLights(true);
+}
+
+// ================================================================ luce delle scrivanie
+// «A con le lampade di B» (Max, 2.17): intorno a ogni scrivania occupata da chi lavora una pozza di luce calda sul
+// pavimento, e dal monitor acceso un alone del colore dello stato. Di giorno appena accennate, sotto i mobili; di notte
+// più forti, sopra il buio. Sono rettangoli a gradini (niente sfumature né ellissi: resta pixel art) fatti con i colori
+// di base resi trasparenti (PAL.lamp, PAL.glow). Cinque riempimenti per scrivania accesa e niente che cambi nel tempo:
+// un piano fermo resta fermo, e il cancello dei fotogrammi di 2.16 non si sveglia.
+function deskLightBox(d) { const b = d.room || floor.office; return b ? [b.x, b.y, b.x + b.w, b.y + b.h] : [0, WALL_H, W, H]; }
+function drawDeskLights(night) {
+  const pool = night ? PAL.lamp.night : PAL.lamp.day;
+  const one = d => {
+    const o = occupantOf(d);
+    if (!o || o.phase !== 'seated' || o.fadeOut || !o.data || o.data.status === 'idle') return;
+    const [x0, y0, x1, y1] = deskLightBox(d);
+    // la luce non passa i muri: ogni gradino è tagliato sulla stanza
+    const L = (x, y, w, h) => { const a = Math.max(x, x0), b = Math.max(y, y0), c = Math.min(x + w, x1), e = Math.min(y + h, y1); if (c > a && e > b) ctx.fillRect(a, b, c - a, e - b); };
+    const cx = d.x + 20, cy = d.top + 30;
+    ctx.fillStyle = pool;
+    L(cx - 36, cy - 10, 72, 24); L(cx - 30, cy - 16, 60, 36); L(cx - 20, cy - 22, 40, 48);
+    ctx.fillStyle = (night ? PAL.glowNight : PAL.glow)[o.data.status] || (night ? PAL.glowNight : PAL.glow).working;
+    L(d.x + 18, d.top + 2, 28, 24); L(d.x + 22, d.top + 5, 20, 17);
+  };
+  one(floor.bossDesk);
+  for (const r of floor.rooms) for (const d of r.desks) one(d);
 }
 
 // ================================================================ disegno del piano
@@ -2086,12 +2220,13 @@ function drawFloorScene(t) {
   for (let y = WALL_H; y < H; y += 12) for (let x = 0; x < W; x += 12) R(x, y, 12, 12, ((x + y) / 12) % 2 ? th.carpetA : th.carpetB);
   // corridoio verticale verso l'ascensore
   R(ELEV.x - 9, WALL_H, 18, H - WALL_H, th.corridor);
-  for (let y = WALL_H + 4; y < H; y += 10) R(ELEV.x, y, 1, 4, '#4a4266');
+  for (let y = WALL_H + 4; y < H; y += 10) R(ELEV.x, y, 1, 4, PAL.tint.raised);
   drawWallFloor(t, s);
   drawOfficeBack(t);
   for (const r of floor.rooms) drawRoomBack(r);
   if (floor.creative) drawCreativeBack(floor.creative, t);
   drawCables(t);
+  if (!isNight()) drawDeskLights(false); // di giorno la luce delle scrivanie sta sul pavimento, sotto mobili e personaggi
   const list = [];
   list.push(...deskDrawables(floor.bossDesk, t));
   for (const r of floor.rooms) for (const d of r.desks) list.push(...deskDrawables(d, t));
@@ -2114,7 +2249,8 @@ function drawWallFloor(t, s) {
   const th = themeOf(s);
   R(0, 0, W, WALL_H, th.wall);
   for (let x = 0; x < W; x += 8) R(x, 10, 1, WALL_H - 14, th.stripe);
-  R(0, 0, W, 2, th.trim); R(0, WALL_H - 5, W, 5, '#5F574F'); R(0, WALL_H - 5, W, 1, '#83769C');
+  R(0, 0, W, 2, th.trim); R(0, WALL_H - 5, W, 5, C.dgrey); R(0, WALL_H - 5, W, 1, C.lav);
+  drawGarland();
   drawElevator(t, s);
   // finestre e poster
   let wi = 0;
@@ -2142,14 +2278,14 @@ function elevOpenness(t) {
 function drawElevator(t, s) {
   const ex = ELEV.x - 14, top = WALL_H - 34, w = 28, h = 34;
   const k = Math.max(0, Math.min(1, elevOpenness(t)));
-  R(ex - 2, top - 2, w + 4, h + 2, '#5F574F');
+  R(ex - 2, top - 2, w + 4, h + 2, C.dgrey);
   // cabina
-  R(ex, top, w, h, '#2a2238'); R(ex, top, w, 2, k > 0 ? C.yellow : '#3a3350');
-  R(ex + 3, top + 4, w - 6, 1, '#3a3350');
+  R(ex, top, w, h, PAL.tint.panel); R(ex, top, w, 2, k > 0 ? C.yellow : PAL.tint.raised);
+  R(ex + 3, top + 4, w - 6, 1, PAL.tint.raised);
   // porte scorrevoli
   const dw = Math.round(14 * (1 - k * 0.86));
-  R(ex, top, dw, h, '#a3a2b0'); R(ex + w - dw, top, dw, h, '#a3a2b0');
-  R(ex + dw - 1, top, 1, h, '#6d6878'); R(ex + w - dw, top, 1, h, '#6d6878');
+  R(ex, top, dw, h, C.lgrey); R(ex + w - dw, top, dw, h, C.lgrey);
+  R(ex + dw - 1, top, 1, h, C.lav); R(ex + w - dw, top, 1, h, C.lav);
   // indicatore del piano e pulsante
   R(ex + 7, top - 11, 14, 8, C.black);
   pixText(String(floorLabel(s)).slice(-2), ex + 9, top - 10, k > 0 ? C.yellow : C.red, 5);
@@ -2160,10 +2296,10 @@ function drawElevator(t, s) {
 function drawOfficeBack(t) {
   const o = floor.office;
   // parquet
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? '#7a4a2a' : '#6a3f24');
-  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, '#4f2d18');
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x, y, o.w, 4, (y / 4) % 2 ? PAL.floor.wood : PAL.floor.woodDark);
+  for (let y = o.y; y < o.bottom; y += 4) R(o.x + ((y * 7) % 40), y, 1, 4, PAL.floor.woodSeam);
   // tappeto
-  R(o.x + 8, o.y + 8, 64, 52, colorFor(floor.s.id)); ctx.globalAlpha = 0.6; R(o.x + 10, o.y + 10, 60, 48, '#1a1426'); ctx.globalAlpha = 1;
+  R(o.x + 8, o.y + 8, 64, 52, colorFor(floor.s.id)); ctx.globalAlpha = 0.6; R(o.x + 10, o.y + 10, 60, 48, PAL.tint.panel); ctx.globalAlpha = 1;
   // pareti a vetri (fondo e lati)
   glassWall(o.x, o.y - 2, o.w, 3);
   glassWall(o.x - 2, o.y - 2, 3, o.h + 2);
@@ -2173,39 +2309,39 @@ function drawOfficeBack(t) {
   R(fx, o.y + 6, 14, 20, C.lgrey); R(fx + 1, o.y + 8, 12, 1, C.dgrey); R(fx + 1, o.y + 14, 12, 1, C.dgrey); R(fx + 1, o.y + 20, 12, 1, C.dgrey);
   R(fx + 6, o.y + 10, 3, 1, C.dgrey); R(fx + 6, o.y + 16, 3, 1, C.dgrey);
   drawDecor(o.x + o.w - 18, o.y + 6);
-  pixText(tr('CAPO'), o.x + o.w - 40, o.bottom - 22, '#ffffff55', 4);
+  pixText(tr('CAPO'), o.x + o.w - 40, o.bottom - 22, PAL.light.soft, 4);
 }
 function glassWall(x, y, w, h) {
-  ctx.globalAlpha = 0.55; R(x, y, w, h, '#8fd8ff'); ctx.globalAlpha = 1;
-  if (w > h) for (let i = 6; i < w; i += 22) R(x + i, y, 4, h, '#e8f8ff');
-  else for (let i = 6; i < h; i += 22) R(x, y + i, w, 4, '#e8f8ff');
+  ctx.globalAlpha = 0.55; R(x, y, w, h, C.blue); ctx.globalAlpha = 1;
+  if (w > h) for (let i = 6; i < w; i += 22) R(x + i, y, 4, h, C.white);
+  else for (let i = 6; i < h; i += 22) R(x, y + i, w, 4, C.white);
 }
 function drawOfficeFront(t) {
   const o = floor.office;
   const d0 = o.doorX - 10, d1 = o.doorX + 10;
   ctx.globalAlpha = 0.65;
-  R(o.x - 2, o.bottom - 2, d0 - o.x + 2, 4, '#8fd8ff'); R(d1, o.bottom - 2, o.x + o.w + 1 - d1, 4, '#8fd8ff');
+  R(o.x - 2, o.bottom - 2, d0 - o.x + 2, 4, C.blue); R(d1, o.bottom - 2, o.x + o.w + 1 - d1, 4, C.blue);
   ctx.globalAlpha = 1;
   R(d0 - 1, o.bottom - 4, 2, 6, C.lgrey); R(d1 - 1, o.bottom - 4, 2, 6, C.lgrey);
-  for (let i = o.x + 4; i < d0 - 4; i += 20) R(i, o.bottom - 2, 3, 4, '#e8f8ff');
-  for (let i = d1 + 6; i < o.x + o.w - 4; i += 20) R(i, o.bottom - 2, 3, 4, '#e8f8ff');
+  for (let i = o.x + 4; i < d0 - 4; i += 20) R(i, o.bottom - 2, 3, 4, C.white);
+  for (let i = d1 + 6; i < o.x + o.w - 4; i += 20) R(i, o.bottom - 2, 3, 4, C.white);
 }
 
 function drawRoomBack(r) {
   ctx.globalAlpha = 0.16; R(r.x, r.y, r.w, r.h, r.color); ctx.globalAlpha = 1;
   const glass = r.g.kind === 'mgr';
-  const wallC = glass ? null : '#5F574F';
-  const top = (x, w) => glass ? glassWall(x, r.y - 2, w, 4) : (R(x, r.y - 2, w, 5, wallC), R(x, r.y - 2, w, 1, '#83769C'));
+  const wallC = glass ? null : C.dgrey;
+  const top = (x, w) => glass ? glassWall(x, r.y - 2, w, 4) : (R(x, r.y - 2, w, 5, wallC), R(x, r.y - 2, w, 1, C.lav));
   top(r.x - 2, 14);
   top(r.x + 30, r.w - 28);
   // porta aperta
-  R(r.x + 12, r.y - 2, 18, 2, '#1a1626');
+  R(r.x + 12, r.y - 2, 18, 2, PAL.tint.panel);
   if (glass) { glassWall(r.x - 2, r.y - 2, 3, r.h + 2); glassWall(r.x + r.w - 1, r.y - 2, 3, r.h + 2); }
   else { R(r.x - 2, r.y - 2, 3, r.h + 2, wallC); R(r.x + r.w - 1, r.y - 2, 3, r.h + 2, wallC); }
 }
 function drawRoomFront(r) {
-  if (r.g.kind === 'mgr') { ctx.globalAlpha = 0.65; R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, '#8fd8ff'); ctx.globalAlpha = 1; }
-  else { R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, '#5F574F'); R(r.x - 2, r.y + r.h - 1, r.w + 3, 1, '#83769C'); }
+  if (r.g.kind === 'mgr') { ctx.globalAlpha = 0.65; R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, C.blue); ctx.globalAlpha = 1; }
+  else { R(r.x - 2, r.y + r.h - 1, r.w + 3, 3, C.dgrey); R(r.x - 2, r.y + r.h - 1, r.w + 3, 1, C.lav); }
 }
 
 function drawCables(t) {
@@ -2249,8 +2385,8 @@ function deskDrawables(desk, t) {
     { y: desk.seatY - 0.5, draw: () => {
       const x = desk.seatX, y = desk.top;
       R(x - 7, y + 8, 14, 12, chief ? C.plum : C.navy);
-      R(x - 6, y + 9, 12, 2, chief ? '#a8337a' : '#2c3f74');
-      R(x - 8, y + 18, 16, 3, '#111');
+      R(x - 6, y + 9, 12, 2, chief ? C.plum : C.navy);
+      R(x - 8, y + 18, 16, 3, PAL.tint.bg);
     } },
     { y: desk.top + 40, draw: () => drawDesk(desk, occ, seated, chief, t) },
   ];
@@ -2259,12 +2395,12 @@ function deskDrawables(desk, t) {
 function drawDesk(desk, occ, seated, chief, t) {
   const x = desk.x, y = desk.top;
   const st = occ && occ.data ? occ.data.status : null;
-  R(x - 1, y + 20, 42, 2, '#e0a070');
-  R(x - 1, y + 22, 42, 6, '#c27c4e');
-  R(x - 1, y + 28, 42, 10, '#8a4a2a');
-  R(x + 1, y + 30, 18, 6, '#7a3f22'); R(x + 9, y + 32, 2, 1, C.yellow);
-  R(x - 1, y + 38, 3, 2, '#3a1e10'); R(x + 38, y + 38, 3, 2, '#3a1e10');
-  if (chief) { R(x + 22, y + 30, 16, 5, desk.color); R(x + 23, y + 31, 14, 3, '#00000033'); }
+  R(x - 1, y + 20, 42, 2, C.peach);
+  R(x - 1, y + 22, 42, 6, C.brown);
+  R(x - 1, y + 28, 42, 10, C.brown);
+  R(x + 1, y + 30, 18, 6, C.brown); R(x + 9, y + 32, 2, 1, C.yellow);
+  R(x - 1, y + 38, 3, 2, C.black); R(x + 38, y + 38, 3, 2, C.black);
+  if (chief) { R(x + 22, y + 30, 16, 5, desk.color); R(x + 23, y + 31, 14, 3, PAL.shade.soft); }
   R(x + 6, y + 22, 12, 4, C.lgrey); for (let k = 0; k < 5; k++) R(x + 7 + k * 2, y + 23, 1, 1, C.dgrey);
   if (seated && occ) {
     const typing = st === 'working' || st === 'writing';
@@ -2275,27 +2411,27 @@ function drawDesk(desk, occ, seated, chief, t) {
     else { R(x + 7, y + 23, 3, 2, sk); R(x + 14, y + 23, 3, 2, sk); }
   }
   const mx = x + 24, my = y + 7;
-  R(mx, my, 16, 13, '#d8d2c0'); R(mx + 15, my + 1, 1, 12, '#a39d8a'); R(mx + 5, my + 13, 6, 2, '#a39d8a'); R(mx + 3, my + 15, 10, 1, '#8b8574');
+  R(mx, my, 16, 13, C.white); R(mx + 15, my + 1, 1, 12, C.lgrey); R(mx + 5, my + 13, 6, 2, C.lgrey); R(mx + 3, my + 15, 10, 1, C.dgrey);
   const sx = mx + 2, sy = my + 2, sw = 11, sh = 8;
   const seed = hash(desk.key) % 97;
   if (!occ || !seated) {
-    R(sx, sy, sw, sh, '#0b0b14');
+    R(sx, sy, sw, sh, PAL.tint.bg);
     if (((deco(t, 1300) + seed) | 0) % 5 === 0) R(sx + ((deco(t, 200)) | 0) % sw, sy + ((deco(t, 300)) | 0) % sh, 1, 1, C.white);
   } else if (st === 'working' || st === 'writing') {
-    R(sx, sy, sw, sh, '#002b16');
+    R(sx, sy, sw, sh, C.black);
     const off = ((tk(t, 160)) | 0);
     for (let l = 0; l < 4; l++) R(sx + 1, sy + 1 + l * 2, 2 + (hash('l' + (l + off) + seed) % 8), 1, C.green);
   } else if (st === 'thinking' || st === 'supervising') {
-    R(sx, sy, sw, sh, '#2b1d00');
+    R(sx, sy, sw, sh, C.black);
     for (let l = 0; l < 3; l++) R(sx + 1, sy + 1 + l * 2, 4 + (hash('t' + l + seed) % 5), 1, C.orange);
     if (((tk(t, 400)) | 0) % 2) R(sx + 1, sy + 7, 2, 1, C.yellow);
   } else if (st === 'waiting') {
     R(sx, sy, sw, sh, ((tk(t, 350)) | 0) % 2 ? C.red : C.plum);
     R(sx + 5, sy + 1, 1, 4, C.white); R(sx + 5, sy + 6, 1, 1, C.white);
   } else if (st === 'done') {
-    R(sx, sy, sw, sh, '#003b1f'); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
+    R(sx, sy, sw, sh, C.dgreen); R(sx + 3, sy + 4, 1, 1, C.green); R(sx + 4, sy + 5, 1, 1, C.green); R(sx + 5, sy + 4, 1, 1, C.green); R(sx + 6, sy + 3, 1, 1, C.green); R(sx + 7, sy + 2, 1, 1, C.green);
   } else {
-    R(sx, sy, sw, sh, '#10183a');
+    R(sx, sy, sw, sh, C.navy);
     const ph = (tk(t, 250)) | 0;
     R(sx + Math.abs((ph % 20) - 10), sy + Math.abs(((ph * 0.6 | 0) % 14) - 7), 2, 1, C.blue);
   }
@@ -2305,7 +2441,7 @@ function drawDesk(desk, occ, seated, chief, t) {
   } else if (desk.role === 'manager') {
     R(x + 1, y + 13, 1, 8, C.dgrey); R(x - 1, y + 11, 6, 3, C.blue); R(x, y + 19, 4, 2, C.dgrey);
   } else if (seed % 2) {
-    R(x + 19, y + 19, 4, 2, C.white); R(x + 20, y + 18, 4, 2, '#e8e0d0');
+    R(x + 19, y + 19, 4, 2, C.white); R(x + 20, y + 18, 4, 2, C.white);
   }
 }
 
@@ -2313,9 +2449,9 @@ function drawDesk(desk, occ, seated, chief, t) {
 function drawWindow(x, y, t, wi) {
   if (typeof isNight === 'function' && !isNight() && snap) return drawDayWindow(x, y, t, wi);
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  R(x, y, 44, 26, '#0d0b25');
-  R(x, y, 44, 10, '#151236');
-  if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, '#0d0b25'); R(x + 34, y + 3, 2, 4, C.white); }
+  R(x, y, 44, 26, PAL.tint.panel);
+  R(x, y, 44, 10, PAL.tint.raised);
+  if (wi % 5 === 0) { R(x + 34, y + 3, 4, 4, C.white); R(x + 35, y + 3, 3, 3, PAL.tint.panel); R(x + 34, y + 3, 2, 4, C.white); }
   const sr = hash('stars' + wi);
   for (let i = 0; i < 5; i++) if (((deco(t, 700) + i) | 0) % 7 !== 0) R(x + ((sr >>> (i * 3)) % 40) + 2, y + 2 + ((sr >>> (i * 5)) % 8), 1, 1, C.white);
   const hs = hash('city' + wi);
@@ -2323,7 +2459,7 @@ function drawWindow(x, y, t, wi) {
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? '#1D2B53' : '#24224a');
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.navy : PAL.tint.raised);
     for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) {
       if ((hash(wi + ':' + wx + ':' + wy) + ((deco(t, 2500)) | 0)) % 9 < 2) R(wx, wy, 1, 1, C.yellow);
     }
@@ -2335,20 +2471,21 @@ function drawWindow(x, y, t, wi) {
 }
 function drawDayWindow(x, y, t, wi) {
   R(x - 2, y - 2, 48, 30, C.lgrey);
-  // con il risparmio energetico (P5) il cielo è sereno e la nuvola sta ferma
-  const wx = energy ? 'clear' : dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
-  R(x, y, 44, 26, grey ? '#9fb2c6' : '#8fd8ff'); R(x, y, 44, 9, grey ? '#b7c4d2' : '#b8e8ff');
-  const cx = x + 2 + ((deco(t, 400) + wi * 13) | 0) % 32;
-  R(cx, y + 4, 10, 3, grey ? '#dfe5ec' : C.white); R(cx + 2, y + 2, 6, 2, grey ? '#dfe5ec' : C.white);
-  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, '#d3dbe4'); }
+  // il meteo resta anche con il risparmio energetico, e le nuvole si muovono (scelta di Max, 2.17, UI-BUG-6c):
+  // uno scatto ogni 400 ms costa meno del disegno di sicurezza dei 250 ms, che c'è comunque
+  const wx = dress.wx, grey = wx === 'cloudy' || wx === 'rain' || wx === 'storm' || wx === 'snow' || wx === 'fog';
+  R(x, y, 44, 26, grey ? C.lav : PAL.sky.day); R(x, y, 44, 9, grey ? C.lgrey : PAL.sky.dayHigh);
+  const cx = x + 2 + ((tk(t, 400) + wi * 13) | 0) % 32;
+  R(cx, y + 4, 10, 3, C.white); R(cx + 2, y + 2, 6, 2, C.white);
+  if (grey) { const cx2 = x + 2 + ((tk(t, 520) + wi * 7 + 16) | 0) % 32; R(cx2, y + 7, 12, 3, C.white); }
   if (wi % 4 === 1 && !grey) { R(x + 34, y + 3, 5, 5, C.yellow); }
   const hs = hash('city' + wi);
   let bx = x;
   for (let i = 0; bx < x + 44; i++) {
     const bw = 5 + ((hs >>> (i * 2)) % 6), bh = 8 + ((hs >>> (i * 3)) % 13);
     const w = Math.min(bw, x + 44 - bx);
-    R(bx, y + 26 - bh, w, bh, i % 2 ? '#6d7a99' : '#5b6785');
-    for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) R(wx, wy, 1, 1, '#a9c8e8');
+    R(bx, y + 26 - bh, w, bh, i % 2 ? C.lav : C.dgrey);
+    for (let wy = y + 28 - bh; wy < y + 24; wy += 3) for (let wx = bx + 1; wx < bx + w - 1; wx += 2) R(wx, wy, 1, 1, C.lgrey);
     bx += bw + 1;
   }
   drawPrecip(x, y, t, wi, false);
@@ -2357,19 +2494,21 @@ function drawDayWindow(x, y, t, wi) {
 }
 // pioggia, neve, temporale e nebbia fuori dalle finestre
 function drawPrecip(x, y, t, wi, night) {
-  if (energy) return; // risparmio energetico (P5): niente meteo alle finestre
   const wx = dress.wx;
   // pioggia e neve a 10 fotogrammi al secondo, alla stessa velocità di prima: un piano con la pioggia non si ridisegna
-  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md)
-  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, 100)) * 100 : 0; // solo se cade qualcosa
+  // più a ogni fotogramma (scelta di Max, P4 #12 di docs/plans/2.16-performance.md).
+  // Con il risparmio energetico il meteo resta (scelta di Max, 2.17, UI-BUG-6c: pioggia, sole e nuvole anche a
+  // batteria), a 5 scatti al secondo: stessa velocità, e poco più del disegno di sicurezza dei 250 ms
+  const ms = energy ? 200 : 100;
+  const st = wx === 'rain' || wx === 'storm' || wx === 'snow' ? Math.floor(tk(t, ms)) * ms : 0; // solo se cade qualcosa
   if (wx === 'rain' || wx === 'storm') {
-    const col = night ? '#7f8fc0' : '#e8f4ff';
-    for (let i = 0; i < 12; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 24; R(px, py, 1, 3, col); }
-    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(x, y, 44, 26); }
+    const col = night ? C.lgrey : C.white;
+    for (let i = 0; i < 16; i++) { const px = x + (i * 11 + wi * 5) % 44, py = y + ((i * 7 + st / 9) | 0) % 23; R(px, py, 1, 4, col); } // 2.17: più gocce e più lunghe, si vedono anche da lontano
+    if (wx === 'storm' && ((st / 100 + wi) | 0) % 63 === 0) { ctx.fillStyle = PAL.light.strong; ctx.fillRect(x, y, 44, 26); }
   } else if (wx === 'snow') {
-    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 25; R(px, py, 1, 1, C.white); }
-    R(x, y + 25, 44, 1, C.white);
-  } else if (wx === 'fog') { ctx.fillStyle = night ? 'rgba(120,120,150,0.35)' : 'rgba(255,255,255,0.45)'; ctx.fillRect(x, y + 10, 44, 16); }
+    for (let i = 0; i < 12; i++) { const px = x + ((i * 11 + wi * 5 + Math.sin(tk(t, 700) + i) * 2) | 0) % 44, py = y + ((i * 5 + st / 60) | 0) % 24; R(px, py, i % 4 ? 1 : 2, 1, C.white); }
+    R(x, y + 24, 44, 2, C.white); R(x + 6 + wi % 5 * 4, y + 23, 12, 1, C.white); // 2.17: la neve si posa sul davanzale, con un mucchietto
+  } else if (wx === 'fog') { ctx.fillStyle = night ? PAL.wash.lav : PAL.light.mid; ctx.fillRect(x, y + 10, 44, 16); }
 }
 function drawPoster(x, y, i) {
   if (i % 3 === 0) { R(x, y, 30, 22, C.yellow); R(x + 1, y + 1, 28, 20, C.orange); pixText('SHIP', x + 4, y + 3, C.navy, 5); pixText('IT!', x + 7, y + 11, C.red, 5); }
@@ -2378,11 +2517,11 @@ function drawPoster(x, y, i) {
     const d = new Date();
     pixText(p2(d.getDate()), x + 7, y + 9, C.black, 7);
     pixText(tr('GEN FEB MAR APR MAG GIU LUG AGO SET OTT NOV DIC').split(' ')[d.getMonth()] || '', x + 4, y + 1, C.white, 4);
-  } else { R(x, y, 28, 22, C.navy); R(x + 1, y + 1, 26, 20, '#0b2a4a'); [16, 13, 14, 9, 7, 3].forEach((h, k) => R(x + 3 + k * 4, y + 2 + h, 3, 18 - h, C.green)); }
+  } else { R(x, y, 28, 22, C.navy); R(x + 1, y + 1, 26, 20, C.navy); [16, 13, 14, 9, 7, 3].forEach((h, k) => R(x + 3 + k * 4, y + 2 + h, 3, 18 - h, C.green)); }
 }
 function drawClock(x, y) {
   const d = new Date();
-  R(x - 7, y - 6, 14, 13, C.white); R(x - 6, y - 7, 12, 15, C.white); R(x - 5, y - 5, 10, 11, '#f7efe0');
+  R(x - 7, y - 6, 14, 13, C.white); R(x - 6, y - 7, 12, 15, C.white); R(x - 5, y - 5, 10, 11, C.white);
   R(x - 7, y - 6, 1, 13, C.dgrey); R(x + 6, y - 6, 1, 13, C.dgrey);
   const hA = ((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2, mA = d.getMinutes() / 60 * Math.PI * 2;
   for (let i = 1; i <= 4; i++) R(x + Math.sin(mA) * i, y - Math.cos(mA) * i, 1, 1, C.black);
@@ -2442,7 +2581,7 @@ const EFFORT_NAMES = { low: tr('basso'), medium: tr('medio'), high: tr('alto'), 
 const HERO_NAMES = ['', tr('con il mantello'), tr('mantello e stemma'), tr('supereroe completo')];
 // 0 niente · 1 mantello · 2 mantello e stemma · 3 costume completo con maschera e aura
 function heroTier(effort) { return { high: 1, xhigh: 2, max: 3 }[effort] || 0; }
-const HERO_COLORS = [['#FF004D', '#FFEC27'], ['#29ADFF', '#FFEC27'], ['#00E436', '#FFF1E8'], ['#7E2553', '#FFA300'], ['#FFA300', '#1D2B53']];
+const HERO_COLORS = [[C.red, C.yellow], [C.blue, C.yellow], [C.green, C.white], [C.plum, C.orange], [C.orange, C.navy]];
 function heroColors(c) { return HERO_COLORS[hash(c.key + 'hero') % HERO_COLORS.length]; }
 function drawCapeBack(c, x, by, t) {
   if (!c.hero) return;
@@ -2463,8 +2602,8 @@ function drawHeroFront(c, x, by, hy, back, t) {
 }
 function drawAge(c, x, by, hy, back, seated, L) {
   if (!c.age) return;
-  if (c.age === 1) { R(x - 4, hy + 1, 1, 2, '#9a9a9a'); R(x + 3, hy + 1, 1, 2, '#9a9a9a'); return; } // tempie grigie
-  const grey = c.age >= 3 ? '#F2F2F2' : '#A8A8A8';
+  if (c.age === 1) { R(x - 4, hy + 1, 1, 2, C.lgrey); R(x + 3, hy + 1, 1, 2, C.lgrey); return; } // tempie grigie
+  const grey = c.age >= 3 ? C.white : C.lgrey;
   // ricolora i capelli: copre la forma di base con il grigio
   if (back) R(x - 4, hy, 8, 6, grey);
   else if (c.age >= 3) { R(x - 4, hy + 1, 1, 3, grey); R(x + 3, hy + 1, 1, 3, grey); R(x - 3, hy, 6, 1, shade(L.skin, 0.9)); } // pelato sopra
@@ -2549,24 +2688,24 @@ function drawOutfitBody(c, o, x, by, back, seated) {
   if (!back) {
     if (o.chest === 'heart') { R(x + 1, by - 6, 1, 1, C.red); R(x + 3, by - 6, 1, 1, C.red); R(x + 1, by - 5, 3, 1, C.red); R(x + 2, by - 4, 1, 1, C.red); }
     else if (o.chest === 'mimosa') { R(x + 2, by - 5, 1, 3, C.dgreen); R(x + 1, by - 7, 1, 1, C.yellow); R(x + 3, by - 7, 1, 1, C.yellow); R(x + 2, by - 8, 1, 1, C.yellow); R(x + 2, by - 6, 1, 1, C.yellow); R(x + 3, by - 5, 1, 1, C.yellow); }
-    else if (o.chest === 'flag') { R(x + 1, by - 7, 1, 2, '#009246'); R(x + 2, by - 7, 1, 2, C.white); R(x + 3, by - 7, 1, 2, '#ce2b37'); }
+    else if (o.chest === 'flag') { R(x + 1, by - 7, 1, 2, C.dgreen); R(x + 2, by - 7, 1, 2, C.white); R(x + 3, by - 7, 1, 2, C.red); }
   }
   if (o.chest === 'hawaii') { R(x - 4, by - 6, 1, 1, C.pink); R(x - 1, by - 3, 1, 1, C.yellow); R(x + 2, by - 7, 1, 1, C.yellow); R(x + 3, by - 4, 1, 1, C.pink); R(x - 3, by - 2, 1, 1, C.white); }
   if (o.back === 'fish' && !seated) { // pesce d'aprile attaccato alla schiena
     const fx = back ? x - 3 : c.dir === 'left' ? x + 3 : c.dir === 'right' ? x - 7 : null;
-    if (fx != null) { R(fx, by - 6, 4, 3, C.white); R(fx + 4, by - 7, 2, 1, C.white); R(fx + 4, by - 3, 2, 1, C.white); R(fx + 4, by - 6, 1, 3, C.white); R(fx + 1, by - 5, 1, 1, C.black); R(fx, by - 6, 6, 1, '#00000033'); }
+    if (fx != null) { R(fx, by - 6, 4, 3, C.white); R(fx + 4, by - 7, 2, 1, C.white); R(fx + 4, by - 3, 2, 1, C.white); R(fx + 4, by - 6, 1, 3, C.white); R(fx + 1, by - 5, 1, 1, C.black); R(fx, by - 6, 6, 1, PAL.shade.soft); }
   }
 }
 function drawOutfitHead(c, o, x, hy, back, t) {
   if (o.head === 'pumpkin') {
-    R(x - 5, hy - 1, 10, 8, C.orange); R(x - 2, hy - 1, 1, 8, '#c76e00'); R(x + 1, hy - 1, 1, 8, '#c76e00'); R(x - 1, hy - 3, 2, 2, C.dgreen);
+    R(x - 5, hy - 1, 10, 8, C.orange); R(x - 2, hy - 1, 1, 8, C.orange); R(x + 1, hy - 1, 1, 8, C.orange); R(x - 1, hy - 3, 2, 2, C.dgreen);
     if (!back) { const g = isNight() ? C.yellow : C.black; R(x - 3, hy + 2, 2, 2, g); R(x + 1, hy + 2, 2, 2, g); R(x - 3, hy + 5, 6, 1, g); R(x - 1, hy + 4, 1, 1, g); }
   }
   if (o.face === 'mask' && !back) { R(x - 4, hy + 2, 8, 3, o.col); R(x - 5, hy + 2, 1, 1, C.yellow); R(x + 4, hy + 2, 1, 1, C.yellow); R(x - 2, hy + 3, 1, 1, C.black); R(x + 1, hy + 3, 1, 1, C.black); }
-  if (o.face === 'shades' && !back) { R(x - 3, hy + 3, 3, 2, C.black); R(x, hy + 3, 3, 2, C.black); R(x - 4, hy + 3, 8, 1, C.black); R(x - 2, hy + 3, 1, 1, '#ffffff55'); }
+  if (o.face === 'shades' && !back) { R(x - 3, hy + 3, 3, 2, C.black); R(x, hy + 3, 3, 2, C.black); R(x - 4, hy + 3, 8, 1, C.black); R(x - 2, hy + 3, 1, 1, PAL.light.soft); }
   switch (o.hat) {
     case 'santa': R(x - 3, hy - 4, 7, 3, C.red); R(x, hy - 6, 4, 2, C.red); R(x + 3, hy - 7, 2, 2, C.white); R(x - 5, hy - 1, 10, 2, C.white); break;
-    case 'antlers': { const b = '#8a5a2b'; R(x - 4, hy - 4, 1, 4, b); R(x - 5, hy - 6, 1, 2, b); R(x - 3, hy - 5, 1, 1, b); R(x + 3, hy - 4, 1, 4, b); R(x + 4, hy - 6, 1, 2, b); R(x + 2, hy - 5, 1, 1, b); if (!back) R(x - 1, hy + 4, 2, 2, C.red); break; }
+    case 'antlers': { const b = C.brown; R(x - 4, hy - 4, 1, 4, b); R(x - 5, hy - 6, 1, 2, b); R(x - 3, hy - 5, 1, 1, b); R(x + 3, hy - 4, 1, 4, b); R(x + 4, hy - 6, 1, 2, b); R(x + 2, hy - 5, 1, 1, b); if (!back) R(x - 1, hy + 4, 2, 2, C.red); break; }
     case 'party': R(x - 3, hy - 2, 6, 2, C.pink); R(x - 2, hy - 4, 4, 2, C.yellow); R(x - 1, hy - 6, 2, 2, C.blue); R(x - 1, hy - 7, 2, 1, C.white); break;
     case 'jester': R(x - 5, hy - 2, 5, 2, C.red); R(x, hy - 2, 5, 2, C.green); R(x - 7, hy - 4, 3, 2, C.red); R(x + 4, hy - 4, 3, 2, C.green); R(x - 8, hy - 5, 1, 1, C.yellow); R(x + 7, hy - 5, 1, 1, C.yellow); break;
     case 'bunny': R(x - 3, hy - 6, 2, 6, C.white); R(x - 2, hy - 5, 1, 4, C.pink); R(x + 1, hy - 6, 2, 6, C.white); R(x + 1, hy - 5, 1, 4, C.pink); break;
@@ -2581,16 +2720,25 @@ function drawUmbrella(c, o, x, hy) {
   R(ux - 8, hy - 8, 17, 1, shade(o.col, 0.7));
 }
 function drawXmasTree(x, y) {
-  R(x + 6, y + 22, 4, 4, '#6b3e1e'); R(x + 2, y + 24, 12, 6, C.red);
-  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? '#0b7a3b' : '#0f8f45');
+  R(x + 6, y + 22, 4, 4, C.brown); R(x + 2, y + 24, 12, 6, C.red);
+  for (let i = 0; i < 4; i++) R(x + 8 - (2 + i * 2), y + 4 + i * 5, 4 + i * 4, 5, i % 2 ? C.dgreen : C.green);
   R(x + 7, y + 1, 2, 3, C.yellow);
   const t = performance.now();
-  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : '#0f8f45'));
+  [[5, 9], [10, 13], [4, 18], [12, 20], [8, 16]].forEach(([dx, dy], i) => R(x + dx, y + dy, 1, 1, ((deco(t, 400) + i) | 0) % 3 ? [C.red, C.yellow, C.blue, C.pink, C.white][i] : C.dgreen));
 }
 function drawPumpkin(x, y) {
-  R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, '#c76e00'); R(x + 3, y, 2, 2, C.dgreen);
+  R(x, y + 2, 8, 6, C.orange); R(x + 3, y + 2, 1, 6, C.orange); R(x + 3, y, 2, 2, C.dgreen);
   if (isNight()) { R(x + 1, y + 4, 2, 1, C.yellow); R(x + 5, y + 4, 2, 1, C.yellow); R(x + 2, y + 6, 4, 1, C.yellow); }
   else { R(x + 1, y + 4, 2, 1, C.black); R(x + 5, y + 4, 2, 1, C.black); R(x + 2, y + 6, 4, 1, C.black); }
+}
+// Per le feste un filo di luci (o di bandierine) corre in cima alla parete: ferme, così il piano resta fermo, ma si vedono
+// anche da lontano, dove il solo cappello sui personaggi si perdeva (2.17, UI-LOOK-O8).
+const GARLANDS = { natale: [C.red, C.yellow, C.green, C.blue], halloween: [C.orange, C.plum], carnevale: [C.pink, C.yellow, C.blue, C.green, C.orange] };
+function drawGarland() {
+  const cols = dress.on && GARLANDS[dress.holiday];
+  if (!cols) return;
+  R(0, 4, W, 1, C.black);
+  for (let x = 4, i = 0; x < W - 2; x += 8, i++) R(x, 5 + (i % 2), 2, 2, cols[i % cols.length]);
 }
 // pianta, oppure l'albero di Natale, oppure la pianta con le zucche
 function drawDecor(x, y) {
@@ -2605,12 +2753,12 @@ function drawDecor(x, y) {
 function drawFearStamp(c, t) {
   if (!c.stamp || !(c.stamp.until > t) || !fearOn()) return;
   const txt = c.stamp.text, w = txt.length * 4 + 3, x = Math.round(c.x), sx = Math.round(x - w / 2), sy = Math.round(c.y) + (c.phase === 'seated' ? 4 : 2);
-  const red = c.stamp.level >= 3 ? C.red : '#b13e53';
+  const red = C.red, inv = c.stamp.level >= 3; // IRREVERSIBILE è il timbro in negativo (bianco su rosso): si distingue da PERICOLO anche senza il colore
   if (t - c.stamp.from < 150 || c.stamp.until - t < 400) live(); // il timbro compare o svanisce
   else redrawAt(c.stamp.until - 400); // da lì comincia a svanire
   ctx.globalAlpha = Math.max(0, Math.min(1, (t - c.stamp.from) / 150, (c.stamp.until - t) / 400));
-  R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, '#fff1e8');
-  pixText(txt, sx + 2, sy + 2, red);
+  R(sx - 2, sy - 2, w + 4, 13, C.black); R(sx - 1, sy - 1, w + 2, 11, red); R(sx, sy, w, 9, inv ? red : C.white);
+  pixText(txt, sx + 2, sy + 2, inv ? C.white : red);
   ctx.globalAlpha = 1;
 }
 
@@ -2634,7 +2782,7 @@ function drawChar(c, t) {
   R(x - 5, by - 8, 10, 8, L.shirt);
   if (L.pattern === 'stripes') for (let k = 0; k < 3; k++) R(x - 5, by - 6 + k * 2, 10, 1, shade(L.shirt, 0.72));
   else if (L.pattern === 'vest' && c.dir !== 'up') { R(x - 5, by - 8, 3, 8, shade(L.accColor, 0.8)); R(x + 2, by - 8, 3, 8, shade(L.accColor, 0.8)); }
-  R(x - 5, by - 8, 10, 1, '#ffffff22');
+  R(x - 5, by - 8, 10, 1, PAL.light.faint);
   if (c.dir !== 'up') {
     if (L.acc === 'bowtie') { R(x - 2, by - 8, 2, 2, L.accColor); R(x + 1, by - 8, 2, 2, L.accColor); R(x, by - 8, 1, 1, shade(L.accColor, 0.6)); }
     else if (L.acc === 'badge') { R(x + 1, by - 6, 3, 3, C.white); R(x + 1, by - 6, 3, 1, L.accColor); }
@@ -2659,10 +2807,10 @@ function drawChar(c, t) {
     const sw = c.moving ? (f ? 1 : -1) : 0;
     R(x - 7, by - 7 + sw, 2, 6, L.shirt); R(x + 5, by - 7 - sw, 2, 6, L.shirt);
     R(x - 7, by - 1 + sw, 2, 2, L.skin); R(x + 5, by - 1 - sw, 2, 2, L.skin);
-    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, '#ffffff88'); }
+    if (c.phase === 'break') { R(x + 5, by - 4, 3, 3, C.white); if (((deco(t, 500)) | 0) % 2) R(x + 6, by - 7, 1, 2, PAL.light.mid); }
     if (c.npc === 'pest') { R(x + 5, by - 4, 3, 3, C.white); R(x + 6, by - 3, 1, 1, C.red); } // la sua tazza
     if (c.npc === 'elder' && c.hint && c.hint.kind === 'fear' && c.state === 'tell') { R(x + 5, by - 9, 6, 2, L.shirt); R(x + 11, by - 9, 2, 2, L.skin); } // la mano sulla spalla
-    else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, '#7E2553'); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
+    else if (c.npc === 'elder') { R(x + 5, by - 6, 4, 6, C.plum); R(x + 5, by - 6, 4, 1, C.yellow); R(x + 8, by - 5, 1, 4, C.white); } // il Libro della bottega
     if (c.npc === 'hr') { R(x + 5, by - 6, 4, 6, C.brown); R(x + 6, by - 5, 2, 4, C.white); R(x + 6, by - 7, 2, 1, C.lgrey); } // la cartellina dei richiami
   } else {
     R(x - 7, by - 7, 2, 4, L.shirt); R(x + 5, by - 7, 2, 4, L.shirt);
@@ -2685,13 +2833,13 @@ function drawChar(c, t) {
     if (!blink) { R(x - 2 + ex + look, hy + 3, 1, 2, C.black); R(x + 1 + ex + look, hy + 3, 1, 2, C.black); }
     else { R(x - 2 + ex, hy + 4, 1, 1, C.black); R(x + 1 + ex, hy + 4, 1, 1, C.black); }
   }
-  if (L.acc === 'safari') { R(x - 6, hy, 12, 1, '#8a6a3a'); R(x - 4, hy - 3, 8, 3, '#b08a4a'); R(x - 4, hy - 1, 8, 1, '#5a3a1a'); }
-  else if (L.acc === 'glasses' && !back) { R(x - 3, hy + 3, 3, 2, '#000000aa'); R(x + 0, hy + 3, 3, 2, '#000000aa'); R(x - 3, hy + 3, 6, 1, C.black); }
-  else if (L.acc === 'hardhat') { R(x - 5, hy - 2, 10, 3, C.yellow); R(x - 6, hy + 1, 12, 1, '#c9b800'); }
+  if (L.acc === 'safari') { R(x - 6, hy, 12, 1, C.brown); R(x - 4, hy - 3, 8, 3, C.peach); R(x - 4, hy - 1, 8, 1, C.dgrey); }
+  else if (L.acc === 'glasses' && !back) { R(x - 3, hy + 3, 3, 2, PAL.shade.hard); R(x + 0, hy + 3, 3, 2, PAL.shade.hard); R(x - 3, hy + 3, 6, 1, C.black); }
+  else if (L.acc === 'hardhat') { R(x - 5, hy - 2, 10, 3, C.yellow); R(x - 6, hy + 1, 12, 1, C.yellow); }
   else if (L.acc === 'headset') { R(x - 5, hy - 1, 10, 1, C.dgrey); R(x - 5, hy + 2, 1, 3, C.dgrey); R(x + 4, hy + 2, 1, 3, C.dgrey); if (!back) R(x - 4, hy + 5, 3, 1, C.dgrey); }
   else if (L.acc === 'cap') { R(x - 4, hy - 2, 8, 3, L.accColor || C.red); if (!back) R(x - 6, hy, 4, 1, L.accColor || C.red); }
   else if (L.acc === 'beret') { R(x - 5, hy - 2, 9, 2, L.accColor); R(x - 4, hy - 3, 6, 1, L.accColor); R(x + 1, hy - 4, 1, 1, L.accColor); }
-  else if (L.acc === 'visor') { R(x - 5, hy, 10, 1, '#00873a'); if (!back) R(x - 6, hy + 1, 12, 1, '#00E436'); }
+  else if (L.acc === 'visor') { R(x - 5, hy, 10, 1, C.dgreen); if (!back) R(x - 6, hy + 1, 12, 1, C.green); }
   if (c.age) drawAge(c, x, by, hy, back, seated, L);
   if (c.hero >= 3 && !back) { const [cape] = heroColors(c); R(x - 4, hy + 2, 8, 2, cape); R(x - 2, hy + 3, 1, 1, C.white); R(x + 1, hy + 3, 1, 1, C.white); } // maschera
   if (outfit) {
@@ -2709,11 +2857,11 @@ function drawChar(c, t) {
     R(ix - 1, iy - 3, 7, 3, C.dgrey); R(ix, iy - 4, 5, 1, C.dgrey); if (((tk(t, 200)) | 0) % 2) R(ix + 2, iy, 1, 2, C.yellow);
   }
   if (sweat) { // gocce di sudore da tutte e due le parti: ha avuto paura, e ha fatto bene
-    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, '#bdf0ff'); R(dx, dy - 1, 1, 1, '#bdf0ff'); R(dx + 1, dy + 1, 1, 1, '#5fcde4'); };
+    const d = ((tk(t, 180)) | 0) % 3, drop = (dx, dy) => { R(dx, dy, 2, 2, C.blue); R(dx, dy - 1, 1, 1, C.blue); R(dx + 1, dy + 1, 1, 1, C.blue); };
     drop(x - 9, hy + d); drop(x + 7, hy + 1 + ((d + 1) % 3)); drop(x - 7, hy - 3 + ((d + 2) % 3));
   }
   const fearData = fearOn() && !c.npc && a.fear;
-  if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, '#7e2553'); R(x + 2, hy + 3, 1, 1, '#7e2553'); R(x + 3, hy + 4, 1, 1, '#7e2553'); R(x + 1, hy + 4, 1, 1, '#b13e53'); R(x + 3, hy + 2, 1, 1, '#b13e53'); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
+  if (fearData && fearData.scarAt && !back) { R(x + 1, hy + 2, 1, 1, C.plum); R(x + 2, hy + 3, 1, 1, C.plum); R(x + 3, hy + 4, 1, 1, C.plum); R(x + 1, hy + 4, 1, 1, C.red); R(x + 3, hy + 2, 1, 1, C.red); } // la cicatrice, una X sulla guancia: resta per tutta la sessione
   if (c.scoldedUntil > t) { // goccia di sudore: le risorse umane lo stanno richiamando
     const d = ((tk(t, 250)) | 0) % 3;
     R(ix + 1, iy - 2 + d, 2, 3, C.blue); R(ix + 2, iy - 3 + d, 1, 1, C.blue);
@@ -2815,7 +2963,7 @@ function updateBalloon(c) {
   const bw = c.el.offsetWidth, bh = c.el.offsetHeight;
   // il Nonno che racconta sceglie il posto prima degli agenti al lavoro (la lezione dura poco e deve stargli vicino), ma dopo chi aspetta un tuo OK
   const prio = (focusId === c.id ? 10 : 0) + (c.npc === 'elder' && c.speech ? 4 : 0) + (status === 'waiting' ? 5 : 0) + (c.role === 'boss' ? 3 : c.role === 'manager' ? 2 : 0) + (walking ? 0 : 1);
-  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio };
+  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio, ask: !!ap };
 }
 
 // ---- permessi: rispondi dal fumetto (o dalla striscia mini) senza passare dal terminale
@@ -2836,6 +2984,7 @@ function approvalFor(sid, aid) {
 function permRiskOf(ap) {
   if (!ap || !fearOn()) return null;
   if (ap.risk) return ap.risk;
+  if (!ap.demo && 'risk' in ap) return null; // una richiesta vera senza rischio: non quello dell'ultima richiesta dello stesso agente (VF-4)
   const s = sessionById(ap.sid), a = s && (ap.agentId === 'main' ? s.main : s.subs.find(x => x.id === ap.agentId));
   return (a && a.perm) || null;
 }
@@ -2844,12 +2993,15 @@ function permRiskHtml(p) {
   const parts = [tr('{level} (probabile): {why}.', { level: p.name, why: p.reasons.join(tr('; ')) })];
   if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
   parts.push(p.undo ? tr('Per tornare indietro: {how}.', { how: p.undo }) : tr('Non si torna indietro.'));
-  return '<span class="risk lv' + p.level + '">' + esc(parts.join(' ')) + '</span>';
+  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo tre righe: il testo intero al passaggio del mouse
 }
 function askButtons(ap) {
-  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
-    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti e non chiedere più per questa sessione')) + '">' + tr('SEMPRE') + '</button>' : '') +
-    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta')) + '">' + tr('NO') + '</button></span>';
+  // SEMPRE (UI-FLOW-4): il motore rimanda a Claude Code la regola che Claude Code stesso propone per questa richiesta
+  // (permission_suggestions): quale strumento o comando, e se vale per la sessione o per il progetto, lo decide lui
+  return permRiskHtml(permRiskOf(ap)) + '<span class="ask"><button data-d="allow" title="' + esc(tr('Consenti questa volta (tasto Y)')) + '" aria-label="' + esc(tr('Sì: consenti questa volta')) + '">' + tr('SÌ') + '</button>' +
+    (ap.always ? '<button data-d="always" title="' + esc(tr('Consenti, e applica la regola «non chiedere più» che Claude Code propone per questa richiesta: di solito questo strumento o questo comando, per la sessione o per il progetto. È la stessa scelta che vedi nel terminale (tasto E).')) + '" aria-label="' + esc(tr('Sempre: consenti e non chiedere più per richieste come questa')) + '">' + tr('SEMPRE') + '</button>' : '') +
+    '<button data-d="deny" class="no" title="' + esc(tr('Rifiuta (tasto N)')) + '" aria-label="' + esc(tr('No: rifiuta')) + '">' + tr('NO') + '</button></span>' +
+    (ap.always ? '<span class="askhint">' + esc(tr('SEMPRE = sì, e non lo chiede più per richieste così')) + '</span>' : '');
 }
 async function answerApproval(ap, decision) {
   // SEMPRE su un'azione irreversibile: una conferma in più (2.14, R6)
@@ -2863,7 +3015,7 @@ async function answerApproval(ap, decision) {
       body: JSON.stringify(ap.demo ? { demo: true, sid: ap.sid, agentId: ap.agentId, decision } : { id: ap.id, decision }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { toast(j.reason || tr('Non sono riuscito a rispondere: usa il terminale.'), false); return; }
-    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito, e non lo chiederà più in questa sessione.') : tr('Consentito.'));
+    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito: per richieste così non lo chiederà più.') : tr('Consentito.'));
     beep(decision === 'deny' ? [330, 220] : [660, 880], 0.06);
   } catch { toast(tr('Ufficio non raggiungibile.'), false); }
 }
@@ -2881,7 +3033,10 @@ function placeBalloons(items) {
   measurePlaced(); // unico punto che usa _rect: le misure servono fresche solo qui
   items.sort((a, b) => b.prio - a.prio || a.c.y - b.c.y);
   const placed = [...labels.values()].filter(e => e.style.display !== 'none').map(e => e._rect).filter(Boolean);
-  const maxX = W * scale, gap = 3;
+  const maxX = W * scale, maxY = H * scale, gap = 3;
+  // chi chiede un permesso resta nella parte di piano che si vede (UI-BUG-3): il rettangolo visibile, nelle coordinate dell'overlay
+  let view = null;
+  const seen = () => { if (!view) { const o = overlay.getBoundingClientRect(), s = stage.getBoundingClientRect(); view = { x0: s.left - o.left, y0: s.top - o.top, x1: s.left - o.left + stage.clientWidth, y1: s.top - o.top + stage.clientHeight }; } return view; };
   // anche i personaggi sono ostacoli: un fumetto non deve coprire la testa o il busto di nessuno, nemmeno del suo
   const bodies = [];
   for (const o of [...chars.values(), ...npcs]) if (o.alpha == null || o.alpha > 0.3) bodies.push({ o, x: (o.x - 7) * scale, y: (o.y - 25) * scale, w: 14 * scale, h: 20 * scale });
@@ -2906,9 +3061,14 @@ function placeBalloons(items) {
     const cands = [[center, top], [sideL, top], [sideR, top], [hx + 10 * scale, besideY], [hx - 10 * scale - bw, besideY], [center, top - bh - 4], [sideL, top - bh - 4], [sideR, top - bh - 4], [center, top + bh * 0.5 + 30]];
     const order = c._cand != null ? [c._cand, ...cands.keys()] : [...cands.keys()];
     let best = null, bestScore = Infinity;
+    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
+    let lim = null;
+    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
     for (const i of order) {
       const [x0, y0] = cands[i];
       const r = { x: Math.max(2, Math.min(maxX - bw - 2, x0)), y: Math.max(2, y0), w: bw, h: bh };
+      // in basso vince sul bordo alto: i pulsanti sono in fondo al fumetto
+      if (lim) { r.x = Math.max(lim.x0 + 2, Math.min(lim.x1 - bw - 2, r.x)); r.y = Math.min(Math.max(lim.y0 + 2, r.y), lim.y1 - bh - 2); }
       const ov = overlap(r);
       const sc = ov + i * 0.5;
       if (sc < bestScore) { bestScore = sc; best = { r, i }; }
@@ -2933,7 +3093,7 @@ function showInfo(sid, aid) {
   focusId = aid;
   const parent = a.parentId ? s.subs.find(x => x.id === a.parentId) : null;
   const box = $('#info');
-  box.innerHTML = '<span class="x">X</span><h3>' + esc(agentName(a)) + '</h3><dl>' +
+  box.innerHTML = panelHead('<h3>' + esc(agentName(a)) + '</h3>') + '<dl>' +
     '<dt>' + tr('Piano') + '</dt><dd>' + floorNo(sid) + ' · ' + esc(projName(s)) + (s.wing === 'cowork' ? ' (Cowork)' : '') + '</dd>' +
     (s.title ? '<dt>' + tr('Sessione') + '</dt><dd>' + esc(s.title) + '</dd>' : '') +
     (a.kind === 'sub' ? '<dt>' + tr('Tipo') + '</dt><dd>' + esc(a.type) + (a.background ? ' ' + tr('(in background)') : '') + '</dd>' : '') +
@@ -2966,7 +3126,7 @@ function showReleases(s) {
   const box = $('#roomlist');
   const rels = (s.releases || []).slice().reverse();
   const KIND = { commit: 'COMMIT', pr: 'PR', merge: 'MERGE', tag: 'TAG', tests: 'TEST', push: 'PUSH' };
-  box.innerHTML = `<span class="x">X</span><h3>${tr('RILASCI')} · ${esc(projName(s))}</h3><div class="sub">${tr('Commit, push, PR e test verdi fatti dagli agenti')}</div><div class="list">` +
+  box.innerHTML = panelHead(`<h3>${tr('RILASCI')} · ${esc(projName(s))}</h3>`) + `<div class="sub">${tr('Commit, push, PR e test verdi fatti dagli agenti')}</div><div class="list">` +
     (rels.length ? rels.map(r => `<div class="row rel"><i class="dot k-${esc(r.kind)}"></i><span class="n">${KIND[r.kind] || r.kind}</span><span class="a">${esc(r.text)}${r.url ? ` · <a href="${esc(r.url)}" target="_blank" rel="noopener">${tr('apri')}</a>` : ''}</span><span class="d">${new Date(r.t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' })} · ${esc(r.agent)}</span></div>`).join('') : '<div class="row">' + tr('Nessun rilascio in questa sessione.') + '</div>') + '</div>';
   box.querySelector('.x').onclick = () => { box.hidden = true; };
   box.hidden = false;
@@ -2986,7 +3146,7 @@ function renderRoomList() {
   const g = r.g;
   const all = [...(g.manager ? [g.manager] : []), ...g.members].filter(a => !a.finished).sort((a, b) => priority(b) - priority(a));
   const done = g.type ? (floor.s.completedByType || {})[g.type] || 0 : 0;
-  box.innerHTML = `<span class="x">X</span><h3>${esc(g.title)}</h3><div class="sub">${tr('{n} al lavoro', { n: all.length })}${done ? ' · ' + trn('{n} ha finito', '{n} hanno finito', done) : ''}</div><div class="list">` +
+  box.innerHTML = panelHead(`<h3>${esc(g.title)}</h3>`) + `<div class="sub">${tr('{n} al lavoro', { n: all.length })}${done ? ' · ' + trn('{n} ha finito', '{n} hanno finito', done) : ''}</div><div class="list">` +
     all.map(a => `<div class="row" data-id="${esc(a.id)}"><i class="dot ${esc(a.status)}"></i><span class="n">${esc(agentName(a))}</span><span class="a" title="${esc(a.description)}">${esc(a.action)}</span><span class="d">${agoText(a.startedAt)}</span></div>`).join('') + '</div>';
   box.querySelector('.x').onclick = () => { box.hidden = true; roomListKey = null; };
   for (const row of box.querySelectorAll('.row')) row.onclick = () => showInfo(floor.s.id, row.dataset.id);
@@ -3056,6 +3216,7 @@ function updateHud() {
   hs.textContent = on ? 'HOOK ON' : 'HOOK OFF';
   hs.className = on ? 'on' : 'off';
   hs.title = on ? tr('Gli hook di Claude Code sono installati: eventi istantanei.') : tr('Hook non installati: l\'ufficio legge i transcript (va bene lo stesso). Installa gli hook dal menu dell\'icona per i permessi in tempo reale.');
+  if (window.guideHud) guideHud(); // guide.js: hook cliccabili, permessi in attesa, giro guidato al primo avvio
   $('#btn-demo').classList.toggle('on', !!snap.demo);
   $('#btn-balloons').classList.toggle('on', allBalloons);
   $('#btn-follow').classList.toggle('on', follow);
@@ -3073,11 +3234,12 @@ function updateElevator() {
   const cur = viewSid === 'archive' ? '-1' : viewSid === 'replay' ? 'S' : viewSid === 'relax' ? 'R' : viewSid ? floorNo(viewSid) : 'T';
   const el = $('#elevator');
   el.innerHTML = `<div class="disp">${cur}<small>${tr('PIANO')}</small></div>` +
-    items.slice().reverse().map((i, j, arr) => (twoWings && (j === 0 || arr[j - 1].wing !== i.wing) ? `<div class="lbl sec">${i.wing === 'cowork' ? 'COWORK' : 'CODE'}</div>` : '') + `<button data-sid="${esc(i.id)}" class="${i.id === viewSid ? 'cur' : ''} ${i.c.wait ? 'wait' : i.al ? 'alert' : ''}" title="${esc(i.p)}"><i style="background:${i.col}"></i>${i.n}<b>${i.c.agents}</b><small>${esc(i.p)}</small></button>`).join('') +
+    items.slice().reverse().map((i, j, arr) => (twoWings && (j === 0 || arr[j - 1].wing !== i.wing) ? `<div class="lbl sec">${i.wing === 'cowork' ? 'COWORK' : 'CODE'}</div>` : '') + `<button data-sid="${esc(i.id)}" class="${i.id === viewSid ? 'cur' : ''} ${i.c.wait ? 'wait' : i.al ? 'alert' : ''}" title="${esc(i.p)}"><i data-bg="${i.col}"></i>${i.n}<b>${i.c.agents}</b><small>${esc(i.p)}</small></button>`).join('') +
     `<button class="lobby ${viewSid ? '' : 'cur'}" data-sid="">T<small>${tr('atrio')}</small></button>` +
     `<button class="lobby ${viewSid === 'relax' ? 'cur' : ''}" data-sid="relax">R<small>${tr('relax')}</small></button>` +
     (snap && snap.replay ? `<button class="lobby ${viewSid === 'replay' ? 'cur' : ''}" data-sid="replay">S<small>${tr('replay')}</small></button>` : '') +
     `<button class="lobby ${viewSid === 'archive' ? 'cur' : ''}" data-sid="archive">-1<small>${tr('archivio')}</small></button>`;
+  applyDyn(el);
   for (const b of el.querySelectorAll('button')) b.onclick = () => goTo(b.dataset.sid || null);
 }
 
@@ -3343,7 +3505,7 @@ function frame(t) {
 function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch(() => {}); }
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
-function toggleHelp() { $('#help').hidden = !$('#help').hidden; }
+function toggleHelp() { const h = $('#help'); h.hidden = !h.hidden; if (!h.hidden && window.guideHelp) guideHelp(); } // il contenuto lo scrive guide.js
 function toggleBalloons() { allBalloons = !allBalloons; save('balloons', allBalloons); updateHud(); markDirty(); }
 function toggleFollow() { follow = !follow; save('follow', follow); updateHud(); }
 function setZoom(z) { zoom = Math.max(0.5, Math.min(2.5, z)); save('zoom', zoom); if (snap) reconcile(); }
@@ -3398,15 +3560,18 @@ function toggleWidget(force) {
 }
 
 // ---- risparmio energetico (P5 di docs/plans/2.16-performance.md, contratto in docs/plans/2.16-energy-contract.md)
-// Acceso: l'ufficio a 15 fotogrammi al secondo, cielo sereno alle finestre (niente pioggia, neve, temporale, nebbia o
-// nuvole che si muovono; i vestiti restano), niente coriandoli (lo striscione e i suoni della festa restano), ferme le
-// animazioni solo decorative (deco: pacchetti sui cavi, nuvole, stelle e luci della città alle finestre, la "Z" del gatto,
+// Acceso: l'ufficio a 15 fotogrammi al secondo, niente coriandoli (lo striscione e i suoni della festa restano), ferme le
+// animazioni solo decorative (deco: pacchetti sui cavi, stelle e luci della città alle finestre, la "Z" del gatto,
 // battiti di ciglia, fumo del caffè, scintille dei supereroi e dei monitor spenti, lucine dell'albero). Resta tutto quello
 // che dice qualcosa: chi cammina dove, stati, fumetti, avvisi, lavagne, ascensore, stati a tempo.
 // La mappa della realtà (worldmap.js) lo legge da window.platypusEnergy: dati ogni 6 s e pannelli a 15 fotogrammi
 let battery = null; // dalla shell: true a batteria, false alla presa, null non si sa (browser, Linux, macOS senza supporto)
 let energy = false; // l'ultimo energyOn(), letto dal disegno
+// Chi chiede al sistema meno movimento (prefers-reduced-motion) ha le stesse decorazioni ferme del risparmio energetico,
+// senza che l'opzione cambi: nelle opzioni resta quella scelta (UI-A11Y-5). Le animazioni dei pannelli le ferma style.css.
+const lessMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 function energyOn() {
+  if (lessMotion && lessMotion.matches) return true;
   const m = (snap && snap.settings && snap.settings.energySaving) || 'auto';
   if (m === 'on') return true;
   if (m === 'off') return false;
@@ -3415,6 +3580,7 @@ function energyOn() {
 window.platypusEnergy = energyOn;
 // a ogni cambio (opzione, striscia mini, batteria) il ciclo si sveglia e ridisegna
 function energyCheck() { const on = energyOn(); if (on !== energy) { energy = on; markDirty(); } }
+if (lessMotion && lessMotion.addEventListener) lessMotion.addEventListener('change', energyCheck);
 function onPower(p) { battery = p && typeof p.battery === 'boolean' ? p.battery : null; energyCheck(); }
 // la batteria dalla shell (Electron e Tauri: officeApp.getPower); senza eventi (onPower) si richiede ogni minuto
 function watchPower() {
@@ -3434,19 +3600,61 @@ function renderWidget() {
     const c = sessionCounts(s); ag += c.agents; busy += c.busy; cost += s.cost || 0;
     for (const a of [s.main, ...s.subs]) if (a.status === 'waiting' && !a.finished) {
       const ap = approvalFor(s.id, a.id);
-      items.push({ s, txt: agentName(a) + (ap ? ': ' + (ap.text || tr('chiede il permesso')) : a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
+      // con una richiesta in sospeso viene prima l'azione (il comando si deve leggere prima di rispondere), poi chi la chiede (V-3)
+      items.push({ s, ag: a, txt: ap ? (ap.text || tr('chiede il permesso')) + ' · ' + agentName(a) : agentName(a) + (a.action ? ': ' + a.action : ' ' + tr('aspetta il tuo OK')), cls: 'w', ap });
     }
     for (const al of alertsOf(s)) if (al.kind !== 'wait') items.push({ s, txt: al.text, cls: 'a' });
   }
-  el.innerHTML = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span><button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
-    (items.length ? items.slice(0, 4).map((it, i) => `<div class="it ${it.cls}" data-i="${i}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+  // Le richieste in sospeso che il giro qui sopra non ha visto: la seconda e le successive dello stesso agente, e quelle
+  // di un agente che il transcript non dà ancora «in attesa». Prima il contatore contava gli agenti in attesa, non le
+  // richieste: con sei richieste in sospeso diceva 4 o 2 secondo il momento della demo (V-3).
+  if (viewSid !== 'replay') for (const x of (snap && snap.approvals) || []) {
+    if (answered.has(x.id) || items.some(it => it.ap && it.ap.id === x.id)) continue;
+    const s = sessionById(x.sid);
+    if (!s) continue;
+    const ag = x.agentId === 'main' ? s.main : s.subs.find(y => y.id === x.agentId);
+    items.push({ s, txt: (x.text || tr('chiede il permesso')) + (ag ? ' · ' + agentName(ag) : ''), cls: 'w', ap: x });
+  }
+  // 2.17 (UI-BUG-7): nella striscia stanno tre righe. Prima chi aspetta un permesso; il contatore in alto dice quanti aspettano
+  // in tutto, e se le righe non ci stanno tutte l'ultima dice quante ne restano fuori (un clic riapre l'ufficio).
+  // Ordine stabile (VF-2): prima le richieste a cui si può rispondere, dalla più vecchia; poi chi aspetta senza richiesta;
+  // poi gli avvisi. Cambia solo quando una richiesta arriva o se ne va: prima le righe si scambiavano di posto da sole,
+  // e un clic poteva rispondere a un'altra richiesta.
+  // le richieste vere stanno sempre sopra quelle finte della demo, che vanno e vengono ogni pochi secondi
+  const rank = it => (it.ap ? (it.ap.demo ? 1 : 0) : it.cls === 'w' ? 2 : 3);
+  const when = it => (it.ap && (it.ap.t || Number(it.ag && it.ag.statusSince) || Date.parse((it.ag && it.ag.statusSince) || '') || 0)) || 0;
+  const key = it => (it.ap ? String(it.ap.id) : it.s.id + '|' + it.txt);
+  items.sort((a, b) => rank(a) - rank(b) || when(a) - when(b) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  // il contatore: le richieste a cui si può rispondere da qui; se non ce ne sono, gli agenti che aspettano (V-3)
+  const nWait = items.filter(it => it.ap).length || items.filter(it => it.cls === 'w').length;
+  const ROWS = 3, shown = items.length > ROWS ? items.slice(0, ROWS - 1) : items, rest = items.slice(shown.length);
+  const restW = rest.filter(it => it.cls === 'w').length, restA = rest.length - restW;
+  const more = rest.length ? `<div class="it more ${restW ? 'w' : 'a'}"><span class="tx">${esc([restW ? tr('+{n} in attesa', { n: restW }) : '', restA ? trn('+{n} avviso', '+{n} avvisi', restA) : ''].filter(Boolean).join(' · '))}</span></div>` : '';
+  // il segno del rischio, compatto, davanti all'azione (VF-3): «!», «!!», «!!!» con il nome del livello per chi passa il mouse o ascolta
+  const riskMark = it => { const p = it.ap && permRiskOf(it.ap); return p && p.level ? `<b class="rk lv${p.level}" title="${esc(p.name)}" aria-label="${esc(p.name)}">${'!'.repeat(Math.min(3, p.level))}</b>` : ''; };
+  const html = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span>${nWait ? `<span class="wt">${tr('ATTESA')} <b>${p2(nWait)}</b></span>` : ''}<button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
+    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}" data-ap="${esc(it.ap ? it.ap.id : '')}" title="${esc(tr('P{n}', { n: floorNo(it.s.id) }) + ' · ' + it.txt)}">${riskMark(it)}<span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+  // niente ridisegno se non è cambiato niente, e mai mentre il puntatore è premuto sulla striscia: la riga sotto il dito
+  // deve restare quella fino al clic (VF-2)
+  if (html === renderWidget.sig) return;
+  if (renderWidget.hold) { renderWidget.late = true; return; }
+  renderWidget.sig = html;
+  el.innerHTML = html;
   el.querySelector('[data-do=full]').onclick = () => toggleWidget(false);
+  { const m = el.querySelector('.it.more'); if (m) m.onclick = () => toggleWidget(false); }
   for (const d of el.querySelectorAll('.it[data-i]')) d.onclick = e => {
     const it = items[Number(d.dataset.i)];
     const b = e.target.closest('button[data-d]');
     if (b && it.ap) { e.stopPropagation(); answerApproval(it.ap, b.dataset.d); return; }
     toggleWidget(false); goTo(it.s.id);
   };
+}
+{
+  const w = $('#widget');
+  w.addEventListener('pointerdown', () => { renderWidget.hold = true; });
+  const release = () => { if (!renderWidget.hold) return; renderWidget.hold = false; if (renderWidget.late) { renderWidget.late = false; setTimeout(() => { if (widgetOn) renderWidget(); }, 0); } }; // dopo il clic
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
 }
 
 // ---- pannello opzioni
@@ -3500,7 +3708,7 @@ function settingRow(k, st) {
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
   if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
-    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente meteo alle finestre, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
+    const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Il meteo alle finestre resta, un po\' più a scatti. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
     return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
       [['auto', tr('Automatico')], ['on', tr('Acceso')], ['off', tr('Spento')]]
         .map(([v, l]) => `<option value="${v}" ${(st.energySaving || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + `</select></label><p class="note">${esc(hint)}</p>`;
@@ -3601,7 +3809,7 @@ function toggleSettings() {
   const box = $('#settings');
   if (!box.hidden) { if (box._tryClose) box._tryClose(); else box.hidden = true; return; }
   const st = (snap && snap.settings) || {};
-  box.innerHTML = '<span class="x">X</span><h3>' + tr('OPZIONI') + '</h3>' + settingsGroupsHtml(st) + (window.embedOptionsHtml ? embedOptionsHtml(st) : '') + feedbackHooksHtml(st) + (window.storeOptionsHtml ? storeOptionsHtml(st) : '') + settingsStatus() +
+  box.innerHTML = panelHead('<h3>' + tr('OPZIONI') + '</h3>') + settingsGroupsHtml(st) + (window.embedOptionsHtml ? embedOptionsHtml(st) : '') + feedbackHooksHtml(st) + (window.storeOptionsHtml ? storeOptionsHtml(st) : '') + settingsStatus() +
     `<p class="dim">${tr('Le opzioni restano salvate anche alla prossima apertura.')}</p>` +
     `<div class="btns save-bar"><button data-do="save">${tr('SALVA')}</button><span class="dirty" hidden>${tr('Modifiche non salvate')}</span></div>`;
   // chiudere con X dopo una modifica: la prima volta avvisa, la seconda chiude senza salvare
@@ -3612,6 +3820,18 @@ function toggleSettings() {
     box.hidden = true;
   };
   box.querySelector('.x').onclick = box._tryClose;
+  // L'indice delle sezioni (2.17, UI-FLOW-7): un menu che resta fermo sotto il titolo e porta alla sezione scelta.
+  // Si costruisce dalle intestazioni che ci sono, così una sezione nuova ci finisce da sola.
+  const sections = [...box.querySelectorAll('fieldset > legend')];
+  const nav = document.createElement('div');
+  nav.className = 'index';
+  nav.innerHTML = `<select aria-label="${esc(tr('Vai a una sezione delle opzioni'))}"><option value="">${esc(tr('Vai alla sezione…'))}</option>${sections.map((l, i) => `<option value="${i}">${esc(l.textContent)}</option>`).join('')}</select>`;
+  box.querySelector('.phead').after(nav);
+  nav.firstChild.onchange = e => {
+    const l = sections[Number(e.target.value)];
+    if (e.target.value !== '' && l) box.scrollTop = l.parentNode.offsetTop - box.querySelector('.phead').offsetHeight - nav.offsetHeight - 8;
+    e.target.value = '';
+  };
   bindFeedbackHooks(box);
   if (window.embedOptionsBind) embedOptionsBind(box); // motore del significato (embed-ui.js)
   if (window.storeOptionsBind) storeOptionsBind(box); // lo storico (store-ui.js)
@@ -3631,6 +3851,11 @@ function toggleSettings() {
     const r = await api('/api/settings', body);
     if (r && r.budgetUSD != null) { snap.settings = r; dress.t = -1e9; toast(tr('Opzioni salvate')); box.hidden = true; boardSig = ''; reconcile(); } else toast(tr('Non sono riuscito a salvare'), false);
   };
+  if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
+  { // la sezione aggiunta da guide.js arriva dopo l'indice: ci va messa a mano (V-7)
+    const lg = box.querySelector('.g-opts > legend');
+    if (lg && !sections.includes(lg)) { sections.push(lg); const o = document.createElement('option'); o.value = String(sections.length - 1); o.textContent = lg.textContent; nav.firstChild.appendChild(o); }
+  }
   box.hidden = false;
 }
 $('#btn-settings').onclick = toggleSettings;
@@ -3640,6 +3865,7 @@ $('#btn-demo').onclick = toggleDemo;
 $('#btn-sound').onclick = toggleSound;
 $('#btn-crt').onclick = toggleCrt;
 $('#btn-help').onclick = toggleHelp;
+$('#help .x').onclick = toggleHelp;
 $('#btn-balloons').onclick = toggleBalloons;
 $('#btn-follow').onclick = toggleFollow;
 $('#btn-pin').onclick = togglePin;
@@ -3651,13 +3877,25 @@ $('#btn-max').onclick = async () => {
   showMaximized(await window.officeApp.toggleMaximize());
 };
 $('#btn-close').onclick = () => isApp && window.officeApp.close();
+// I pulsanti della barra che non ci stanno vanno a capo e restano fuori vista: non devono prendere il fuoco, se no la
+// barra scorre e PIN, _, [] e X spariscono (V-1). Si ricontrolla quando la barra cambia larghezza.
+{
+  const right = document.querySelector('#titlebar .right');
+  const fitBar = () => { for (const b of right.querySelectorAll('button, #hookstate')) b.inert = b.offsetTop - right.offsetTop >= right.clientHeight; right.scrollTop = 0; };
+  new ResizeObserver(fitBar).observe(right);
+  new ResizeObserver(fitBar).observe(document.getElementById('titlebar'));
+  fitBar();
+}
 window.addEventListener('keydown', e => {
   if (window.arcadeOpen && arcadeOpen()) return; // il cabinato ha i suoi tasti
-  if (e.target.closest && e.target.closest('input,select,textarea')) return; // si sta scrivendo
+  if (e.target.closest && e.target.closest('input,textarea')) return; // si sta scrivendo
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
   const over = window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
+  // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
+  if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
   if (over !== null && k !== 'escape' && k !== over) return;
   if (k === 'd') toggleDemo();
   else if (k === 's') toggleSound();
@@ -3705,7 +3943,7 @@ window.addEventListener('resize', () => { if (snap) reconcile(); });
   if (isApp && !window.officeApp.toggleMaximize) $('#btn-max').hidden = true; // shell più vecchia
   if (isApp && window.officeApp.onGoto) window.officeApp.onGoto(sid => { if (sessionById(sid)) goTo(sid); });
   watchPower(); // senza aspettare: la risposta arriva quando arriva (P5)
-  try { await Promise.all([document.fonts.load('10px PS2P'), document.fonts.load('16px VT')]); } catch {}
+  try { await Promise.all([document.fonts.load('8px PS2P'), document.fonts.load('16px VT')]); } catch {}
   layoutLobby();
   connect();
   loopRaf();

@@ -117,6 +117,7 @@ async function run(ok) {
 
 module.exports = { run };
 if (require.main === module) {
+  const done = require('./test-guard').untilTheEnd('unit-power');
   let bad = 0;
-  run((c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; }).then(() => process.exit(bad ? 1 : 0), e => { console.error(e); process.exit(1); });
+  run((c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; }).then(() => { done(); process.exit(bad ? 1 : 0); }, e => { console.error(e); process.exit(1); });
 }

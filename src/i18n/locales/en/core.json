@@ -61,7 +61,7 @@
   "Piano per i test end-to-end": "Plan for the end-to-end tests",
   "Ricerca requisiti Annex A": "Research Annex A requirements",
   "Controlla le fonti del report": "Check the report's sources",
-  "Riassumi le email del cliente": "Summarise the client's emails",
+  "Riassumi le email del cliente": "Summarize the client's emails",
   "Verifica i numeri della slide 4": "Check the numbers on slide 4",
   "Controlla un processo in background": "Checks a background process",
   "Ferma un processo": "Stops a process",
@@ -161,6 +161,7 @@
   "Città non trovata": "City not found",
   "Risposta senza dati": "Response without data",
   "Meteo non raggiungibile": "Weather service unreachable",
+  "Il servizio meteo ha risposto con un errore ({code})": "The weather service answered with an error ({code})",
   "Hook installati in {path} ({n} eventi).": "Hooks installed in {path} ({n} events).",
   "Copia di sicurezza: {path}": "Backup copy: {path}",
   "Le sessioni di Claude Code aperte da adesso in poi manderanno gli eventi all'ufficio.": "Claude Code sessions opened from now on will send their events to the office.",
@@ -175,5 +176,10 @@
   "Scrive a {who}": "Writes to {who}",
   "Lancia il workflow «{what}»": "Launches the workflow “{what}”",
   "Lancia un workflow": "Launches a workflow",
-  "Chiude il turno con un riepilogo": "Closes the turn with a recap"
+  "Chiude il turno con un riepilogo": "Closes the turn with a recap",
+  "Non riesco a preparare il replay: {error}": "I could not prepare the replay: {error}",
+  "Qualcosa è andato storto nel motore di Platypus: {error}": "Something went wrong in the Platypus engine: {error}",
+  "Non riesco a leggere le impostazioni di Claude Code: {error}": "I could not read the Claude Code settings: {error}",
+  "Per cercare serve almeno un file, un comando o un errore.": "To search, give at least a file, a command or an error.",
+  "Non riesco a cercare nello storico: {error}": "I could not search the history: {error}"
 }

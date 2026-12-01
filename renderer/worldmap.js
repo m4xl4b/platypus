@@ -7,13 +7,13 @@
   const LOCALE = (window.AO_I18N && AO_I18N.locale) || 'it-IT';
 
   const PHASES = {
-    explore: { label: tr('ESPLORA'), col: '#29ADFF', help: tr('Apre cose nuove per capire il problema') },
-    study: { label: tr('STUDIA'), col: '#83769C', help: tr('Rilegge quello che conosce già') },
-    build: { label: tr('COSTRUISCE'), col: '#FFEC27', help: tr('Modifica e crea file') },
-    verify: { label: tr('VERIFICA'), col: '#00E436', help: tr('Lancia test e controlli') },
-    struggle: { label: tr('IN DIFFICOLTÀ'), col: '#FFA300', help: tr('Molti errori di fila') },
-    stuck: { label: tr('IN LOOP'), col: '#FF004D', help: tr('Ripete le stesse azioni senza venirne a capo') },
-    orient: { label: tr('SI ORIENTA'), col: '#C2C3C7', help: tr('Un po\' di tutto: sta decidendo cosa fare') },
+    explore: { label: tr('ESPLORA'), col: C.blue, help: tr('Apre cose nuove per capire il problema') },
+    study: { label: tr('STUDIA'), col: C.lav, help: tr('Rilegge quello che conosce già') },
+    build: { label: tr('COSTRUISCE'), col: C.yellow, help: tr('Modifica e crea file') },
+    verify: { label: tr('VERIFICA'), col: C.green, help: tr('Lancia test e controlli') },
+    struggle: { label: tr('IN DIFFICOLTÀ'), col: C.orange, help: tr('Molti errori di fila') },
+    stuck: { label: tr('IN LOOP'), col: C.red, help: tr('Ripete le stesse azioni senza venirne a capo') },
+    orient: { label: tr('SI ORIENTA'), col: C.lgrey, help: tr('Un po\' di tutto: sta decidendo cosa fare') },
   };
   const DIM_LABELS = [tr('esplora'), tr('costruisce'), tr('verifica'), tr('novità'), tr('errori'), tr('ripete'), tr('contesto')];
   const DIM_HELP = [
@@ -33,12 +33,20 @@
     repeat: { label: tr('ripete'), f: v => v[5], min: 0, max: 1 },
   };
   const GROUPS = { abs: tr('FUORI DAL PROGETTO'), web: tr('WEB'), cmd: tr('TERMINALE'), agent: tr('SQUADRA'), tool: tr('STRUMENTI') };
-  const AGENT_COLS = ['#FFEC27', '#29ADFF', '#FF77A8', '#00E436', '#FFA300', '#83769C', '#FFCCAA', '#FF004D'];
+  const AGENT_COLS = [C.yellow, C.blue, C.pink, C.green, C.orange, C.lav, C.peach, C.red];
 
   const W = { open: false, sid: null, aid: 'main', replay: false, data: null, T: null, playing: false, yaw: -0.6, pitch: 0.42, drag: null,
     axes: ['work', 'novelty', 'friction'], hover: null, tiles: [], timer: null, fetching: false, layoutSig: '', layout: null, lastFrame: 0,
     view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
   const VIEWS = ['map', 'mind', 'ground', 'surp'];
+  // i nomi delle viste (UI-FLOW-6): un nome che si capisce subito, sotto le parole della mappa (la bolla e la stella polare
+  // si trovano per nome), e una riga che dice che cosa si vede e a che cosa serve
+  const VIEW_NAMES = [
+    ['map', tr('DOVE LAVORA'), tr('territorio e traiettoria'), tr('I file che conosce, con la nebbia su tutto il resto, e come si sta muovendo: esplora, costruisce, gira in tondo.')],
+    ['mind', tr('COSA HA IN TESTA'), tr('bolla e stella polare'), tr('La bolla del contesto: che cosa ha davanti e quanto è piena. La stella polare: quanto resta sul compito.')],
+    ['ground', tr('DICE IL VERO?'), tr('mappa contro territorio'), tr('Quello che sa e afferma, contro quello che c\'è davvero: ricordi scaduti, file inventati, frasi senza prove.')],
+    ['surp', tr('SORPRESE'), tr('sismografo e cause'), tr('Ogni volta che il mondo gli ha dato torto (un test rosso, un comando che non va) e che cosa ha fatto dopo.')],
+  ];
   const usesGround = () => W.view === 'ground' || W.view === 'surp'; // le due viste leggono /api/grounding
   const energy = () => !!(window.platypusEnergy && platypusEnergy()); // il risparmio energetico dell'ufficio (game.js, P5)
 
@@ -73,17 +81,18 @@
       <div class="wm-head">
         <h3>${esc(tr('MAPPA DELLA REALTÀ'))}</h3>
         <select class="wm-agent">${opts.map(([k, l]) => `<option value="${esc(k)}" ${k === W.aid ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
-        <span class="wm-views">${[['map', tr('TERRITORIO E TRAIETTORIA')], ['mind', tr('BOLLA E STELLA POLARE')], ['ground', tr('MAPPA E TERRITORIO')], ['surp', tr('SORPRESA E CAUSE')]].map(([v, l]) => `<button data-v="${v}" title="${esc(l)}">${esc(l)}</button>`).join('')}</span>
         <span class="wm-phase"></span>
         <span class="wm-stats"></span>
-        <button class="wm-help-btn" title="${esc(tr('Come si legge'))}">?</button>
-        <span class="x" title="${esc(tr('Chiudi'))}">X</span>
+        <button type="button" class="wm-help-btn" aria-label="${esc(tr('Come si legge'))}" title="${esc(tr('Come si legge'))}">?</button>
+        <button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>
       </div>
+      <div class="wm-viewbar"><span class="wm-views">${VIEW_NAMES.map(([v, l, sub, help]) => `<button data-v="${v}" title="${esc(help)}">${esc(l)}<small>${esc(sub)}</small></button>`).join('')}</span></div>
+      <div class="wm-vhelp"></div>
       <div class="wm-body">
         <div class="wm-terr"><div class="wm-cap">${esc(tr('TERRITORIO'))} <span class="dim">${esc(tr('che cosa conosce'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>
         <div class="wm-side">
           <div class="wm-traj"><div class="wm-cap">${esc(tr('TRAIETTORIA'))} <span class="dim">${esc(tr('come sta lavorando'))}</span></div><canvas></canvas>
-            <div class="wm-axes">X ${axSel(0)} Y ${axSel(1)} Z ${axSel(2)}</div></div>
+            <div class="wm-axes"><label>X ${axSel(0)}</label><label>Y ${axSel(1)}</label><label>Z ${axSel(2)}</label></div></div>
           <div class="wm-radar"><div class="wm-cap">${esc(tr('ADESSO'))} <span class="dim">${esc(tr('le 7 dimensioni'))}</span></div><canvas></canvas></div>
         </div>
       </div>
@@ -109,8 +118,8 @@
         <p><b>${esc(tr('Le 7 dimensioni'))}</b>: ${DIM_LABELS.map((l, i) => `<i>${esc(l)}</i> ${esc(DIM_HELP[i])}`).join(' · ')}. ${esc(tr('Sono calcolate sulle ultime 8 azioni.'))}</p>
         <p><b>${esc(tr('Bolla del contesto'))}</b>: ${esc(tr('ogni punto è un pezzo di quello che l\'agente ha davanti: il compito, i file letti, i risultati dei comandi e delle ricerche, le sue risposte. Pezzi che parlano delle stesse cose stanno vicini. Più il punto è grande, più token occupa. La bolla si gonfia man mano che il contesto si riempie (verde, poi giallo, poi rosso); quando Claude lo compatta, la bolla si sgonfia e i pezzi dimenticati escono fuori come polvere grigia, mentre il riassunto resta dentro.'))}</p>
         <p><b>${esc(tr('Stella polare'))}</b>: ${esc(tr('la stella è il compito che gli è stato dato. Il grafico dice quanto ogni azione parla delle stesse cose del compito, rispetto alle sue prime azioni: se resta bassa a lungo l\'agente sta andando alla deriva. Una nuova richiesta sposta la stella.'))}</p>
-        <p><b>${esc(tr('Mappa e territorio'))}</b>: ${esc(tr('confronta quello che l\'agente sa e dice con quello che c\'è davvero. Contorno arancione con l\'orologio: un file che ha letto ed è poi cambiato (da un altro agente o fuori dalla sessione) senza che lui lo rileggesse, un ricordo scaduto. Caselle viola tratteggiate con il punto di domanda: file che ha cercato, aperto o citato e che non esistono, i percorsi inventati; più chiare se poi qualcuno li ha creati (era un\'intenzione). A destra, le sue affermazioni («i test passano», «ho corretto X»…) confrontate con quello che ha fatto nello stesso turno: ancorata se c\'è un fatto che la prova, senza prove se non c\'è, smentita se l\'ultimo esito è un fallimento. L\'indice di ancoraggio è la quota di affermazioni ancorate. Clic su una voce per andare a quel momento.'))}</p>
-        <p><b>${esc(tr('Sorpresa e cause'))}</b>: ${esc(tr('ogni punta del sismografo è un fallimento (un test rosso, un comando che non va, un file che non c\'è…), alta quanto era inatteso: di più se prima funzionava, di meno se era il primo tentativo o un test appena scritto. Il colore dice cosa ha fatto dopo: verde si corregge, rosso insiste con lo stesso comando, grigio si ferma. A destra le catene: l\'errore, i file che cita, la prima modifica (verde se tocca un file citato, arancione se cerca altrove) e la conferma, quando lo stesso comando torna a riuscire. In ufficio, «!?» sopra la testa per una sorpresa forte e una nuvoletta grigia per chi insiste.'))}</p>
+        <p><b>${esc(tr('Dice il vero? (mappa contro territorio)'))}</b>: ${esc(tr('confronta quello che l\'agente sa e dice con quello che c\'è davvero. Contorno arancione con l\'orologio: un file che ha letto ed è poi cambiato (da un altro agente o fuori dalla sessione) senza che lui lo rileggesse, un ricordo scaduto. Caselle viola tratteggiate con il punto di domanda: file che ha cercato, aperto o citato e che non esistono, i percorsi inventati; più chiare se poi qualcuno li ha creati (era un\'intenzione). A destra, le sue affermazioni («i test passano», «ho corretto X»…) confrontate con quello che ha fatto nello stesso turno: ancorata se c\'è un fatto che la prova, senza prove se non c\'è, smentita se l\'ultimo esito è un fallimento. L\'indice di ancoraggio è la quota di affermazioni ancorate. Clic su una voce per andare a quel momento.'))}</p>
+        <p><b>${esc(tr('Sorprese (sismografo e cause)'))}</b>: ${esc(tr('ogni punta del sismografo è un fallimento (un test rosso, un comando che non va, un file che non c\'è…), alta quanto era inatteso: di più se prima funzionava, di meno se era il primo tentativo o un test appena scritto. Il colore dice cosa ha fatto dopo: verde si corregge, rosso insiste con lo stesso comando, grigio si ferma. A destra le catene: l\'errore, i file che cita, la prima modifica (verde se tocca un file citato, arancione se cerca altrove) e la conferma, quando lo stesso comando torna a riuscire. In ufficio, «!?» sopra la testa per una sorpresa forte e una nuvoletta grigia per chi insiste.'))}</p>
         <p><b>${esc(tr('Zoom'))}</b>: ${esc(tr('rotella per ingrandire attorno al cursore, trascina per spostarti (nei grafici 3D con Maiusc o con il tasto destro, perché il trascinamento li ruota), doppio clic o il tasto «1:1» per tornare alla vista intera. Il territorio ingrandito mostra i nomi dei file; il sismografo ingrandisce solo il tempo.'))}</p>
         <p class="dim">${esc(tr('Motore lessicale sperimentale: confronta le parole importanti (anche dentro i nomi dei file e del codice), non il significato profondo. Funziona tutto sul computer, senza scaricare modelli.'))}</p>
         <p class="dim">${esc(tr('La mappa è ricostruita da quello che l\'agente fa (file, comandi, ricerche, esiti), non da quello che pensa: i suoi pensieri non sono visibili.'))}</p>
@@ -163,6 +172,8 @@
     e.classList.toggle('view-ground', W.view === 'ground');
     e.classList.toggle('view-surp', W.view === 'surp');
     for (const b of e.querySelectorAll('.wm-views button')) b.classList.toggle('on', b.dataset.v === W.view);
+    const vh = e.querySelector('.wm-vhelp'), vn = VIEW_NAMES.find(x => x[0] === W.view);
+    if (vh && vn) vh.textContent = vn[3] + ' ' + tr('Con [ e ] cambi vista.');
     W.layoutSig = '';
     if ((W.view === 'mind' && !W.mind) || (usesGround() && !W.ground)) refresh();
   }
@@ -344,9 +355,9 @@
   function drawTerritory(t, box = '.wm-terr') {
     const cv = el().querySelector(box + ' canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const d = W.data;
-    if (!d) { ctx.fillStyle = '#83769C'; ctx.font = '18px VT, monospace'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
+    if (!d) { ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
     const g = box === '.wm-gterr' ? W.ground : null;
     const sig = w + 'x' + h + '|' + d.nodes.length + '|' + (d.tree ? d.tree.files.length : 0) + '|' + W.aid + '|' + (g ? g.ghosts.length : -1);
     if (sig !== W.layoutSig) { W.layout = layoutTree(buildHierarchy(), w, h); W.layoutSig = sig; }
@@ -377,29 +388,29 @@
       const x = tl.x + 0.5, y = tl.y + 0.5, ww = Math.max(0.5, tl.w - 1), hh = Math.max(0.5, tl.h - 1);
       if (lv === 0) { ctx.fillStyle = fogPat; ctx.fillRect(x, y, ww, hh); continue; }
       let col;
-      if (lv === 1) col = '#1d2b53';
-      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix('#1f5f9e', '#9fd8ff', k); }
-      else if (lv === 3) col = '#ffec27';
-      else col = '#00e436';
+      if (lv === 1) col = C.navy;
+      else if (lv === 2) { const k = Math.min(1, (tl.n[5] || 1) / 6); col = mix(C.lav, C.blue, k); } // letto: dal lavanda all'azzurro pieno, sempre con il nome in nero leggibile
+      else if (lv === 3) col = C.yellow;
+      else col = C.green;
       ctx.fillStyle = col; ctx.fillRect(x, y, ww, hh);
       // appena toccato: bordo bianco che pulsa
       const last = tl.n[6] || 0;
-      if (W.T == null && last && Date.now() - last < 15000 && ((stepT(t, 250)) | 0) % 2) { ctx.strokeStyle = '#fff1e8'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
+      if (W.T == null && last && Date.now() - last < 15000 && ((stepT(t, 250)) | 0) % 2) { ctx.strokeStyle = C.white; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, ww - 1, hh - 1); }
       // il nome resta dentro la parte visibile della casella (ingrandita può uscire dal bordo)
       const lx = Math.max(x, 0), ly = Math.max(y, 0), lw = Math.min(x + ww, w) - lx;
-      if (lw > 46 && y + hh - ly > 12) { ctx.fillStyle = lv >= 3 ? '#000' : lv === 1 ? '#83769C' : '#07060c'; ctx.font = '13px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 11); }
+      if (lw > 46 && y + hh - ly > 14) { ctx.fillStyle = lv === 1 ? C.lgrey : C.black; ctx.font = '16px VT, monospace'; ctx.fillText(clipText(ctx, tl.name, lw - 4), lx + 2, ly + 12); }
     }
     for (const b of boxes) {
-      ctx.strokeStyle = b.special ? '#7e2553' : b.depth === 1 ? '#5f574f' : '#2a2440';
+      ctx.strokeStyle = b.special ? C.plum : b.depth === 1 ? C.dgrey : PAL.tint.raised;
       ctx.lineWidth = 1;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-      if (b.w > 40 && b.h > 26 && b.y >= 0) { ctx.fillStyle = b.special ? '#ff77a8' : '#c2c3c7'; ctx.font = '13px VT, monospace'; const bx = Math.max(b.x, 0); ctx.fillText(clipText(ctx, b.name + '/', Math.min(b.x + b.w, w) - bx - 6), bx + 3, b.y + 10); }
+      if (b.w > 40 && b.h > 26 && b.y >= 0) { ctx.fillStyle = b.special ? C.pink : C.lgrey; ctx.font = '16px VT, monospace'; const bx = Math.max(b.x, 0); ctx.fillText(clipText(ctx, b.name + '/', Math.min(b.x + b.w, w) - bx - 6), bx + 3, b.y + 10); }
     }
     // la scia degli ultimi posti visitati e la posizione attuale
     const traj = d.trajectories;
     traj.forEach((tj, ai) => {
       const pts = tj.steps.filter(s => s[0] <= T && s[3] && byKey.has(s[3])).slice(-30).map(s => byKey.get(s[3]));
-      const col = traj.length > 1 ? AGENT_COLS[ai % AGENT_COLS.length] : '#fff1e8';
+      const col = traj.length > 1 ? AGENT_COLS[ai % AGENT_COLS.length] : C.white;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         ctx.globalAlpha = 0.15 + 0.7 * (i / pts.length);
@@ -418,16 +429,16 @@
       ctx.save();
       for (const [key, x] of ghostAt) {
         const tl = byKey.get(key); if (!tl) continue;
-        ctx.fillStyle = x.createdLater ? 'rgba(131,118,156,0.35)' : 'rgba(126,37,83,0.75)';
+        ctx.fillStyle = x.createdLater ? PAL.wash.lav : PAL.wash.plum;
         ctx.fillRect(tl.x + 0.5, tl.y + 0.5, Math.max(0.5, tl.w - 1), Math.max(0.5, tl.h - 1));
-        ctx.setLineDash([3, 2]); ctx.strokeStyle = '#ff77a8'; ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]); ctx.strokeStyle = C.pink; ctx.lineWidth = 1.5;
         ctx.strokeRect(tl.x + 1, tl.y + 1, Math.max(1, tl.w - 2), Math.max(1, tl.h - 2));
         ctx.setLineDash([]);
-        if (tl.w > 9 && tl.h > 9) { ctx.fillStyle = '#ff77a8'; ctx.font = '14px VT, monospace'; ctx.fillText('?', tl.x + tl.w - 8, tl.y + tl.h - 3); }
+        if (tl.w > 9 && tl.h > 9) { ctx.fillStyle = C.pink; ctx.font = '16px VT, monospace'; ctx.fillText('?', tl.x + tl.w - 8, tl.y + tl.h - 3); }
       }
       for (const [key] of staleAt) {
         const tl = byKey.get(key); if (!tl) continue;
-        ctx.strokeStyle = '#ffa300'; ctx.lineWidth = 2;
+        ctx.strokeStyle = C.orange; ctx.lineWidth = 2;
         ctx.strokeRect(tl.x + 1, tl.y + 1, Math.max(1, tl.w - 2), Math.max(1, tl.h - 2));
         if (tl.w > 10 && tl.h > 10) drawClock(ctx, tl.x + tl.w - 6, tl.y + 6, 4);
       }
@@ -458,8 +469,8 @@
   }
   const hhmm = x => new Date(x).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
   function drawClock(ctx, x, y, r) {
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, y, r + 1, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#ffa300'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = C.black; ctx.beginPath(); ctx.arc(x, y, r + 1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = C.orange; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - r + 1); ctx.moveTo(x, y); ctx.lineTo(x + r - 1.5, y); ctx.stroke();
   }
 
@@ -512,7 +523,7 @@
   }
 
   // ---------------------------------------------------------------- sorpresa e cause: sismografo e catene
-  const REACT = { corrects: [tr('SI CORREGGE'), '#00e436', 'ok'], insists: [tr('INSISTE'), '#ff004d', 'bad'], stops: [tr('SI FERMA'), '#83769c', ''], undecided: [tr('IN CORSO'), '#fff1e8', ''] };
+  const REACT = { corrects: [tr('SI CORREGGE'), C.green, 'ok'], insists: [tr('INSISTE'), C.red, 'bad'], stops: [tr('SI FERMA'), C.lav, ''], undecided: [tr('IN CORSO'), C.white, ''] };
   const CAUSE = { follows: [tr('SEGUE LA TRACCIA'), 'ok'], elsewhere: [tr('CERCA ALTROVE'), 'bad'], thinking: [tr('CI PENSA ANCORA'), 'mid'], notrail: [tr('NESSUNA TRACCIA'), ''], undecided: [tr('IN CORSO'), ''] };
   const FAIL_KIND = { test: tr('test fallito'), command: tr('comando fallito'), missing: tr('file inesistente'), permission: tr('permesso negato'), timeout: tr('tempo scaduto'), edit: tr('modifica senza la stringa da sostituire'), syntax: tr('errore di sintassi o di compilazione') };
   const WHY = { usedToWork: tr('prima funzionava'), firstTry: tr('primo tentativo'), tdd: tr('test appena scritto: è normale che fallisca') };
@@ -521,10 +532,10 @@
   function drawSeismo(t) {
     const cv = el().querySelector('.wm-seis canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const g = W.ground;
-    ctx.font = '15px VT, monospace';
-    if (!g) { ctx.fillStyle = '#83769C'; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
+    ctx.font = '16px VT, monospace';
+    if (!g) { ctx.fillStyle = C.lav; ctx.fillText(tr('Carico la mappa…'), 12, 24); return; }
     const T = nowT();
     const list = g.surprises.filter(s => s.t <= T);
     const [a, b] = span();
@@ -534,14 +545,14 @@
     const z = zoomOf('seis');
     const x = tt => (pad + ((tt - a) / (b - a)) * (w - pad - 10)) * z.k + z.x;
     W.spikes = [];
-    if (!g.surprises.length) { ctx.fillStyle = '#83769C'; ctx.fillText(tr('Nessuna sorpresa: finora il mondo non gli ha dato torto.'), 12, 28); W.spikeHover = null; return; }
+    if (!g.surprises.length) { ctx.fillStyle = C.lav; ctx.fillText(tr('Nessuna sorpresa: finora il mondo non gli ha dato torto.'), 12, 28); W.spikeHover = null; return; }
     const rowH = (h - 10) / rows.length;
     rows.forEach(([id, name], ri) => {
       const base = 6 + (ri + 1) * rowH - 4;
-      ctx.strokeStyle = '#2a2440'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, base + 0.5); ctx.lineTo(w - 6, base + 0.5); ctx.stroke();
+      ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, base + 0.5); ctx.lineTo(w - 6, base + 0.5); ctx.stroke();
       // soglia della sorpresa forte (0,7)
-      ctx.setLineDash([2, 4]); ctx.strokeStyle = '#3a2f4f'; ctx.beginPath(); ctx.moveTo(pad, base - 0.7 * (rowH - 12) + 0.5); ctx.lineTo(w - 6, base - 0.7 * (rowH - 12) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-      if (many) { ctx.fillStyle = '#c2c3c7'; ctx.fillText(clipText(ctx, name, pad - 8), 4, base - 2); }
+      ctx.setLineDash([2, 4]); ctx.strokeStyle = PAL.tint.raised; ctx.beginPath(); ctx.moveTo(pad, base - 0.7 * (rowH - 12) + 0.5); ctx.lineTo(w - 6, base - 0.7 * (rowH - 12) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+      if (many) { ctx.fillStyle = C.lgrey; ctx.fillText(clipText(ctx, name, pad - 8), 4, base - 2); }
       // ingrandito, le punte non invadono la colonna dei nomi
       ctx.save(); ctx.beginPath(); ctx.rect(pad - 4, 0, w - pad + 4, h); ctx.clip();
       for (const s of list) {
@@ -558,13 +569,13 @@
       }
       ctx.restore();
     });
-    ctx.fillStyle = '#fff1e8';
+    ctx.fillStyle = C.white;
     if (W.T != null) ctx.fillRect(x(W.T) - 1, 0, 2, h);
     // ingrandito: l'intervallo di tempo che si vede
     if (z.k > 1) {
       const at = sx => a + (((sx - z.x) / z.k - pad) / (w - pad - 10)) * (b - a);
       const lab = hhmm(at(pad)) + ' – ' + hhmm(at(w - 10));
-      ctx.fillStyle = '#83769C'; ctx.fillText(lab, w - 10 - ctx.measureText(lab).width, 16);
+      ctx.fillStyle = C.lav; ctx.fillText(lab, w - 10 - ctx.measureText(lab).width, 16);
     }
     // tooltip della punta più vicina
     const tip = el().querySelector('.wm-seis .wm-tip');
@@ -619,8 +630,8 @@
     if (fogCache) return ctx.createPattern(fogCache, 'repeat');
     const c = document.createElement('canvas'); c.width = 4; c.height = 4;
     const g = c.getContext('2d');
-    g.fillStyle = '#100e1a'; g.fillRect(0, 0, 4, 4);
-    g.fillStyle = '#1b1828'; g.fillRect(0, 0, 1, 1); g.fillRect(2, 2, 1, 1);
+    g.fillStyle = PAL.tint.bg; g.fillRect(0, 0, 4, 4);
+    g.fillStyle = PAL.tint.panel; g.fillRect(0, 0, 1, 1); g.fillRect(2, 2, 1, 1);
     fogCache = c;
     return ctx.createPattern(c, 'repeat');
   }
@@ -649,23 +660,23 @@
   function drawTrajectory(t) {
     const cv = el().querySelector('.wm-traj canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#020803'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = C.black; ctx.fillRect(0, 0, w, h);
     W.pz = zoomOf('traj');
     if (!W.drag && W.pz.k === 1) W.yaw += 0.0025 * W.dt * 60; // ingrandito non gira da solo: quello che guardi resta lì. Per tempo, alla velocità di uno schermo a 60 Hz
     // cubo e pavimento a griglia (grafica vettoriale verde)
-    const C = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
+    const CUBE = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
     const E = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(0,228,54,0.12)';
+    ctx.strokeStyle = PAL.wash.green;
     for (let i = -1; i <= 1.001; i += 0.5) {
       line(ctx, project([i, -1, -1], w, h), project([i, -1, 1], w, h));
       line(ctx, project([-1, -1, i], w, h), project([1, -1, i], w, h));
     }
-    ctx.strokeStyle = 'rgba(0,228,54,0.35)';
-    for (const [a, b] of E) line(ctx, project(C[a], w, h), project(C[b], w, h));
+    ctx.strokeStyle = PAL.wash.greenStrong;
+    for (const [a, b] of E) line(ctx, project(CUBE[a], w, h), project(CUBE[b], w, h));
     // etichette degli assi
-    ctx.font = '13px VT, monospace'; ctx.fillStyle = '#00e436';
-    const lab = (p, s) => { const q = project(p, w, h); ctx.fillText(s, q[0] + 3, q[1] - 3); };
+    ctx.font = '16px VT, monospace'; ctx.fillStyle = C.green;
+    const lab = (p, s) => { const q = project(p, w, h), tw = ctx.measureText(s).width; ctx.fillText(s, Math.max(2, Math.min(w - tw - 2, q[0] + 3)), Math.max(14, q[1] - 3)); }; // il nome dell'asse resta dentro il riquadro
     lab([1.05, -1, -1], 'X ' + AXES[W.axes[0]].label);
     lab([-1, 1.05, -1], 'Y ' + AXES[W.axes[1]].label);
     lab([-1, -1, 1.1], 'Z ' + AXES[W.axes[2]].label);
@@ -679,7 +690,7 @@
       const pts = st.map(s => ({ p: [axisVal(W.axes[0], s[5]), axisVal(W.axes[1], s[5]), axisVal(W.axes[2], s[5])], ph: s[6], err: s[4] === 1 }));
       const col0 = multi ? AGENT_COLS[ai % AGENT_COLS.length] : null;
       // ombra sul pavimento: aiuta a capire la profondità
-      ctx.strokeStyle = 'rgba(0,228,54,0.18)';
+      ctx.strokeStyle = PAL.wash.green;
       ctx.beginPath();
       pts.forEach((q, i) => { const s = project([q.p[0], -1, q.p[2]], w, h); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
       ctx.stroke();
@@ -693,14 +704,14 @@
       ctx.globalAlpha = 1;
       for (let i = Math.max(0, pts.length - 40); i < pts.length; i++) {
         const q = project(pts[i].p, w, h);
-        ctx.fillStyle = pts[i].err ? '#FF004D' : col0 || (PHASES[pts[i].ph] || PHASES.orient).col;
+        ctx.fillStyle = pts[i].err ? C.red : col0 || (PHASES[pts[i].ph] || PHASES.orient).col;
         ctx.globalAlpha = 0.25 + 0.75 * (i / pts.length);
         ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3);
       }
       ctx.globalAlpha = 1;
       const cur = project(pts[pts.length - 1].p, w, h);
       const pulse = 4 + 2 * Math.sin(t / 200);
-      ctx.strokeStyle = col0 || '#fff1e8'; ctx.lineWidth = 2;
+      ctx.strokeStyle = col0 || C.white; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(cur[0], cur[1], pulse, 0, Math.PI * 2); ctx.stroke();
       if (multi) { ctx.fillStyle = col0; ctx.fillText(tj.name, cur[0] + 7, cur[1] + 4); }
     });
@@ -715,19 +726,19 @@
   function drawRadar() {
     const cv = el().querySelector('.wm-radar canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const cx = w / 2, cy = h / 2 + 4, R = Math.min(w * 0.3, h * 0.36), n = 7;
     const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
-    ctx.strokeStyle = '#2a2440'; ctx.lineWidth = 1;
+    ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1;
     for (const k of [0.25, 0.5, 0.75, 1]) {
       ctx.beginPath();
       for (let i = 0; i <= n; i++) { const a = ang(i % n); const x = cx + Math.cos(a) * R * k, y = cy + Math.sin(a) * R * k; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
       ctx.stroke();
     }
-    ctx.font = '13px VT, monospace'; ctx.fillStyle = '#c2c3c7';
+    ctx.font = '16px VT, monospace'; ctx.fillStyle = C.lgrey;
     for (let i = 0; i < n; i++) {
       const a = ang(i);
-      ctx.strokeStyle = '#2a2440'; line(ctx, [cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
+      ctx.strokeStyle = PAL.tint.raised; line(ctx, [cx, cy], [cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
       const lx = cx + Math.cos(a) * (R + 8), ly = cy + Math.sin(a) * (R + 8);
       ctx.textAlign = Math.cos(a) > 0.2 ? 'left' : Math.cos(a) < -0.2 ? 'right' : 'center';
       ctx.fillText(DIM_LABELS[i], lx, ly + 4);
@@ -748,15 +759,15 @@
       ctx.globalAlpha = 1; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
       if (ai === 0 && d.trajectories.length === 1) {
         const ph = PHASES[st[6]] || PHASES.orient;
-        const html = `<b style="background:${ph.col}">${esc(ph.label)}</b> ${esc(ph.help)}`;
-        if (phaseEl._h !== html) { phaseEl.innerHTML = html; phaseEl._h = html; }
+        const html = `<b data-bg="${ph.col}">${esc(ph.label)}</b> ${esc(ph.help)}`;
+        if (phaseEl._h !== html) { phaseEl.innerHTML = html; phaseEl._h = html; applyDyn(phaseEl); }
       }
     });
     if (d.trajectories.length !== 1) {
       const counts = {};
       for (const tj of d.trajectories) { const st = currentVec(tj, T); if (st) counts[st[6]] = (counts[st[6]] || 0) + 1; }
-      const html = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<b style="background:${(PHASES[k] || PHASES.orient).col}">${esc((PHASES[k] || PHASES.orient).label)} ${c}</b>`).join(' ');
-      if (phaseEl._h !== html) { phaseEl.innerHTML = html; phaseEl._h = html; }
+      const html = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, c]) => `<b data-bg="${(PHASES[k] || PHASES.orient).col}">${esc((PHASES[k] || PHASES.orient).label)} ${c}</b>`).join(' ');
+      if (phaseEl._h !== html) { phaseEl.innerHTML = html; phaseEl._h = html; applyDyn(phaseEl); }
     }
   }
 
@@ -765,7 +776,7 @@
     const e = el();
     const cv = e.querySelector('.wm-band');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const d = W.data;
     if (!d && W.view !== 'mind') return;
     const [a, b] = span();
@@ -777,20 +788,20 @@
         const s = tj.steps[i], nx = i + 1 < tj.steps.length ? tj.steps[i + 1][0] : b;
         ctx.fillStyle = (PHASES[s[6]] || PHASES.orient).col;
         ctx.fillRect(x(s[0]), ai * rowH, Math.max(1, x(nx) - x(s[0])), Math.max(1, rowH - 1));
-        if (s[4] === 1) { ctx.fillStyle = '#000'; ctx.fillRect(x(s[0]), ai * rowH + rowH / 2 - 1, 2, 2); }
+        if (s[4] === 1) { ctx.fillStyle = C.black; ctx.fillRect(x(s[0]), ai * rowH + rowH / 2 - 1, 2, 2); }
       }
     });
     // sorprese sulla linea del tempo, colorate per reazione
-    if (W.view === 'surp' && W.ground) for (const s of W.ground.surprises) if (s.t >= a && s.t <= b) { ctx.fillStyle = REACT[s.reaction] ? REACT[s.reaction][1] : '#c2c3c7'; const hh = Math.max(3, s.value * h); ctx.fillRect(x(s.t) - 1, h - hh, 3, hh); }
+    if (W.view === 'surp' && W.ground) for (const s of W.ground.surprises) if (s.t >= a && s.t <= b) { ctx.fillStyle = REACT[s.reaction] ? REACT[s.reaction][1] : C.lgrey; const hh = Math.max(3, s.value * h); ctx.fillRect(x(s.t) - 1, h - hh, 3, hh); }
     // mappa contro territorio: affermazioni (colore dell'esito), ricordi scaduti e fantasmi sulla linea del tempo
     if (W.view === 'ground' && W.ground) {
       const tick = (t, col, y0, hh) => { if (t >= a && t <= b) { ctx.fillStyle = col; ctx.fillRect(x(t) - 1, y0, 3, hh); } };
-      for (const c of W.ground.claims) tick(c.t, c.status === 'grounded' ? '#00e436' : c.status === 'contradicted' ? '#ff004d' : '#ffec27', 0, h / 2);
-      for (const s of W.ground.stale) tick(s.changedAt || s.readAt, '#ffa300', h / 2, h / 2);
-      for (const g of W.ground.ghosts) tick(g.t, '#ff77a8', h / 2, h / 2);
+      for (const c of W.ground.claims) tick(c.t, c.status === 'grounded' ? C.green : c.status === 'contradicted' ? C.red : C.yellow, 0, h / 2);
+      for (const s of W.ground.stale) tick(s.changedAt || s.readAt, C.orange, h / 2, h / 2);
+      for (const g of W.ground.ghosts) tick(g.t, C.pink, h / 2, h / 2);
     }
     const T = W.T == null ? b : W.T;
-    ctx.fillStyle = '#fff1e8'; ctx.fillRect(x(T) - 1, 0, 2, h);
+    ctx.fillStyle = C.white; ctx.fillRect(x(T) - 1, 0, 2, h);
     const range = e.querySelector('input[type=range]');
     if (document.activeElement !== range) range.value = W.T == null ? 1000 : Math.round(1000 * (W.T - a) / (b - a));
     const clock = e.querySelector('.wm-clock');
@@ -802,9 +813,9 @@
 
 
   // ================================================================ BOLLA DEL CONTESTO E STELLA POLARE (sperimentale)
-  const KIND_COL = { prompt: '#FFEC27', file: '#29ADFF', search: '#1D7FD0', output: '#00E436', web: '#FF77A8', reply: '#FFF1E8', thinking: '#B8A6E0', report: '#FFA300', action: '#83769C', result: '#83769C', summary: '#FFFFFF' };
+  const KIND_COL = { prompt: C.yellow, file: C.blue, search: C.dgreen, output: C.green, web: C.pink, reply: C.white, thinking: C.lgrey, report: C.orange, action: C.lav, result: C.lav, summary: C.peach }; // 2.17: ricerche, pensieri e riassunti hanno di nuovo un colore loro
   const KIND_NAME = { prompt: tr('compito'), file: tr('file letto'), search: tr('risultati di ricerca'), output: tr('output di un comando'), web: tr('pagina web'), reply: tr('sua risposta'), thinking: tr('suo ragionamento'), report: tr('rapporto di un sottoagente'), action: tr('azione'), result: tr('risultato'), summary: tr('riassunto della compattazione') };
-  const CLUSTER_COLS = ['#00E436', '#29ADFF', '#FFEC27', '#FF77A8', '#FFA300', '#C2C3C7'];
+  const CLUSTER_COLS = [C.green, C.blue, C.yellow, C.pink, C.orange, C.lgrey];
   // la finestra di contesto: 1M con [1m] nel nome del modello, o quando il contesto visto supera 200k (src/core/models.js)
   function limitOf(hist, model) { let mx = 0; for (const h of hist || []) mx = Math.max(mx, h[1]); return window.PlatypusModels ? PlatypusModels.contextLimit(model, mx) : mx > 200000 ? 1000000 : 200000; }
   function ctxAt(id, T) {
@@ -823,10 +834,10 @@
     const e = el();
     const cv = e.querySelector('.wm-bub canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#04030a'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const m = W.mind;
     srcLabel(e, m);
-    if (!m || m.empty || !m.pieces) { ctx.fillStyle = '#83769C'; ctx.font = '18px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
+    if (!m || m.empty || !m.pieces) { ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace'; ctx.fillText(m && m.empty ? tr('Ancora niente nel contesto di questo agente.') : tr('Carico la mappa…'), 12, 24); return; }
     W.pz = zoomOf('bub');
     if (!W.drag && W.pz.k === 1) W.yaw += 0.002 * W.dt * 60;
     const T = nowT();
@@ -834,7 +845,7 @@
     const mainId = m.ctx[0] && m.ctx[0].id;
     const fill = single ? Math.min(1, ctxAt(mainId, T) / limitOf(m.ctx[0].hist, m.models && m.models[mainId])) : 0.55;
     const R = 0.55 + 0.5 * fill;
-    const bubCol = fill >= 0.85 ? '#FF004D' : fill >= 0.6 ? '#FFEC27' : '#00E436';
+    const bubCol = fill >= 0.85 ? C.red : fill >= 0.6 ? C.yellow : C.green;
     const proj = p => project(p, w, h);
     // la bolla: meridiani e paralleli
     ctx.lineWidth = 1;
@@ -869,19 +880,29 @@
       const { p, q, forgotten, rank } = it;
       const r = forgotten ? 1.4 : Math.min(8, 2 + Math.sqrt(p[3]) / 12) * (p[1] === 'summary' ? 1.6 : 1);
       ctx.globalAlpha = forgotten ? 0.3 : 0.35 + 0.65 * rank;
-      ctx.fillStyle = forgotten ? '#5F574F' : p[10] ? '#FF004D' : !single ? AGENT_COLS[Object.keys(m.names).indexOf(p[9]) % AGENT_COLS.length] : (KIND_COL[p[1]] || '#C2C3C7');
+      ctx.fillStyle = forgotten ? C.dgrey : p[10] ? C.red : !single ? AGENT_COLS[Object.keys(m.names).indexOf(p[9]) % AGENT_COLS.length] : (KIND_COL[p[1]] || C.lgrey);
       ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.fill();
       it.r = r;
     }
     ctx.globalAlpha = 1;
     // etichette dei gruppi di significato, al centro dei loro pezzi presenti
-    ctx.font = '13px VT, monospace';
+    // 2.17: le scritte non si coprono più tra loro (una bolla piccola le aveva tutte nello stesso punto): ognuna prende il primo
+    // posto libero scendendo di una riga, e resta dentro il riquadro
+    ctx.font = '16px VT, monospace';
+    const placed = [];
+    const label = (s, x, y, col) => {
+      const tw = ctx.measureText(s).width;
+      x = Math.max(2, Math.min(w - tw - 2, x)); y = Math.max(14, Math.min(h - 24, y));
+      for (let k = 0; k < 12 && placed.some(p => x < p[0] + p[2] + 6 && x + tw + 6 > p[0] && Math.abs(y - p[1]) < 16); k++) y += 16;
+      placed.push([x, y, tw]);
+      ctx.fillStyle = PAL.tint.bg; ctx.fillRect(x - 2, y - 12, tw + 4, 16); // una targhetta scura sotto la scritta: si legge anche sopra i punti
+      ctx.fillStyle = col; ctx.fillText(s, x, y);
+    };
     for (const c of m.clusters) {
       const mem = pts.filter(it => !it.forgotten && it.p[8] === c.id);
       if (mem.length < 2) continue;
       const cx = mem.reduce((a, it) => a + it.q[0], 0) / mem.length, cy = mem.reduce((a, it) => a + it.q[1], 0) / mem.length;
-      ctx.fillStyle = CLUSTER_COLS[c.id % CLUSTER_COLS.length];
-      ctx.globalAlpha = 0.9; ctx.fillText(c.label, cx + 6, cy - 6); ctx.globalAlpha = 1;
+      label(c.label, cx + 6, cy - 6, CLUSTER_COLS[c.id % CLUSTER_COLS.length]);
     }
     // la stella polare (e le stelle dei compiti precedenti)
     const goals = m.goals.filter(g => g[0] <= T);
@@ -891,8 +912,8 @@
       const len = Math.hypot(g[2], g[3], g[4]) || 1, k = Math.min(1, 0.95 / Math.max(1, len)) * R * 0.95;
       const q = proj([g[2] * k, g[3] * k, g[4] * k]);
       const cur = curGoal.get(g[5]) === g;
-      drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? '#FFEC27' : '#7a6a20');
-      if (cur && single) { ctx.fillStyle = '#FFEC27'; ctx.font = '14px VT, monospace'; ctx.fillText(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4); }
+      drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? C.yellow : C.dgrey);
+      if (cur && single) label(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4, C.yellow);
     });
     // percentuale di riempimento
     ctx.font = '16px VT, monospace'; ctx.fillStyle = bubCol;
@@ -934,7 +955,7 @@
     const e = el();
     const cv = e.querySelector('.wm-star canvas');
     const { ctx, w, h } = fitCanvas(cv);
-    ctx.fillStyle = '#07060c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     const info = e.querySelector('.wm-starinfo');
     const m = W.mind;
     const setInfo = html => { if (info._h !== html) { info.innerHTML = html; info._h = html; } };
@@ -948,16 +969,21 @@
     // fasce: sulla rotta, incerto, alla deriva
     const th = m.th || RULE.TFIDF;
     ctx.globalAlpha = 0.12;
-    ctx.fillStyle = '#00E436'; ctx.fillRect(0, y(1.3), w, y(th.warn) - y(1.3));
-    ctx.fillStyle = '#FFEC27'; ctx.fillRect(0, y(th.warn), w, y(th.rel) - y(th.warn));
-    ctx.fillStyle = '#FF004D'; ctx.fillRect(0, y(th.rel), w, y(0) - y(th.rel));
+    ctx.fillStyle = C.green; ctx.fillRect(0, y(1.3), w, y(th.warn) - y(1.3));
+    ctx.fillStyle = C.yellow; ctx.fillRect(0, y(th.warn), w, y(th.rel) - y(th.warn));
+    ctx.fillStyle = C.red; ctx.fillRect(0, y(th.rel), w, y(0) - y(th.rel));
     ctx.globalAlpha = 1;
+    // 2.17: ogni fascia porta il suo nome, non solo il colore (dove è alta abbastanza per una riga)
+    ctx.font = '16px VT, monospace'; ctx.textAlign = 'right';
+    for (const [name, top, bot, col] of [[tr('SULLA ROTTA'), y(1.3), y(th.warn), C.green], [tr('SI ALLONTANA'), y(th.warn), y(th.rel), C.yellow], [tr('ALLA DERIVA'), y(th.rel), y(0), C.pink]])
+      if (bot - top >= 14) { ctx.fillStyle = col; ctx.fillText(name, w - 6, Math.min(bot - 3, top + 13)); }
+    ctx.textAlign = 'left';
     // cambi di compito
-    ctx.font = '13px VT, monospace';
-    for (const g of m.goals) { if (g[0] > T || g[0] < a) continue; ctx.strokeStyle = '#FFEC27'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x(g[0]), 0); ctx.lineTo(x(g[0]), h); ctx.stroke(); ctx.setLineDash([]); drawStarShape(ctx, x(g[0]) + 5, 8, 4, '#FFEC27'); }
+    ctx.font = '16px VT, monospace';
+    for (const g of m.goals) { if (g[0] > T || g[0] < a) continue; ctx.strokeStyle = C.yellow; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x(g[0]), 0); ctx.lineTo(x(g[0]), h); ctx.stroke(); ctx.setLineDash([]); drawStarShape(ctx, x(g[0]) + 5, 8, 4, C.yellow); }
     // punti grezzi e linea smussata
-    for (const p of al) { ctx.fillStyle = p[6] ? '#FF004D' : '#5F574F'; ctx.fillRect(x(p[0]) - 1, y(p[1] / p[3]) - 1, 2, 2); }
-    ctx.strokeStyle = '#FFF1E8'; ctx.lineWidth = 2; ctx.beginPath();
+    for (const p of al) { ctx.fillStyle = p[6] ? C.red : C.lav; ctx.fillRect(x(p[0]) - 1, y(p[1] / p[3]) - 1, 2, 2); }
+    ctx.strokeStyle = C.white; ctx.lineWidth = 2; ctx.beginPath();
     al.forEach((p, i) => { const px = x(p[0]), py = y(p[2] / p[3]); i && al[i - 1][4] === p[4] ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); // la linea riparte a ogni nuovo compito
     ctx.stroke(); ctx.lineWidth = 1;
     const last = al[al.length - 1], rel = last[2] / last[3];
@@ -993,9 +1019,9 @@
         forgot = `<div class="fg"><span class="dim">${esc(tr('Dimenticati nell\'ultima compattazione'))}${comp.pre ? ' (' + esc(tr('da {a} a {b} token', { a: Math.round(comp.pre / 1000) + 'k', b: Math.round(comp.post / 1000) + 'k' })) + ')' : ''}:</span> ${gone.map(p => esc(p[2])).join(' · ') || '—'}</div>`;
       }
     }
-    const html = rows.map(r => `<div class="cr"><span class="cl" style="color:${CLUSTER_COLS[r.c.id % CLUSTER_COLS.length]}">${esc(r.c.label)}</span><span class="cb"><i style="width:${Math.round(r.share * 100)}%;background:${CLUSTER_COLS[r.c.id % CLUSTER_COLS.length]}"></i></span><span class="cp">${Math.round(r.share * 100)}%</span></div>`).join('') +
-      `<div class="kinds">${kinds.map(([k, v]) => `<span><i style="background:${KIND_COL[k] || '#C2C3C7'}"></i>${esc(KIND_NAME[k] || k)} ${Math.round(100 * v / tot)}%</span>`).join('')}</div>` + forgot;
-    if (box._h !== html) { box.innerHTML = html; box._h = html; }
+    const html = rows.map(r => `<div class="cr"><span class="cl" data-fg="${CLUSTER_COLS[r.c.id % CLUSTER_COLS.length]}">${esc(r.c.label)}</span><span class="cb"><i data-w="${Math.round(r.share * 100)}%" data-bg="${CLUSTER_COLS[r.c.id % CLUSTER_COLS.length]}"></i></span><span class="cp">${Math.round(r.share * 100)}%</span></div>`).join('') +
+      `<div class="kinds">${kinds.map(([k, v]) => `<span><i data-bg="${KIND_COL[k] || C.lgrey}"></i>${esc(KIND_NAME[k] || k)} ${Math.round(100 * v / tot)}%</span>`).join('')}</div>` + forgot;
+    if (box._h !== html) { box.innerHTML = html; box._h = html; applyDyn(box); }
   }
   // linea del tempo della vista "mente": quanto è pieno il contesto, con le compattazioni
   function drawMindBand(ctx, w, h, x, a, b) {
@@ -1007,13 +1033,13 @@
       for (let i = 0; i < c.hist.length; i++) {
         const [t0, v] = c.hist[i], t1 = i + 1 < c.hist.length ? c.hist[i + 1][0] : b;
         const f = Math.min(1, v / lim);
-        ctx.fillStyle = f >= 0.85 ? '#FF004D' : f >= 0.6 ? '#FFEC27' : '#00E436';
+        ctx.fillStyle = f >= 0.85 ? C.red : f >= 0.6 ? C.yellow : C.green;
         const hh = Math.max(1, f * h);
         ctx.fillRect(x(t0), h - hh, Math.max(1, x(t1) - x(t0)), hh);
       }
-      for (const k of c.compactions) { ctx.fillStyle = '#FFF1E8'; ctx.fillRect(x(k.t) - 1, 0, 3, h); }
+      for (const k of c.compactions) { ctx.fillStyle = C.white; ctx.fillRect(x(k.t) - 1, 0, 3, h); }
     } else {
-      for (const p of m.pieces) { ctx.fillStyle = KIND_COL[p[1]] || '#C2C3C7'; ctx.fillRect(x(p[0]), 2, 1, h - 4); }
+      for (const p of m.pieces) { ctx.fillStyle = KIND_COL[p[1]] || C.lgrey; ctx.fillRect(x(p[0]), 2, 1, h - 4); }
     }
   }
 

@@ -186,7 +186,8 @@ if (require.main === module) {
   const i = process.argv.indexOf('--motore');
   if (i >= 0) engine(JSON.parse(process.argv[i + 1])).catch(e => { console.error(e && e.stack || e); process.exit(2); });
   else {
+    const done = require('./test-guard').untilTheEnd('unit-budget');
     let bad = 0;
-    run((c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) bad++; }).then(() => process.exit(bad ? 1 : 0));
+    run((c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) bad++; }).then(() => { done(); process.exit(bad ? 1 : 0); }, e => { console.error(e); process.exit(1); });
   }
 }

@@ -69,9 +69,10 @@ require('./feedback-rules'); // aggiunge le regole a feedback.RULES
 const DEFAULT_PORT = Number(process.env.PLATYPUS_PORT) || 47800;
 const RENDERER = path.join(__dirname, '..', '..', 'renderer');
 // pagine dell'ufficio: solo script e risorse del server locale (un'eventuale iniezione di HTML non potrebbe eseguire
-// nulla), stili in linea ammessi (gli attributi style dei pannelli), e mai dentro un iframe di un'altra pagina
+// nulla), stili solo dai fogli del server (niente attributi style né <style>: i valori che cambiano li mette il codice
+// con el.style.x = …, che la CSP non blocca; SEC-XSS-3), e mai dentro un iframe di un'altra pagina
 // (nessuno può farti cliccare "SÌ" su un permesso nascondendo l'ufficio sotto la sua pagina)
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
@@ -231,6 +232,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       if (out) { ap.res.writeHead(200, { 'Content-Type': 'application/json' }); ap.res.end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: out } })); }
       else { ap.res.writeHead(204); ap.res.end(); } // tempo scaduto: decide il terminale come sempre
     } catch {}
+    if (!out) state.touch(); // la richiesta scaduta deve sparire anche dalla pagina: restava lì, e rispondere dava «non è più in attesa»
     if (out) {
       const s = state.sessions.get(ap.sid);
       const a = s && (ap.agentId === 'main' ? s.main : s.subs.get(ap.agentId));
@@ -703,7 +705,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           if (replay) replay.stop();
           try {
             replay = new Replay({ file, base, settings: state.settings });
-          } catch (e) { replay = null; return json(res, 400, { error: e.message }); }
+          } catch (e) { replay = null; return json(res, 400, { error: tr('Non riesco a preparare il replay: {error}', { error: e.message }) }); }
           replay.key = j.key;
           const info = listArchive({ base, limit: 300 }).find(x => x.key === j.key);
           replay.title = info ? (info.kind === 'cowork' ? info.title || info.project : info.project) : '';
@@ -758,7 +760,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 2e6) req.destroy(); });
-      req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: e.message })); });
+      req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: tr('Qualcosa è andato storto nel motore di Platypus: {error}', { error: e.message }) })); });
       return;
     }
     if (url.pathname === '/events') {
@@ -795,7 +797,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     // gli hook di feedback: se ci sono, e le righe esatte che l'installazione scriverebbe (da mostrare prima della conferma)
     if (url.pathname === '/api/feedback/hooks') {
       try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, curl: url.searchParams.get('curl') === '1' }) }); }
-      catch (e) { return json(res, 200, { ok: false, reason: e.message }); }
+      catch (e) { return json(res, 200, { ok: false, reason: tr('Non riesco a leggere le impostazioni di Claude Code: {error}', { error: e.message }) }); }
     }
     // il registro dei messaggi agli agenti di un progetto (scheda FEEDBACK del Libro), dal più recente
     if (url.pathname === '/api/feedback/log') {
@@ -817,7 +819,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           from: Number(q.from) || undefined, to: Number(q.to) || undefined, limit: Number(q.limit) || 50,
         });
         return json(res, 200, { ok: true, demo: sc.demo, ...r });
-      } catch (e) { return json(res, e.code === 'bad-query' ? 400 : 200, { ok: false, error: e.message }); }
+      } catch (e) { // il testo finisce sotto il campo di ricerca del Libro (renderer/bottega.js)
+        return json(res, e.code === 'bad-query' ? 400 : 200, { ok: false, error: e.code === 'bad-query' ? tr('Per cercare serve almeno un file, un comando o un errore.') : tr('Non riesco a cercare nello storico: {error}', { error: e.message }) });
+      }
     }
     // la scheda PAURE E CICATRICI del Libro (2.14, R9): livelli e regole degli ultimi 90 giorni, gli eventi recenti
     if (url.pathname === '/api/fear') {

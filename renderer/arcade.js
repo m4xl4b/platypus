@@ -2,8 +2,7 @@
 // API: openArcade(id) / closeArcade() / arcadeOpen(). Caricato dopo game.js.
 (() => {
 'use strict';
-const COL = { k: '#000000', navy: '#1D2B53', plum: '#7E2553', dgreen: '#008751', brown: '#AB5236', dgrey: '#5F574F', lgrey: '#C2C3C7',
-  white: '#FFF1E8', red: '#FF004D', orange: '#FFA300', yellow: '#FFEC27', green: '#00E436', blue: '#29ADFF', lav: '#83769C', pink: '#FF77A8', peach: '#FFCCAA' };
+const COL = Object.assign({ k: C.black }, C); // la tavolozza di palette.js; qui il nero si chiama k
 const STEP = 1 / 60;
 const NAMES = { pacman: 'PAC-MAN', tetris: 'TETRIS', invaders: 'SPACE INVADERS', frogger: 'FROGGER' };
 const KM = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', Space: 'fire', KeyX: 'x', KeyZ: 'z' };
@@ -178,7 +177,7 @@ function pacman() {
         else if (ch === 'o' && (anim * 4 | 0) % 2 === 0) { c.fillStyle = COL.peach; c.beginPath(); c.arc(x * TS + 4, y * TS + 4, 3, 0, 7); c.fill(); }
       }
       const flash = ph === 'clear' && (anim * 8 | 0) % 2 === 0;
-      if (flash) { c.fillStyle = 'rgba(255,241,232,.35)'; c.fillRect(0, 0, W * TS, H * TS); }
+      if (flash) { c.fillStyle = PAL.light.soft; c.fillRect(0, 0, W * TS, H * TS); }
       if (ph !== 'die' || t > 1.0) for (const g of gh) {
         const [gx, gy] = gpos(g), x = gx * TS + 4, y = gy * TS + 4;
         if (g.st !== 'eyes') {
@@ -236,8 +235,8 @@ function tetris() {
   }
   const drawCell = (c, x, y, s, col) => {
     c.fillStyle = col; c.fillRect(x, y, s, s);
-    c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(x, y, s, 1); c.fillRect(x, y, 1, s);
-    c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x, y + s - 1, s, 1); c.fillRect(x + s - 1, y, 1, s);
+    c.fillStyle = PAL.light.soft; c.fillRect(x, y, s, 1); c.fillRect(x, y, 1, s);
+    c.fillStyle = PAL.shade.mid; c.fillRect(x, y + s - 1, s, 1); c.fillRect(x + s - 1, y, 1, s);
   };
   return {
     w: CW * CS + 56, h: RW * CS, hint: () => tr('Frecce: muovi · Su/X: ruota · Spazio: caduta · P: pausa · Esc: esci'),
@@ -271,7 +270,7 @@ function tetris() {
     },
     draw(c) {
       c.fillStyle = COL.k; c.fillRect(0, 0, CW * CS + 56, RW * CS);
-      c.fillStyle = '#0b0a12'; c.fillRect(0, 0, CW * CS, RW * CS);
+      c.fillStyle = PAL.tint.bg; c.fillRect(0, 0, CW * CS, RW * CS);
       c.fillStyle = COL.navy;
       for (let x = 1; x < CW; x++) c.fillRect(x * CS, 0, 1, RW * CS);
       for (let y = 1; y < RW; y++) c.fillRect(0, y * CS, CW * CS, 1);
@@ -392,7 +391,7 @@ function invaders() {
     },
     draw(c) {
       c.fillStyle = COL.k; c.fillRect(0, 0, W, H);
-      c.fillStyle = '#0b0a12';
+      c.fillStyle = PAL.tint.bg;
       for (let i = 0; i < 24; i++) c.fillRect((i * 67 + 13) % W, (i * 37 + 5) % 150, 1, 1);
       inv.forEach((r, ri) => r.forEach((v, ci) => { if (v) sprite(c, SPR[RT[ri]][fr], Math.round(x0 + ci * PX), Math.round(y0 + ri * PY), RC[ri]); }));
       c.fillStyle = COL.green;
@@ -419,7 +418,7 @@ function invaders() {
 // ───────────────────────── FROGGER ─────────────────────────
 function frogger() {
   // righe: 0 tane, 1-5 fiume, 6 aiuola centrale, 7-11 strada, 12 partenza; sotto la barra del tempo
-  const W = 15, TS = 10, TIME = 30, BAYS = [1, 4, 7, 10, 13], ROAD = '#3a3640';
+  const W = 15, TS = 10, TIME = 30, BAYS = [1, 4, 7, 10, 13], ROAD = PAL.tint.raised;
   const ROADS = [[11, -2.2, 1, 4, COL.red], [10, 2.8, 1, 5, COL.yellow], [9, -1.6, 2, 6, COL.lgrey], [8, 3.6, 1, 6, COL.pink], [7, -1.2, 3, 8, COL.orange]];
   const RIVER = [[5, -1.4, 2, 5, 't'], [4, 1.6, 4, 7, 'l'], [3, 2.6, 6, 10, 'l'], [2, -1.9, 3, 6, 't'], [1, 1.2, 3, 6, 'l']];
   let lanes, fx, fy, best, tm, lvl, lives, ph, pt, cause, filled, face, anim = 0;

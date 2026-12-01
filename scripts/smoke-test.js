@@ -23,6 +23,12 @@ function walk(dir, out = []) {
   return out;
 }
 // il primo stato che la pagina riceve dal flusso degli eventi (quello di /api/state più quello che aggiunge il server)
+// la porta del motore di prova: quella chiesta (1024–65435, mai la 47800 del Platypus vero), se no 47910–47989
+function testPort(want, rnd) {
+  const n = Number(want);
+  if (Number.isInteger(n) && n >= 1024 && n <= 65435 && n !== 47800) return n; // 65435: più in là c'è port + 100
+  return 47910 + Math.floor(rnd * 80);
+}
 function sseFirst(port) {
   return new Promise(resolve => {
     const req = http.get({ host: '127.0.0.1', port, path: '/events' }, res => {
@@ -107,6 +113,24 @@ process.on('exit', code => {
   const i = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'i18n-check.js')], { encoding: 'utf8' });
   ok(i.status === 0, i.stdout.trim());
 
+  // UI-BUG-9: una prova asincrona lanciata da sola non deve uscire con 0 a metà (aspettando un timer con unref)
+  {
+    console.log('prove lanciate da sole');
+    const guard = JSON.stringify(path.join(__dirname, 'test-guard.js'));
+    const alone = body => spawnSync(process.execPath, ['-e', `const done = require(${guard}).untilTheEnd('prova', 400); ${body}`], { encoding: 'utf8', timeout: 20000 });
+    const hung = alone('new Promise(() => {}).then(done);'); // non arriva mai: allo scadere del tempo massimo è un errore
+    const half = alone('new Promise(r => setTimeout(r, 50).unref()).then(() => { done(); process.exit(0); });');
+    const bare = spawnSync(process.execPath, ['-e', 'new Promise(r => setTimeout(r, 50).unref()).then(() => console.log("fine"));'], { encoding: 'utf8' });
+    ok(bare.status === 0 && !/fine/.test(bare.stdout), 'da sola, senza guardia: Node esce con 0 prima della fine (il falso verde di UI-BUG-9)');
+    ok(half.status === 0, 'da sola, con la guardia: un timer con unref viene aspettato e la prova arriva in fondo');
+    ok(hung.status === 1 && /fermate prima della fine/.test(hung.stderr), 'da sola, con la guardia: una promessa che non arriva mai è un errore, non un verde');
+    const asyncAlone = fs.readdirSync(__dirname).filter(n => /^(unit-|store-conformance).*\.js$/.test(n)).filter(n => {
+      const t = fs.readFileSync(path.join(__dirname, n), 'utf8');
+      return /require\.main === module/.test(t) && /^async function run\(/m.test(t) && !/untilTheEnd\(/.test(t);
+    });
+    ok(!asyncAlone.length, 'tutte le prove asincrone che si lanciano da sole usano la guardia' + (asyncAlone.length ? ': mancano ' + asyncAlone.join(', ') : ''));
+  }
+
   require('./unit-test').run(ok);
   require('./unit-claudemd').run(ok);
   require('./unit-surprise').run(ok);
@@ -117,6 +141,32 @@ process.on('exit', code => {
   require('./unit-patch').run(ok); // 2.16: le differenze dello stato sullo stream /events
   require('./unit-compare').run(ok); // 2.16 (P6): il confronto del job CI con i numeri di riferimento
   await require('./unit-power').run(ok); // 2.16 (P5): batteria dai due gusci, stesso officeApp
+  // 2.17 (V6): il meteo non mostra mai il messaggio grezzo di un errore (come V-7). Il fetch è finto: nessuna rete.
+  {
+    console.log('meteo: errori');
+    const { Weather } = require('../src/core/weather');
+    const i18n = require('../src/i18n');
+    const tryWith = async (lang, fetchFn) => {
+      const prev = i18n.getLang(); i18n.setLang(lang);
+      const state = { settings: { weatherCity: 'Roma' }, weather: null, touch() {} };
+      try { await new Weather(state, { fetch: fetchFn }).refresh(true); } finally { i18n.setLang(prev); }
+      return state.weather || {};
+    };
+    const http = code => async () => ({ ok: false, status: code, json: async () => ({}) });
+    const it429 = await tryWith('it', http(429)), en429 = await tryWith('en', http(429));
+    ok(it429.error === 'Il servizio meteo ha risposto con un errore (429)' && en429.error === 'The weather service answered with an error (429)' && it429.kind === 'unknown',
+      `meteo: un errore HTTP arriva tradotto, non come "HTTP 429" («${it429.error}» / «${en429.error}»)`);
+    const down = await tryWith('en', async () => { throw new TypeError('fetch failed'); });
+    const junk = await tryWith('en', async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token < in JSON at position 0'); } }));
+    const none = await tryWith('en', async () => ({ ok: true, json: async () => ({ results: [] }) }));
+    ok(down.error === 'Weather service unreachable' && junk.error === 'Weather service unreachable' && none.error === 'City not found',
+      `meteo: rete assente o risposta illeggibile → "non raggiungibile"; città sconosciuta → il suo testo («${junk.error}», «${none.error}»)`);
+    const fine = await tryWith('en', async url => ({ ok: true, json: async () => (/geocoding/.test(url) ? { results: [{ latitude: 41.9, longitude: 12.5, name: 'Roma', country_code: 'IT' }] } : { current: { temperature_2m: 18, weather_code: 61, is_day: 1, wind_speed_10m: 5 } }) }));
+    ok(!fine.error && fine.kind === 'rain' && fine.city === 'Roma (IT)', 'meteo: con una risposta buona il meteo c\'è (pioggia a Roma)');
+  }
+  require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
+  require('./unit-mini').run(ok); // 2.17 (V6): la mini di Electron torna com'era (R3-1, R3-2)
+  require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -154,12 +204,16 @@ process.on('exit', code => {
   const { startCore } = require(path.join(ROOT, 'src', 'core'));
   // il significato resta lessicale, anche se su questo computer gira un Ollama: i numeri delle prove non cambiano
   fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf' }));
-  const port = 47900 + Math.floor(Math.random() * 90);
+  // PLATYPUS_TEST_PORT: la porta la sceglie chi lancia le prove; se no una a caso fuori da 47900–47909, che sono del giro
+  // (scripts/tour.js) e dei membri della squadra in parallelo
+  const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
   const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
   await core.ready;
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
+  ok(testPort('47907', 0) === 47907 && testPort(undefined, 0) === 47910 && testPort('', 0.999) === 47989 && testPort('47800', 0) === 47910 && testPort('boh', 0.5) === 47950,
+    'prove: la porta è PLATYPUS_TEST_PORT quando è data, se no una fuori da 47900–47909 (il giro) e mai la 47800');
   ok(st.sessions.length >= 4, `demo: ${st.sessions.length} piani, ${st.sessions.reduce((a, s) => a + s.subs.length, 0)} sottoagenti`);
   // 2.14 (R10): le quattro scene della paura sul piano di isms-docs, recitate in velocità; nessun comando vero.
   // Va guardata subito: a scala 0.02 un giro dura ~1 s e ricomincia ogni 4,8 s; più tardi si cadrebbe nel giro dopo
@@ -730,6 +784,11 @@ process.on('exit', code => {
   const head = await new Promise(resolve => { http.get({ host: '127.0.0.1', port, path: '/' }, res => { res.resume(); resolve(res.headers); }).on('error', () => resolve({})); });
   const csp = head['content-security-policy'] || '';
   ok(/script-src 'self'(;|$)/.test(csp) && /frame-ancestors 'none'/.test(csp) && head['x-frame-options'] === 'DENY' && head['x-content-type-options'] === 'nosniff', 'pagina dell\'ufficio: CSP con script solo dal server, niente iframe, nosniff');
+  // SEC-XSS-3: niente 'unsafe-inline' (né 'unsafe-eval') da nessuna parte, stili solo dai fogli del server; vale per / e per /report
+  const headR = await new Promise(resolve => { http.get({ host: '127.0.0.1', port, path: '/report' }, res => { res.resume(); resolve(res.headers); }).on('error', () => resolve({})); });
+  const cspR = headR['content-security-policy'] || '';
+  const strict = c => /(^|;\s*)style-src 'self'(;|$)/.test(c) && !/unsafe-inline|unsafe-eval/.test(c) && /(^|;\s*)default-src 'self'(;|$)/.test(c);
+  ok(strict(csp) && strict(cspR) && cspR === csp, `CSP di / e di /report: style-src 'self', nessun 'unsafe-inline' (SEC-XSS-3) → ${(/style-src[^;]*/.exec(csp) || ['manca'])[0]}`);
   const inline = fs.readdirSync(path.join(ROOT, 'renderer')).filter(f => f.endsWith('.html')).filter(f => /<script(?![^>]*\ssrc=)[^>]*>/i.test(fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8')) || / on[a-z]+=["']/i.test(fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8')));
   ok(!inline.length, 'nessuno script in linea nelle pagine (la CSP li bloccherebbe)' + (inline.length ? ': ' + inline.join(', ') : ''));
   // una cartella accanto a renderer/ con lo stesso inizio del nome non si serve
@@ -747,7 +806,13 @@ process.on('exit', code => {
   ok(malformed.status === 400 && stillUp.status === 200, `URL malformato (GET /%) → ${malformed.status}, il server risponde ancora → ${stillUp.status}`);
   // C3 · la demo finisce: il suo registro di feedback si svuota e i suoi messaggi non aspettano più un esito
   const p1Cwd = p1 && p1.cwd;
+  // UI-BUG-5 (2.17): spenta la demo, la striscia in basso non tiene le sue righe; quelle delle sessioni vere restano
+  const realLog = core.state.log.filter(l => !/^demo-/.test(l.session || '')).length;
+  const demoLog = core.state.log.length - realLog, logBefore = JSON.parse((await get(port, '/api/state')).body).log;
   core.demo.stop();
+  const logAfter = JSON.parse((await get(port, '/api/state')).body).log;
+  ok(demoLog > 0 && logBefore.some(l => /^demo-/.test(l.session || '')) && !logAfter.some(l => /^demo-/.test(l.session || '')) && !core.state.log.some(l => /^demo-/.test(l.session || '')) && core.state.log.length === realLog,
+    `demo spenta: le sue ${demoLog} righe escono dal registro della striscia, le ${realLog} delle sessioni vere restano`);
   const dAfter = p1Cwd ? JSON.parse((await get(port, '/api/feedback/log?cwd=' + encodeURIComponent(p1Cwd))).body) : {};
   ok(dAfter.ok && dAfter.demo === false && dAfter.entries.length === 0 && ![...core.feedbackPending.values()].some(p => /^demo-/.test(p.entry.sid)) && !core.feedbackSaid().some(x => /^demo-/.test(x.sid)), 'demo spenta: niente più righe di feedback della demo, né in attesa né nei fumetti');
   const drAfter = JSON.parse((await get(port, '/api/report')).body);

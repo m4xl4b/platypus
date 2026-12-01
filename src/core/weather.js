@@ -7,6 +7,9 @@ const { tr } = require('../i18n');
 
 const REFRESH_MS = 30 * 60 * 1000;
 
+// un errore con un testo nostro, già tradotto: è l'unico che arriva alle opzioni così com'è
+function shown(text) { const e = new Error(text); e.shown = true; return e; }
+
 function kindOf(code) {
   if (code == null) return 'unknown';
   if (code === 0) return 'clear';
@@ -40,7 +43,7 @@ class Weather {
     const to = setTimeout(() => ctrl.abort(), 8000);
     try {
       const r = await this.fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'Platypus' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) throw shown(tr('Il servizio meteo ha risposto con un errore ({code})', { code: r.status }));
       return await r.json();
     } finally { clearTimeout(to); }
   }
@@ -58,15 +61,17 @@ class Weather {
       if (changed || !this.geo) {
         const g = await this.getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=it&format=json&name=' + encodeURIComponent(city));
         const r = g && g.results && g.results[0];
-        if (!r) throw new Error(tr('Città non trovata'));
+        if (!r) throw shown(tr('Città non trovata'));
         this.geo = { city, lat: r.latitude, lon: r.longitude, name: r.name + (r.country_code ? ' (' + r.country_code + ')' : '') };
       }
       const f = await this.getJson(`https://api.open-meteo.com/v1/forecast?latitude=${this.geo.lat}&longitude=${this.geo.lon}&current=temperature_2m,weather_code,is_day,wind_speed_10m&timezone=auto`);
       const c = f && f.current;
-      if (!c) throw new Error(tr('Risposta senza dati'));
+      if (!c) throw shown(tr('Risposta senza dati'));
       this.state.weather = { city: this.geo.name, temp: c.temperature_2m, code: c.weather_code, kind: kindOf(c.weather_code), wind: c.wind_speed_10m, isDay: !!c.is_day, t: Date.now() };
     } catch (e) {
-      this.state.weather = { city, error: e.name === 'AbortError' || /fetch failed|ENOTFOUND|ECONN/i.test(e.message) ? tr('Meteo non raggiungibile') : e.message, kind: 'unknown', t: Date.now() };
+      // mai il messaggio grezzo di un errore ("HTTP 429", "fetch failed", "Unexpected token…"): è inglese e non dice niente
+      // a chi guarda le opzioni (come V-7). Solo i nostri testi; per tutto il resto "non raggiungibile".
+      this.state.weather = { city, error: e && e.shown ? e.message : tr('Meteo non raggiungibile'), kind: 'unknown', t: Date.now() };
     } finally {
       this.lastCity = city;
       this.busy = false;

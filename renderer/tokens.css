@@ -1,0 +1,82 @@
+/* Platypus — i token dell'interfaccia, in un posto solo (2.17, V3; valori della direzione A «80s rifinito», V4).
+   style.css, arcade.css e report.css usano solo var(--…); i canvas hanno la loro tavolozza in palette.js.
+   scripts/unit-tokens.js fa fallire i test se un colore scritto a mano compare fuori da questi due file.
+   La regola: sedici colori più tre tinte scure, due caratteri a misure fisse, spazi sulla griglia da 8 px,
+   ombre nette senza aloni. Un valore nuovo si aggiunge qui, con un nome che dice a che cosa serve. */
+:root {
+  /* i sedici colori (PICO-8, come C in palette.js) */
+  --black: #000;
+  --navy: #1d2b53;
+  --plum: #7e2553;
+  --dgreen: #008751;
+  --brown: #ab5236;
+  --dgrey: #5f574f;
+  --lgrey: #c2c3c7;
+  --ink: #fff1e8;
+  --red: #ff004d;
+  --orange: #ffa300;
+  --yellow: #ffec27;
+  --green: #00e436;
+  --blue: #29adff;
+  --lav: #83769c;
+  --pink: #ff77a8;
+  --peach: #ffccaa;
+
+  /* le tre tinte scure: fondo dell'app, fondo dei pannelli, parti in rilievo (come PAL.tint in palette.js) */
+  --bg: #0b0a12;
+  --bg1: #1a1629;
+  --bg2: #2e2848;
+
+  /* ruoli */
+  --dim: var(--lgrey);      /* testo secondario: 10:1 sul fondo dei pannelli (il lavanda --lav si fermava a 4:1) */
+  --acc: var(--yellow);     /* il colore del pannello: ogni pannello imposta il suo e tiene il codice dei colori */
+  --acc-ink: var(--black); /* il testo sulla striscia del pannello: nero, chiaro dove il colore è scuro (marrone) */
+  --pad: var(--sp-16);     /* il rientro di un pannello: i più piccoli lo portano a 8 px */
+  --scan: rgba(0,0,0,.2);   /* le righe del monitor CRT */
+  --veil: rgba(0,0,0,.78);  /* il velo dietro una finestra modale (cabinato) */
+  --paper: #fff;            /* solo per la stampa del report */
+
+  /* caratteri: Press Start 2P solo a 8 e 16 px (la sua griglia), VT323 per il testo a 16, 20 e 24 px. Niente sotto 8 px */
+  --fs-8: 8px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --bubble-font: 16px; /* i fumetti: game.js sceglie 16 o 24 secondo la scala del piano */
+  --wb-font: 12px;     /* il testo delle lavagne: segue la scala del piano (game.js), tra 9 e 17 px */
+  --bubble-nm: 8px;    /* il nome nel fumetto e i suoi pulsanti: 8 px, 16 quando il fumetto è a 24 */
+
+  /* spazi: la griglia da 8 px, con le due mezze misure per le cose piccole */
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-8: 8px;
+  --sp-16: 16px;
+  --sp-24: 24px;
+  --sp-32: 32px;
+  --sp-40: 40px;
+
+  /* bordi: 2 px ovunque; 1 px solo per i segni più piccoli di 16 px (pallini, caselle delle lavagne), 4 px per le barre di lato */
+  --bw-1: 1px;
+  --bw-2: 2px;
+  --bw-4: 4px;
+
+  /* ombre: nette, a gradino, senza aloni */
+  --sh-2: 2px 2px 0 var(--black);                             /* targhette, pulsanti nei fumetti */
+  --sh-4: 4px 4px 0 var(--black);                             /* avvisi e fumetti importanti */
+  --sh-panel: 0 0 0 2px var(--black), 6px 6px 0 var(--black); /* la famiglia dei pannelli: contorno nero e un'ombra */
+  --bevel: inset -2px -2px 0 var(--black), inset 2px 2px 0 var(--lav);     /* pulsante in rilievo */
+  --bevel-on: inset -2px -2px 0 var(--orange), inset 2px 2px 0 var(--ink); /* pulsante acceso */
+  --focus: 2px solid var(--yellow);                           /* l'anello del fuoco da tastiera */
+
+  /* misure fisse dei pezzi comuni */
+  --hit: 24px;   /* il lato minimo di un bersaglio da cliccare (pulsante di chiusura) */
+  --bar-h: 32px; /* la barra del titolo */
+
+  /* durate di animazioni e transizioni */
+  --dur-shake: .15s;
+  --dur-doors: .22s;
+  --dur-pop: .5s;
+  --dur-lamp: .7s;
+  --dur-blink: .8s;
+  --dur-slow: 1s;
+  --dur-alert: 1.2s;
+}
