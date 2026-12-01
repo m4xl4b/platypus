@@ -143,7 +143,7 @@ function getSession(sid) {
   return sessionById(sid);
 }
 function floorLabel(s) { return s && s._replay ? 'S' : floorNo(s.id); }
-function money(v) { return v == null ? '—' : aoMoney(v, v >= 100 ? 0 : v >= 10 ? 1 : 2); }
+function money(v) { return v == null ? '—' : aoMoney(v, 2); } // sempre due decimali (UI-I18N-5)
 // numero con la virgola in italiano, con il punto nelle altre lingue
 function dec(x) { return LANG === 'it' ? String(x).replace('.', ',') : String(x); }
 function tokText(n) { return n >= 1e6 ? dec((n / 1e6).toFixed(1)) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n || 0); }
@@ -376,7 +376,7 @@ function renderArchive() {
         `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
         `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
-    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Nessuna sessione trovata in .claude/projects')) + '</div>') +
+    }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
@@ -524,7 +524,7 @@ function boardTabs() {
 function bindBoardTabs() {
   for (const b of $('#board').querySelectorAll('[data-tab]')) b.onclick = () => { boardTab = b.dataset.tab; boardSig = ''; updateBoard(); };
   const r = $('#board').querySelector('[data-do=report]');
-  if (r) r.onclick = () => window.open('/report', '_blank');
+  if (r) r.onclick = () => { window.open('/report', '_blank'); if (isApp) toast(tr('Il report di oggi si apre nel browser del computer.')); }; // UI-FLOW-9
 }
 // mappa contro territorio del piano che stai guardando: chiesta al massimo ogni 10 s (il disco si guarda solo lì)
 const ground = { sid: null, t: 0, busy: false, stale: new Set(), claim: new Map(), bang: new Map(), puzzled: new Set(), seen: new Map() };
@@ -641,6 +641,7 @@ function costsHtml() {
   });
   const sum = d.reduce((t, x) => t + x.total, 0), week = d.slice(-7).reduce((t, x) => t + x.total, 0);
   return `<h2>${tr('COSTI NEL TEMPO')} <span>${tr('ultimi 14 giorni · totale {sum} · ultimi 7 giorni {week}', { sum: money(sum), week: money(week) })}</span></h2>` +
+    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori, o premi D per vedere la demo.')}</p>`) +
     `<svg class="costs" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" role="img" aria-label="${esc(tr('Costi degli ultimi 14 giorni'))}">${svg}</svg>` +
     `<div class="legend2">${top.map((p, k) => `<span><i data-bg="${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i data-bg="${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
     `<div class="foot">${esc(snap && snap.demo && !d.some(x => x.total && !snap.demo) ? tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db (in demo: dati finti).') : tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db.'))}</div>`;
@@ -2919,23 +2920,18 @@ function placeBalloons(items) {
     // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
     let lim = null;
     if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
+    for (const i of order) {
       const [x0, y0] = cands[i];
       const r = { x: Math.max(2, Math.min(maxX - bw - 2, x0)), y: Math.max(2, y0), w: bw, h: bh };
+      // in basso vince sul bordo alto: i pulsanti sono in fondo al fumetto
+      if (lim) { r.x = Math.max(lim.x0 + 2, Math.min(lim.x1 - bw - 2, r.x)); r.y = Math.min(Math.max(lim.y0 + 2, r.y), lim.y1 - bh - 2); }
       const ov = overlap(r);
       const sc = ov + i * 0.5;
       if (sc < bestScore) { bestScore = sc; best = { r, i }; }
       if (ov === 0) { best = { r, i }; break; }
-    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
-    let lim = null;
-    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
-    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
-    let lim = null;
-    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
     }
     c._cand = best.i;
     placed.push(best.r);
-      // in basso vince sul bordo alto: i pulsanti sono in fondo al fumetto
-      if (lim) { r.x = Math.max(lim.x0 + 2, Math.min(lim.x1 - bw - 2, r.x)); r.y = Math.min(Math.max(lim.y0 + 2, r.y), lim.y1 - bh - 2); }
     c.el.style.setProperty('--tail', Math.max(8, Math.min(bw - 10, hx - best.r.x - 4)) + 'px');
     c.el.classList.toggle('below', best.i === 8);
     c.el.classList.toggle('beside', best.i === 3 || best.i === 4);
@@ -3076,6 +3072,7 @@ function updateHud() {
   hs.textContent = on ? 'HOOK ON' : 'HOOK OFF';
   hs.className = on ? 'on' : 'off';
   hs.title = on ? tr('Gli hook di Claude Code sono installati: eventi istantanei.') : tr('Hook non installati: l\'ufficio legge i transcript (va bene lo stesso). Installa gli hook dal menu dell\'icona per i permessi in tempo reale.');
+  if (window.guideHud) guideHud(); // guide.js: hook cliccabili, permessi in attesa, giro guidato al primo avvio
   $('#btn-demo').classList.toggle('on', !!snap.demo);
   $('#btn-balloons').classList.toggle('on', allBalloons);
   $('#btn-follow').classList.toggle('on', follow);
@@ -3091,7 +3088,6 @@ function updateElevator() {
   if (sig === elevSig) return;
   elevSig = sig;
   const cur = viewSid === 'archive' ? '-1' : viewSid === 'replay' ? 'S' : viewSid === 'relax' ? 'R' : viewSid ? floorNo(viewSid) : 'T';
-  if (window.guideHud) guideHud(); // guide.js: hook cliccabili, permessi in attesa, giro guidato al primo avvio
   const el = $('#elevator');
   el.innerHTML = `<div class="disp">${cur}<small>${tr('PIANO')}</small></div>` +
     items.slice().reverse().map((i, j, arr) => (twoWings && (j === 0 || arr[j - 1].wing !== i.wing) ? `<div class="lbl sec">${i.wing === 'cowork' ? 'COWORK' : 'CODE'}</div>` : '') + `<button data-sid="${esc(i.id)}" class="${i.id === viewSid ? 'cur' : ''} ${i.c.wait ? 'wait' : i.al ? 'alert' : ''}" title="${esc(i.p)}"><i data-bg="${i.col}"></i>${i.n}<b>${i.c.agents}</b><small>${esc(i.p)}</small></button>`).join('') +
@@ -3653,6 +3649,7 @@ function toggleSettings() {
     const r = await api('/api/settings', body);
     if (r && r.budgetUSD != null) { snap.settings = r; dress.t = -1e9; toast(tr('Opzioni salvate')); box.hidden = true; boardSig = ''; reconcile(); } else toast(tr('Non sono riuscito a salvare'), false);
   };
+  if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
   box.hidden = false;
 }
 $('#btn-settings').onclick = toggleSettings;
@@ -3668,7 +3665,6 @@ $('#btn-pin').onclick = togglePin;
 $('#btn-min').onclick = () => isApp && window.officeApp.minimize();
 function showMaximized(on) { $('#btn-max').classList.toggle('on', !!on); }
 $('#btn-max').onclick = async () => {
-  if (window.guideOptions) guideOptions(box); // guide.js: collegamento a Claude Code e giro guidato
   if (!isApp || !window.officeApp.toggleMaximize) return;
   if (widgetOn) toggleWidget(false); // dalla mini anche la pagina torna all'ufficio (la shell esce dalla mini da sé)
   showMaximized(await window.officeApp.toggleMaximize());
