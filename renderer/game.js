@@ -2076,15 +2076,33 @@ function drawConfetti() { for (const p of confetti) R(p.x, p.y, p.w, p.w === 2 ?
 function drawNight(t) {
   ctx.fillStyle = PAL.night.dim;
   ctx.fillRect(0, WALL_H, W, H - WALL_H);
-  // lampade da tavolo accese per chi lavora tardi
-  const lit = d => { const o = occupantOf(d); return o && o.phase === 'seated' && o.data && o.data.status !== 'idle'; };
-  const desks = [floor.bossDesk, ...floor.rooms.flatMap(r => r.desks)];
-  for (const d of desks) {
-    if (!lit(d)) continue;
-    ctx.fillStyle = PAL.night.lamp;
-    ctx.beginPath(); ctx.ellipse(d.x + 20, d.top + 22, 30, 18, 0, 0, Math.PI * 2); ctx.fill();
-    R(d.x + 26, d.top + 9, 12, 9, PAL.wash.green);
-  }
+  // lampade da tavolo accese per chi lavora tardi: sopra il buio, così sono loro a tenere la scena
+  drawDeskLights(true);
+}
+
+// ================================================================ luce delle scrivanie
+// «A con le lampade di B» (Max, 2.17): intorno a ogni scrivania occupata da chi lavora una pozza di luce calda sul
+// pavimento, e dal monitor acceso un alone del colore dello stato. Di giorno appena accennate, sotto i mobili; di notte
+// più forti, sopra il buio. Sono rettangoli a gradini (niente sfumature né ellissi: resta pixel art) fatti con i colori
+// di base resi trasparenti (PAL.lamp, PAL.glow). Cinque riempimenti per scrivania accesa e niente che cambi nel tempo:
+// un piano fermo resta fermo, e il cancello dei fotogrammi di 2.16 non si sveglia.
+function deskLightBox(d) { const b = d.room || floor.office; return b ? [b.x, b.y, b.x + b.w, b.y + b.h] : [0, WALL_H, W, H]; }
+function drawDeskLights(night) {
+  const pool = night ? PAL.lamp.night : PAL.lamp.day;
+  const one = d => {
+    const o = occupantOf(d);
+    if (!o || o.phase !== 'seated' || o.fadeOut || !o.data || o.data.status === 'idle') return;
+    const [x0, y0, x1, y1] = deskLightBox(d);
+    // la luce non passa i muri: ogni gradino è tagliato sulla stanza
+    const L = (x, y, w, h) => { const a = Math.max(x, x0), b = Math.max(y, y0), c = Math.min(x + w, x1), e = Math.min(y + h, y1); if (c > a && e > b) ctx.fillRect(a, b, c - a, e - b); };
+    const cx = d.x + 20, cy = d.top + 30;
+    ctx.fillStyle = pool;
+    L(cx - 36, cy - 10, 72, 24); L(cx - 30, cy - 16, 60, 36); L(cx - 20, cy - 22, 40, 48);
+    ctx.fillStyle = (night ? PAL.glowNight : PAL.glow)[o.data.status] || (night ? PAL.glowNight : PAL.glow).working;
+    L(d.x + 18, d.top + 2, 28, 24); L(d.x + 22, d.top + 5, 20, 17);
+  };
+  one(floor.bossDesk);
+  for (const r of floor.rooms) for (const d of r.desks) one(d);
 }
 
 // ================================================================ disegno del piano
@@ -2101,6 +2119,7 @@ function drawFloorScene(t) {
   for (const r of floor.rooms) drawRoomBack(r);
   if (floor.creative) drawCreativeBack(floor.creative, t);
   drawCables(t);
+  if (!isNight()) drawDeskLights(false); // di giorno la luce delle scrivanie sta sul pavimento, sotto mobili e personaggi
   const list = [];
   list.push(...deskDrawables(floor.bossDesk, t));
   for (const r of floor.rooms) for (const d of r.desks) list.push(...deskDrawables(d, t));

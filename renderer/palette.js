@@ -26,7 +26,12 @@ const PAL = {
   shade: { soft: 'rgba(0,0,0,0.2)', mid: 'rgba(0,0,0,0.35)', hard: 'rgba(0,0,0,0.67)' }, // ombre: nero trasparente
   light: { faint: 'rgba(255,241,232,0.13)', soft: 'rgba(255,241,232,0.35)', mid: 'rgba(255,241,232,0.5)', strong: 'rgba(255,241,232,0.7)' }, // riflessi: C.white trasparente
   wash: { green: 'rgba(0,228,54,0.15)', greenStrong: 'rgba(0,228,54,0.35)', lav: 'rgba(131,118,156,0.35)', plum: 'rgba(126,37,83,0.75)' }, // veli di colore
-  night: { dim: 'rgba(11,10,18,0.45)', lamp: 'rgba(255,204,170,0.13)' }, // la notte: il buio sul piano e la luce delle lampade
+  night: { dim: 'rgba(11,10,18,0.45)' }, // la notte: il buio sul piano
+  // La luce delle scrivanie (2.17): C.peach trasparente per la pozza della lampada, a tre gradini che si sommano; il colore
+  // dello stato trasparente per l'alone del monitor, a due gradini. Di giorno accennata, di notte tiene la scena.
+  lamp: { day: 'rgba(255,204,170,0.05)', night: 'rgba(255,204,170,0.1)' },
+  glow: { working: 'rgba(0,228,54,0.07)', writing: 'rgba(0,228,54,0.07)', thinking: 'rgba(255,163,0,0.07)', supervising: 'rgba(41,173,255,0.07)', waiting: 'rgba(255,0,77,0.1)', done: 'rgba(0,228,54,0.07)' },
+  glowNight: { working: 'rgba(0,228,54,0.14)', writing: 'rgba(0,228,54,0.14)', thinking: 'rgba(255,163,0,0.14)', supervising: 'rgba(41,173,255,0.14)', waiting: 'rgba(255,0,77,0.2)', done: 'rgba(0,228,54,0.14)' },
 };
 
 // Colori e larghezze che cambiano con i dati non si scrivono nell'HTML come attributo style (la CSP li vieterà: SEC-XSS-3):
