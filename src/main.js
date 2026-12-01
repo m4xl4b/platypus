@@ -16,7 +16,7 @@ const fs = require('fs');
 }
 const { startCore } = require('./core');
 const autostart = require('./autostart');
-const { fitBounds } = require('./bounds');
+const { fitBounds, keepAsked } = require('./bounds');
 const { createMini } = require('./mini');
 const { isOwnUrl, isExternalUrl } = require('./urls');
 const { tr, trn } = require('./i18n');
@@ -67,9 +67,10 @@ function createWindow() {
   const { screen } = require('electron');
   const areas = [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map(d => d.workArea);
   const b = fitBounds(cfg.bounds || {}, areas);
+  const asked = { width: b.width || 980, height: b.height || 620 };
   win = new BrowserWindow({
-    width: b.width || 980,
-    height: b.height || 620,
+    width: asked.width,
+    height: asked.height,
     // su Wayland la posizione la decide il compositor
     x: WAYLAND ? undefined : b.x, y: WAYLAND ? undefined : b.y,
     minWidth: 380, minHeight: 260,
@@ -89,9 +90,11 @@ function createWindow() {
   win.setAlwaysOnTop(pinState(), 'floating');
   win.loadURL(`http://127.0.0.1:${core.port}/`);
   win.once('ready-to-show', () => win.show());
+  // al 125% la finestra nasce più grande di quanto chiesto: si salva togliendo quella differenza (UI-BUG-8)
+  const toSave = keepAsked(asked, win.getBounds());
   const remember = () => {
     if (mini.isOn() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
-    const nb = mini.exact(win.getBounds()); // appena tornata dalla mini: i limiti di prima, non quelli arrotondati (R3-1)
+    const nb = toSave(mini.exact(win.getBounds())); // appena tornata dalla mini: i limiti di prima, non quelli arrotondati (R3-1)
     // su Wayland x/y valgono sempre 0: teniamo quelli salvati (servono in XWayland/X11)
     cfg.bounds = WAYLAND ? { ...cfg.bounds, width: nb.width, height: nb.height } : nb;
     saveCfg();

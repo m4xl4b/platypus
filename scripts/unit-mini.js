@@ -2,7 +2,7 @@
 'use strict';
 // Prove della modalità mini di Electron (src/mini.js) con una finestra finta: R3-1 (la finestra non cresce a ogni
 // giro, nemmeno se lo schermo arrotonda i pixel) e R3-2 (da ingrandita la striscia è davvero una striscia, e uscendo
-// la finestra torna com'era, ingrandita compresa). La stessa cosa per Tauri è nelle prove Rust di office.rs (mod mini).
+// la finestra torna com'era, ingrandita compresa) e UI-BUG-8 (spostarla non la fa crescere). La stessa cosa per Tauri è nelle prove Rust di office.rs (mod mini).
 // Si può lanciare anche da sola: node scripts/unit-mini.js
 
 const path = require('path');
@@ -117,8 +117,39 @@ function run(ok) {
   // ---- main.js la usa davvero, e non salva la striscia né la finestra ingrandita
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
   ok(/const mini = createMini\(/.test(main) && !/normalBounds|widgetMode/.test(main), 'mini: main.js usa src/mini.js (niente più setBounds(getBounds()) in proprio)');
-  ok(/if \(mini\.isOn\(\) \|\| win\.isMinimized\(\) \|\| win\.isMaximized\(\) \|\| win\.isFullScreen\(\)\) return;\s*const nb = mini\.exact\(win\.getBounds\(\)\)/.test(main),
+  ok(/if \(mini\.isOn\(\) \|\| win\.isMinimized\(\) \|\| win\.isMaximized\(\) \|\| win\.isFullScreen\(\)\) return;\s*const nb = toSave\(mini\.exact\(win\.getBounds\(\)\)\)/.test(main),
     'mini: in config.json non finiscono la striscia né la finestra ingrandita (chiudendo dalla mini resta il posto normale)');
+
+  // ---- UI-BUG-8: al 125% la finestra nasce più grande di quanto chiesto; spostandola a ogni avvio non deve crescere
+  {
+    const { keepAsked } = require(path.join(ROOT, 'src', 'bounds.js'));
+    // la finestra vera: creata con le dimensioni chieste, risulta più grande di un arrotondamento che cambia un po'
+    const born = (asked, i) => ({ x: 100, y: 80, width: asked.width + [6, 4, 6][i % 3], height: asked.height + [4, 5, 3][i % 3] });
+    let cfg = { x: 100, y: 80, width: 1284, height: 800 }, old = { ...cfg };
+    const seen = [];
+    for (let i = 0; i < 20; i++) { // 20 avvii, ognuno con uno spostamento e un giro in mini
+      const asked = { width: cfg.width, height: cfg.height };
+      const w = fakeWindow(born(asked, i), 0), mini = make(w);
+      const toSave = keepAsked(asked, w.getBounds());
+      w.b = { ...w.b, x: 100 + i, y: 80 + i }; // spostata
+      cfg = toSave(mini.exact(w.getBounds()));
+      mini.set(true); mini.set(false);
+      cfg = toSave(mini.exact(w.getBounds()));
+      seen.push(cfg.width + 'x' + cfg.height);
+      const m = born(old, i); old = { x: 0, y: 0, width: m.width, height: m.height }; // com'era prima: si salvava il misurato
+    }
+    ok(seen.every(s => s === '1284x800') && cfg.x === 119 && cfg.y === 99,
+      `finestra (UI-BUG-8): dopo 20 avvii con spostamento si salvano ancora 1284×800 e la posizione nuova (salvando il misurato: ${old.width}×${old.height})`);
+    ok(old.width > 1284 + 80, 'finestra (UI-BUG-8): la prova non è vuota, senza la correzione la finestra finta cresce');
+    const keep = keepAsked({ width: 1284, height: 800 }, { x: 0, y: 0, width: 1290, height: 804 });
+    ok(eq(keep({ x: 5, y: 6, width: 1100, height: 700 }), { x: 5, y: 6, width: 1094, height: 696 }),
+      'finestra (UI-BUG-8): dopo un ridimensionamento a mano si salva la misura che fa rinascere la finestra uguale');
+    const same = keepAsked({ width: 980, height: 620 }, { x: 0, y: 0, width: 980, height: 620 });
+    const far = keepAsked({ width: 3000, height: 620 }, { x: 0, y: 0, width: 2048, height: 620 });
+    ok(eq(same({ x: 1, y: 2, width: 900, height: 600 }), { x: 1, y: 2, width: 900, height: 600 }) && far({ width: 2048, height: 620 }).width === 2048 && keepAsked(null, null)({ width: 7, height: 8 }).width === 7,
+      'finestra (UI-BUG-8): senza differenza (100%) o con una differenza che non è un arrotondamento si salva il misurato');
+    ok(/const toSave = keepAsked\(asked, win\.getBounds\(\)\)/.test(main) && /width: asked\.width,\s*height: asked\.height/.test(main), 'finestra (UI-BUG-8): main.js misura la differenza alla creazione');
+  }
 }
 
 module.exports = { run };
