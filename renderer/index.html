@@ -24,12 +24,12 @@
       <button id="btn-search" title="Cerca su tutti i piani (/)">CERCA</button>
       <button id="btn-mini" title="Modalità mini sempre in primo piano (M)">MINI</button>
       <button id="btn-settings" title="Opzioni: budget, avvisi e personaggi (O)">OPZ</button>
-      <button id="btn-help" title="Aiuto (H)">?</button>
+      <button id="btn-help" title="Aiuto (H)" aria-label="Aiuto (H)">?</button>
       <span class="win">
         <button id="btn-pin" title="Sempre in primo piano (P)">PIN</button>
-        <button id="btn-min" title="Riduci">_</button>
-        <button id="btn-max" title="Tutto schermo / ripristina">[]</button>
-        <button id="btn-close" title="Chiudi">X</button>
+        <button id="btn-min" title="Riduci" aria-label="Riduci">_</button>
+        <button id="btn-max" title="Tutto schermo / ripristina" aria-label="Tutto schermo / ripristina">[]</button>
+        <button id="btn-close" title="Chiudi" aria-label="Chiudi">X</button>
       </span>
     </div>
   </header>
@@ -65,6 +65,7 @@
       <div id="info" hidden></div>
       <div id="roomlist" hidden></div>
       <div id="help" hidden>
+        <header class="phead"><h3>AIUTO</h3><button type="button" class="x" aria-label="Chiudi" title="Chiudi">X</button></header>
         <h2>COMANDI</h2>
         <ul>
           <li><kbd>↑</kbd> <kbd>↓</kbd> cambia piano &nbsp; <kbd>T</kbd> atrio &nbsp; <kbd>1</kbd>…<kbd>9</kbd> vai al piano</li>

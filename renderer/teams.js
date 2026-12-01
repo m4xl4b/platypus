@@ -105,7 +105,7 @@
   function render() {
     const s = window.getSession ? getSession(T.sid) : null;
     const box = el();
-    if (!s) { box.innerHTML = `<span class="x">X</span><p class="dim">${esc(tr('La sessione non c\'è più.'))}</p>`; bindClose(); return; }
+    if (!s) { box.innerHTML = panelHead(`<h3>${esc(tr('SQUADRE'))}</h3>`) + `<p class="dim">${esc(tr('La sessione non c\'è più.'))}</p>`; bindClose(); return; }
     const now = s._replay && typeof replayFrame !== 'undefined' && replayFrame ? replayFrame.vt : Date.now(); // replayFrame è un let di game.js
     const runs = (s.workflows || []).slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     const groups = groupsOf(s);
@@ -120,7 +120,7 @@
       const a = subs.find(x => x.id === id) || (s.main && s.main.id === id ? s.main : null) || subs.find(x => low && ((x.name || '').toLowerCase() === low || String(x.type).toLowerCase() === low));
       return a ? agentName(a) : '';
     };
-    box.innerHTML = `<span class="x" title="${esc(tr('Chiudi'))}">X</span><h3>${esc(tr('SQUADRE · {name}', { name: (window.projName ? projName(s) : s.project) || '' }))}</h3>` +
+    box.innerHTML = panelHead(`<h3>${esc(tr('SQUADRE · {name}', { name: (window.projName ? projName(s) : s.project) || '' }))}</h3>`) +
       `<p class="honest">${esc(tr('Workflow, squadre e messaggi tra agenti di questa sessione, ricostruiti dai transcript.'))}</p><div class="list">` +
       `<h4>${esc(tr('WORKFLOW'))} <span class="dim">${runs.length}</span></h4>` + (runs.length ? runs.map(r => runCard(r, now)).join('') : `<p class="dim">${esc(tr('Nessun workflow in questa sessione.'))}</p>`) +
       `<h4>${esc(tr('SQUADRE E REPARTI'))} <span class="dim">${groups.length}</span></h4>` + (groups.length ? groups.map(groupCard).join('') : `<p class="dim">${esc(tr('Nessuna squadra: i sottoagenti lavorano ognuno per conto suo.'))}</p>`) +

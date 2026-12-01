@@ -75,9 +75,13 @@ function run(ok) {
   for (const m of read('tokens.css').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) tokens[m[1]] = m[2].trim();
   const box = {};
   vm.runInNewContext(read('palette.js') + '\nthis.C = C; this.PAL = PAL; this.applyDyn = applyDyn;', box);
-  const SAME = { black: 'black', navy: 'navy', plum: 'plum', dgreen: 'dgreen', dgrey: 'dgrey', lgrey: 'lgrey', white: 'ink', red: 'red', orange: 'orange', yellow: 'yellow', green: 'green', blue: 'blue', lav: 'dim', pink: 'pink' };
+  const SAME = { black: 'black', navy: 'navy', plum: 'plum', dgreen: 'dgreen', dgrey: 'dgrey', lgrey: 'lgrey', white: 'ink', red: 'red', orange: 'orange', yellow: 'yellow', green: 'green', blue: 'blue', lav: 'lav', pink: 'pink', brown: 'brown', peach: 'peach' };
   const off = Object.entries(SAME).filter(([c, t]) => !box.C[c] || !tokens[t] || hex6(box.C[c]) !== hex6(tokens[t])).map(([c, t]) => `C.${c}/--${t}`);
   ok(off.length === 0, `i colori di base sono gli stessi in palette.js e in tokens.css (${off.length ? off.join(', ') : Object.keys(SAME).length + ' controllati'})`);
+  // le tre tinte scure sono le stesse nei pannelli e nei canvas
+  const TINTS = { bg: 'bg', panel: 'bg1', raised: 'bg2' };
+  const offT = Object.entries(TINTS).filter(([p, k]) => !box.PAL.tint || !tokens[k] || hex6(box.PAL.tint[p]) !== hex6(tokens[k])).map(([p, k]) => `PAL.tint.${p}/--${k}`);
+  ok(offT.length === 0, `le tre tinte scure sono le stesse in palette.js e in tokens.css (${offT.length ? offT.join(', ') : '3 controllate'})`);
   const palN = Object.values(box.PAL).reduce((n, g) => n + Object.keys(g).length, 0);
   ok(Object.keys(box.C).length === 16 && palN > 0 && typeof box.applyDyn === 'function', `palette.js espone C (16 colori), PAL (${palN} colori in ${Object.keys(box.PAL).length} gruppi) e applyDyn`);
 

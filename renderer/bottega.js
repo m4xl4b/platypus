@@ -49,7 +49,7 @@
     try {
       const d = await (await fetch('/api/bottega?' + new URLSearchParams(B.q))).json();
       if (d && d.ok) { B.data = d; render(); if (B.tab === 'feedback') loadFeedback(); if (B.tab === 'history' && !B.hist) loadHistory(); }
-      else el().innerHTML = `<span class="x">X</span><p>${esc(tr('Nessun libro per questo progetto.'))}</p>`, bindClose();
+      else el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))}</h3>`) + `<p>${esc(tr('Nessun libro per questo progetto.'))}</p>`, bindClose();
     } catch {}
   }
   // il registro dei messaggi agli agenti di questo progetto, mandati e in ombra
@@ -289,8 +289,7 @@
   }
   function renderFear() {
     const d = B.data;
-    el().innerHTML = `<span class="x" title="${esc(tr('Chiudi'))}">X</span>` +
-      `<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>` + tabsHtml() +
+    el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>`) + tabsHtml() +
       `<p class="honest">${esc(tr('Le azioni difficili da disfare che gli agenti di questo progetto hanno fatto, con o senza prudenza, e i danni visti dopo. Platypus non è una protezione: riconosce schemi noti e può non vedere quello che non conosce. Ogni giudizio è probabile.'))}</p>` +
       `<div class="list fear">${fearBody()}</div>`;
     bindClose(); bindTabs();
@@ -311,8 +310,7 @@
   }
   function renderHistory() {
     const d = B.data;
-    el().innerHTML = `<span class="x" title="${esc(tr('Chiudi'))}">X</span>` +
-      `<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>` + tabsHtml() +
+    el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>`) + tabsHtml() +
       `<p class="honest">${esc(tr('Come vanno le sessioni di questo progetto nelle ultime 26 settimane: ogni linea è la media per sessione, settimana per settimana. La frase accanto confronta le ultime 4 settimane con le 4 prima.'))}</p>` +
       (B.hist && B.hist.ok && B.hist.metrics ? `<div class="bar"><button data-do="histtable">${esc(B.histTable ? tr('LINEE') : tr('NUMERI'))}</button></div>` : '') +
       `<div class="list hist">${B.hist && B.hist.ok && B.hist.metrics ? findHtml() : ''}${historyBody()}</div><div class="htip" hidden></div>`;
@@ -381,8 +379,7 @@
     const learn = lj && lj.running ? `<span class="prog">${esc(tr('Leggo l\'archivio: {a} di {b}…', { a: lj.done, b: lj.total }))}</span>`
       : `<button data-do="learn" title="${esc(tr('Rilegge le sessioni passate di questo progetto (non quelle aperte) e ne ricava le lezioni'))}">${esc(tr('IMPARA DALL\'ARCHIVIO'))}</button>` +
         (lj ? ` <span class="dim">${esc(lj.error ? tr('Finito, con un errore: {e}', { e: lj.error }) : trn('{n} caso nuovo', '{n} casi nuovi', lj.cases))}</span>` : '');
-    el().innerHTML = `<span class="x" title="${esc(tr('Chiudi'))}">X</span>` +
-      `<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>` +
+    el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>`) +
       tabsHtml() +
       (fbTab
         ? `<p class="honest">${esc(tr('Quello che Platypus ha detto agli agenti di questo progetto, o avrebbe detto («in ombra»). I messaggi partono in inglese: qui li leggi nella lingua dell\'ufficio.'))}</p>`

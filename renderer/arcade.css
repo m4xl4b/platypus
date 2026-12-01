@@ -1,33 +1,33 @@
 /* cabinet arcade (modale) */
 #arcade {
   position: fixed; inset: 0; z-index: 6000; display: flex; align-items: center; justify-content: center;
-  background: var(--shade-78); user-select: none;
+  background: var(--veil); user-select: none;
 }
 #arcade .ac-cab {
-  position: relative; max-width: calc(100% - 20px); padding: var(--sp-10) var(--sp-16) var(--sp-10); text-align: center;
-  background: var(--navy); border: var(--bw-4) solid var(--pink); box-shadow: 0 0 0 3px var(--black), 8px 8px 0 var(--shade-60), 0 0 28px var(--pink-a25);
+  position: relative; max-width: calc(100% - 20px); padding: var(--sp-8) var(--sp-16) var(--sp-8); text-align: center;
+  background: var(--navy); border: var(--bw-4) solid var(--pink); box-shadow: 0 0 0 3px var(--black), 8px 8px 0 var(--black);
 }
 #arcade .ac-mq {
-  font-family: 'PS2P'; font-size: var(--fs-14); color: var(--yellow); background: var(--plum); border: var(--bw-3) solid var(--black); padding: var(--sp-8) var(--sp-40) var(--sp-8) var(--sp-12);
-  margin-bottom: var(--sp-10); text-shadow: 0 0 8px var(--yellow-a70), var(--sh-2); letter-spacing: 1px;
+  font-family: 'PS2P'; font-size: var(--fs-16); color: var(--yellow); background: var(--plum); border: var(--bw-2) solid var(--black); padding: var(--sp-8) var(--sp-40) var(--sp-8) var(--sp-16);
+  margin-bottom: var(--sp-8); text-shadow: var(--sh-2);
 }
 #arcade .ac-x {
-  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: var(--fs-10); cursor: pointer; color: var(--ink);
-  background: var(--red); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-6); line-height: 1;
+  position: absolute; right: 12px; top: 12px; font-family: 'PS2P'; font-size: var(--fs-8); cursor: pointer; color: var(--ink);
+  background: var(--red); border: var(--bw-2) solid var(--black); padding: var(--sp-4) var(--sp-8); line-height: 1;
 }
 #arcade .ac-x:hover { background: var(--pink); }
 #arcade .ac-bez { position: relative; display: inline-block; background: var(--black); border: var(--bw-4) solid var(--dgrey); box-shadow: inset 0 0 0 2px var(--black); line-height: 0; }
 #arcade canvas { display: block; image-rendering: pixelated; background: var(--black); }
 #arcade .ac-msg {
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-12);
-  background: var(--shade-65); line-height: 1.4; text-align: center; padding: var(--sp-8);
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-16);
+  background: var(--veil); line-height: 1.4; text-align: center; padding: var(--sp-8);
 }
 #arcade .ac-msg[hidden] { display: none; }
 #arcade .ac-msg b { font-family: 'PS2P'; font-size: var(--fs-16); color: var(--red); text-shadow: var(--sh-2); font-weight: normal; }
 #arcade .ac-msg span { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--yellow); }
 #arcade .ac-hud {
-  display: flex; justify-content: space-between; gap: var(--sp-12); margin-top: var(--sp-8); font-family: 'PS2P'; font-size: var(--fs-9); color: var(--green);
+  display: flex; justify-content: space-between; gap: var(--sp-16); margin-top: var(--sp-8); font-family: 'PS2P'; font-size: var(--fs-8); color: var(--green);
 }
 #arcade .ac-hud span:nth-child(2) { color: var(--orange); }
 #arcade .ac-hud span:nth-child(3) { color: var(--blue); }
-#arcade .ac-hint { margin-top: var(--sp-6); font-family: 'VT'; font-size: var(--fs-17); color: var(--dim); }
+#arcade .ac-hint { margin-top: var(--sp-8); font-family: 'VT'; font-size: var(--fs-16); color: var(--dim); }
