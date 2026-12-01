@@ -784,6 +784,11 @@ process.on('exit', code => {
   const head = await new Promise(resolve => { http.get({ host: '127.0.0.1', port, path: '/' }, res => { res.resume(); resolve(res.headers); }).on('error', () => resolve({})); });
   const csp = head['content-security-policy'] || '';
   ok(/script-src 'self'(;|$)/.test(csp) && /frame-ancestors 'none'/.test(csp) && head['x-frame-options'] === 'DENY' && head['x-content-type-options'] === 'nosniff', 'pagina dell\'ufficio: CSP con script solo dal server, niente iframe, nosniff');
+  // SEC-XSS-3: niente 'unsafe-inline' (né 'unsafe-eval') da nessuna parte, stili solo dai fogli del server; vale per / e per /report
+  const headR = await new Promise(resolve => { http.get({ host: '127.0.0.1', port, path: '/report' }, res => { res.resume(); resolve(res.headers); }).on('error', () => resolve({})); });
+  const cspR = headR['content-security-policy'] || '';
+  const strict = c => /(^|;\s*)style-src 'self'(;|$)/.test(c) && !/unsafe-inline|unsafe-eval/.test(c) && /(^|;\s*)default-src 'self'(;|$)/.test(c);
+  ok(strict(csp) && strict(cspR) && cspR === csp, `CSP di / e di /report: style-src 'self', nessun 'unsafe-inline' (SEC-XSS-3) → ${(/style-src[^;]*/.exec(csp) || ['manca'])[0]}`);
   const inline = fs.readdirSync(path.join(ROOT, 'renderer')).filter(f => f.endsWith('.html')).filter(f => /<script(?![^>]*\ssrc=)[^>]*>/i.test(fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8')) || / on[a-z]+=["']/i.test(fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8')));
   ok(!inline.length, 'nessuno script in linea nelle pagine (la CSP li bloccherebbe)' + (inline.length ? ': ' + inline.join(', ') : ''));
   // una cartella accanto a renderer/ con lo stesso inizio del nome non si serve
