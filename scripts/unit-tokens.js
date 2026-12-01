@@ -48,6 +48,42 @@ function findInlineStyles(text, file) {
 }
 const hex6 = c => { let h = String(c).trim().toLowerCase().replace('#', ''); if (h.length === 3) h = [...h].map(x => x + x).join(''); return h; };
 
+// I caratteri che un font .woff2 sa disegnare (la sua tabella cmap), senza dipendenze: la cmap non è tra le tabelle
+// che il woff2 trasforma, quindi basta leggere l'elenco delle tabelle e decomprimere (brotli, in Node c'è già).
+function fontChars(file) {
+  const buf = fs.readFileSync(file), n = buf.readUInt16BE(12), tables = [];
+  let p = 48;
+  const b128 = () => { let v = 0; for (let i = 0; i < 5; i++) { const b = buf[p++]; v = (v << 7) | (b & 0x7f); if (!(b & 0x80)) break; } return v >>> 0; };
+  for (let i = 0; i < n; i++) {
+    const flags = buf[p++], idx = flags & 0x3f, ver = flags >> 6;
+    let tag = idx; if (idx === 63) { tag = buf.toString('latin1', p, p + 4); p += 4; } // 0 = cmap, 10 = glyf, 11 = loca
+    let len = b128();
+    if (idx === 10 || idx === 11 ? ver === 0 : ver !== 0) len = b128(); // tabella trasformata: conta la lunghezza nuova
+    tables.push({ tag, len });
+  }
+  const data = require('zlib').brotliDecompressSync(buf.subarray(p, p + buf.readUInt32BE(20)));
+  let off = 0, cmap = null;
+  for (const t of tables) { if (t.tag === 0 || t.tag === 'cmap') cmap = data.subarray(off, off + t.len); off += t.len; }
+  const set = new Set();
+  for (let i = 0; cmap && i < cmap.readUInt16BE(2); i++) {
+    const o = cmap.readUInt32BE(8 + i * 8), fmt = cmap.readUInt16BE(o);
+    if (fmt === 4) {
+      const sx2 = cmap.readUInt16BE(o + 6), endO = o + 14, startO = endO + sx2 + 2, deltaO = startO + sx2, rangeO = deltaO + sx2;
+      for (let s = 0; s < sx2 / 2; s++) {
+        const end = cmap.readUInt16BE(endO + s * 2), start = cmap.readUInt16BE(startO + s * 2), delta = cmap.readInt16BE(deltaO + s * 2), ro = cmap.readUInt16BE(rangeO + s * 2);
+        for (let c = start; c <= end && c < 0xffff; c++) {
+          let g = ro === 0 ? (c + delta) & 0xffff : cmap.readUInt16BE(rangeO + s * 2 + ro + (c - start) * 2);
+          if (ro !== 0 && g) g = (g + delta) & 0xffff;
+          if (g) set.add(c);
+        }
+      }
+    } else if (fmt === 12) {
+      for (let g = 0, ng = cmap.readUInt32BE(o + 12); g < ng; g++) for (let c = cmap.readUInt32BE(o + 16 + g * 12); c <= cmap.readUInt32BE(o + 20 + g * 12); c++) set.add(c);
+    }
+  }
+  return set;
+}
+
 function run(ok) {
   console.log('token di disegno e stili in linea (renderer/)');
   const files = fs.readdirSync(DIR).filter(f => /\.(js|css|html)$/.test(f));
@@ -95,7 +131,18 @@ function run(ok) {
   const before = (html, a, b) => html.indexOf(a) >= 0 && html.indexOf(a) < html.indexOf(b);
   ok(before(index, 'href="tokens.css"', 'href="style.css"') && before(index, 'src="palette.js"', 'src="game.js"') && before(report, 'href="tokens.css"', 'href="report.css"'),
     'index.html e report.html caricano tokens.css prima dei fogli di stile, e palette.js prima di game.js');
+
+  // 6. UI-BUG-11: i due font hanno le lettere accentate dell'italiano, maiuscole comprese. In Press Start 2P a 8 px
+  // «À» è una A più bassa con l'accento dentro la casella (si vede poco, ma c'è: non è un carattere mancante e non
+  // serve un font di riserva).
+  const ACCENTS = 'ÀÈÉÌÒÙàèéìòù';
+  const lack = ['PressStart2P.woff2', 'VT323.woff2'].map(f => {
+    let has; try { has = fontChars(path.join(DIR, 'fonts', f)); } catch (e) { return f + ': ' + e.message; }
+    const no = [...ACCENTS + 'Aa09'].filter(ch => !has.has(ch.codePointAt(0)));
+    return no.length || has.size < 100 ? `${f}: ${no.join('') || 'cmap non letta'}` : '';
+  }).filter(Boolean);
+  ok(lack.length === 0, `i font dei pannelli hanno le lettere accentate dell'italiano, maiuscole comprese (${lack.length ? 'mancano in ' + lack.join('; ') : ACCENTS})`);
 }
 
-module.exports = { run, findColors, findInlineStyles };
+module.exports = { run, findColors, findInlineStyles, fontChars };
 if (require.main === module) { let bad = 0; run((c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; }); process.exit(bad ? 1 : 0); }
