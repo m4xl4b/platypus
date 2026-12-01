@@ -2864,7 +2864,7 @@ async function answerApproval(ap, decision) {
       body: JSON.stringify(ap.demo ? { demo: true, sid: ap.sid, agentId: ap.agentId, decision } : { id: ap.id, decision }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { toast(j.reason || tr('Non sono riuscito a rispondere: usa il terminale.'), false); return; }
-    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito, e non lo chiederà più in questa sessione.') : tr('Consentito.'));
+    toast(decision === 'deny' ? tr('Rifiutato.') : decision === 'always' ? tr('Consentito: per richieste così non lo chiederà più.') : tr('Consentito.'));
     beep(decision === 'deny' ? [330, 220] : [660, 880], 0.06);
   } catch { toast(tr('Ufficio non raggiungibile.'), false); }
 }
@@ -2917,6 +2917,9 @@ function placeBalloons(items) {
       const sc = ov + i * 0.5;
       if (sc < bestScore) { bestScore = sc; best = { r, i }; }
       if (ov === 0) { best = { r, i }; break; }
+    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
+    let lim = null;
+    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
     // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
     let lim = null;
     if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
