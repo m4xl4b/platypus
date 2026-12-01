@@ -875,13 +875,23 @@
     }
     ctx.globalAlpha = 1;
     // etichette dei gruppi di significato, al centro dei loro pezzi presenti
+    // 2.17: le scritte non si coprono più tra loro (una bolla piccola le aveva tutte nello stesso punto): ognuna prende il primo
+    // posto libero scendendo di una riga, e resta dentro il riquadro
     ctx.font = '16px VT, monospace';
+    const placed = [];
+    const label = (s, x, y, col) => {
+      const tw = ctx.measureText(s).width;
+      x = Math.max(2, Math.min(w - tw - 2, x)); y = Math.max(14, Math.min(h - 24, y));
+      for (let k = 0; k < 12 && placed.some(p => x < p[0] + p[2] + 6 && x + tw + 6 > p[0] && Math.abs(y - p[1]) < 16); k++) y += 16;
+      placed.push([x, y, tw]);
+      ctx.fillStyle = PAL.tint.bg; ctx.fillRect(x - 2, y - 12, tw + 4, 16); // una targhetta scura sotto la scritta: si legge anche sopra i punti
+      ctx.fillStyle = col; ctx.fillText(s, x, y);
+    };
     for (const c of m.clusters) {
       const mem = pts.filter(it => !it.forgotten && it.p[8] === c.id);
       if (mem.length < 2) continue;
       const cx = mem.reduce((a, it) => a + it.q[0], 0) / mem.length, cy = mem.reduce((a, it) => a + it.q[1], 0) / mem.length;
-      ctx.fillStyle = CLUSTER_COLS[c.id % CLUSTER_COLS.length];
-      ctx.globalAlpha = 0.9; ctx.fillText(c.label, cx + 6, cy - 6); ctx.globalAlpha = 1;
+      label(c.label, cx + 6, cy - 6, CLUSTER_COLS[c.id % CLUSTER_COLS.length]);
     }
     // la stella polare (e le stelle dei compiti precedenti)
     const goals = m.goals.filter(g => g[0] <= T);
@@ -892,7 +902,7 @@
       const q = proj([g[2] * k, g[3] * k, g[4] * k]);
       const cur = curGoal.get(g[5]) === g;
       drawStarShape(ctx, q[0], q[1], cur ? 9 + Math.sin(t / 300) : 4, cur ? C.yellow : C.dgrey);
-      if (cur && single) { ctx.fillStyle = C.yellow; ctx.font = '16px VT, monospace'; ctx.fillText(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4); }
+      if (cur && single) label(clipText(ctx, g[1], 220), q[0] + 12, q[1] + 4, C.yellow);
     });
     // percentuale di riempimento
     ctx.font = '16px VT, monospace'; ctx.fillStyle = bubCol;
@@ -952,11 +962,16 @@
     ctx.fillStyle = C.yellow; ctx.fillRect(0, y(th.warn), w, y(th.rel) - y(th.warn));
     ctx.fillStyle = C.red; ctx.fillRect(0, y(th.rel), w, y(0) - y(th.rel));
     ctx.globalAlpha = 1;
+    // 2.17: ogni fascia porta il suo nome, non solo il colore (dove è alta abbastanza per una riga)
+    ctx.font = '16px VT, monospace'; ctx.textAlign = 'right';
+    for (const [name, top, bot, col] of [[tr('SULLA ROTTA'), y(1.3), y(th.warn), C.green], [tr('SI ALLONTANA'), y(th.warn), y(th.rel), C.yellow], [tr('ALLA DERIVA'), y(th.rel), y(0), C.pink]])
+      if (bot - top >= 14) { ctx.fillStyle = col; ctx.fillText(name, w - 6, Math.min(bot - 3, top + 13)); }
+    ctx.textAlign = 'left';
     // cambi di compito
     ctx.font = '16px VT, monospace';
     for (const g of m.goals) { if (g[0] > T || g[0] < a) continue; ctx.strokeStyle = C.yellow; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x(g[0]), 0); ctx.lineTo(x(g[0]), h); ctx.stroke(); ctx.setLineDash([]); drawStarShape(ctx, x(g[0]) + 5, 8, 4, C.yellow); }
     // punti grezzi e linea smussata
-    for (const p of al) { ctx.fillStyle = p[6] ? C.red : C.dgrey; ctx.fillRect(x(p[0]) - 1, y(p[1] / p[3]) - 1, 2, 2); }
+    for (const p of al) { ctx.fillStyle = p[6] ? C.red : C.lav; ctx.fillRect(x(p[0]) - 1, y(p[1] / p[3]) - 1, 2, 2); }
     ctx.strokeStyle = C.white; ctx.lineWidth = 2; ctx.beginPath();
     al.forEach((p, i) => { const px = x(p[0]), py = y(p[2] / p[3]); i && al[i - 1][4] === p[4] ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }); // la linea riparte a ogni nuovo compito
     ctx.stroke(); ctx.lineWidth = 1;
