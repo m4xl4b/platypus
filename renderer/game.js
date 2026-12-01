@@ -395,7 +395,7 @@ function renderArchive() {
 
 function drawBasement(t) {
   // cemento, tubi, scaffali con le scatole dell'archivio
-  for (let y = 0; y < H; y += 10) for (let x = 0; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.tint.raised : PAL.tint.panel);
+  for (let y = 0; y < H; y += 10) for (let x = -20; x < W; x += 20) R(x + ((y / 10) % 2) * 10, y, 20, 10, ((x + y) / 10) % 3 ? PAL.tint.raised : PAL.floor.weave); // da -20: le file sfalsate lasciavano blocchi neri sul bordo sinistro (UI-LOOK-P7)
   R(0, 0, W, WALL_H, PAL.tint.panel);
   for (let x = 0; x < W; x += 16) R(x, 0, 1, WALL_H, PAL.tint.bg);
   R(0, 14, W, 4, C.dgrey); R(0, 14, W, 1, C.lav); R(0, 26, W, 3, C.lav);

@@ -708,6 +708,7 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 @media (max-width: 760px) {
   #elevator { flex-basis: 56px; padding: var(--sp-4); }
   #elevator button small { display: none; }
+  #board th, #board td, #archive th, #archive td { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   #elevator button { padding: var(--sp-8) var(--sp-2) var(--sp-8) var(--sp-8); }
   #worldmap .wm-body { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   #teams .ph { grid-template-columns: 1fr 1.4fr auto; } #teams .pc { display: none; }
