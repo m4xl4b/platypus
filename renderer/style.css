@@ -663,6 +663,9 @@ body.widget #titlebar .right > button { display: none !important; }
 body.widget #widget { display: block; flex: 1; padding: var(--sp-8); overflow: hidden; background: var(--bg); }
 #widget .top { display: flex; gap: var(--sp-8); align-items: center; font-family: 'PS2P'; font-size: var(--fs-8); color: var(--dim); margin-bottom: var(--sp-4); flex-wrap: wrap; }
 #widget .top b { color: var(--yellow); }
+#widget .top .wt, #widget .top .wt b { color: var(--red); }
+#widget .it.more { animation: none; }
+#widget .it.more .tx::after { content: ' ›'; }
 #widget .top button { margin-left: auto; padding: var(--sp-4) var(--sp-8); background: var(--yellow); color: var(--black); box-shadow: var(--bevel-on); }
 #widget .it { display: flex; align-items: center; gap: var(--sp-8); line-height: 16px; padding: var(--sp-2) var(--sp-8); margin: var(--sp-2) 0; cursor: pointer; white-space: nowrap; overflow: hidden; border-left: var(--bw-4) solid var(--orange); background: var(--bg1); }
 #widget .it .tx { flex: 1; overflow: hidden; text-overflow: ellipsis; }

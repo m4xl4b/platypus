@@ -3487,9 +3487,17 @@ function renderWidget() {
     }
     for (const al of alertsOf(s)) if (al.kind !== 'wait') items.push({ s, txt: al.text, cls: 'a' });
   }
-  el.innerHTML = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span><button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
-    (items.length ? items.slice(0, 4).map((it, i) => `<div class="it ${it.cls}" data-i="${i}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
+  // 2.17 (UI-BUG-7): nella striscia stanno tre righe. Prima chi aspetta un permesso; il contatore in alto dice quanti aspettano
+  // in tutto, e se le righe non ci stanno tutte l'ultima dice quante ne restano fuori (un clic riapre l'ufficio).
+  items.sort((a, b) => (b.cls === 'w') - (a.cls === 'w'));
+  const nWait = items.filter(it => it.cls === 'w').length;
+  const ROWS = 3, shown = items.length > ROWS ? items.slice(0, ROWS - 1) : items, rest = items.slice(shown.length);
+  const restW = rest.filter(it => it.cls === 'w').length, restA = rest.length - restW;
+  const more = rest.length ? `<div class="it more ${restW ? 'w' : 'a'}"><span class="tx">${esc([restW ? tr('+{n} in attesa', { n: restW }) : '', restA ? trn('+{n} avviso', '+{n} avvisi', restA) : ''].filter(Boolean).join(' · '))}</span></div>` : '';
+  el.innerHTML = `<div class="top"><span>${tr('AGENTI')} <b>${p2(ag)}</b></span><span>${tr('LAVORO')} <b>${p2(busy)}</b></span><span>${tr('COSTO')} <b>${money(cost)}</b></span>${nWait ? `<span class="wt">${tr('ATTESA')} <b>${p2(nWait)}</b></span>` : ''}<button data-do="full" title="${esc(tr('Torna all\'ufficio (M)'))}">${tr('APRI')}</button></div>` +
+    (items.length ? shown.map((it, i) => `<div class="it ${it.cls}" data-i="${i}"><span class="tx">${tr('P{n}', { n: floorNo(it.s.id) })} · ${esc(it.txt)}</span>${it.ap ? askButtons(it.ap) : ''}</div>`).join('') + more : '<div class="it ok">' + tr('Tutto tranquillo in ufficio') + '</div>');
   el.querySelector('[data-do=full]').onclick = () => toggleWidget(false);
+  { const m = el.querySelector('.it.more'); if (m) m.onclick = () => toggleWidget(false); }
   for (const d of el.querySelectorAll('.it[data-i]')) d.onclick = e => {
     const it = items[Number(d.dataset.i)];
     const b = e.target.closest('button[data-d]');
