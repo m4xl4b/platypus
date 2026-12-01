@@ -2816,7 +2816,7 @@ function updateBalloon(c) {
   const bw = c.el.offsetWidth, bh = c.el.offsetHeight;
   // il Nonno che racconta sceglie il posto prima degli agenti al lavoro (la lezione dura poco e deve stargli vicino), ma dopo chi aspetta un tuo OK
   const prio = (focusId === c.id ? 10 : 0) + (c.npc === 'elder' && c.speech ? 4 : 0) + (status === 'waiting' ? 5 : 0) + (c.role === 'boss' ? 3 : c.role === 'manager' ? 2 : 0) + (walking ? 0 : 1);
-  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio };
+  return { c, bw, bh, hx: c.x * scale, top: headTop * scale - bh - 8, prio, ask: !!ap };
 }
 
 // ---- permessi: rispondi dal fumetto (o dalla striscia mini) senza passare dal terminale
@@ -2882,7 +2882,10 @@ function placeBalloons(items) {
   measurePlaced(); // unico punto che usa _rect: le misure servono fresche solo qui
   items.sort((a, b) => b.prio - a.prio || a.c.y - b.c.y);
   const placed = [...labels.values()].filter(e => e.style.display !== 'none').map(e => e._rect).filter(Boolean);
-  const maxX = W * scale, gap = 3;
+  const maxX = W * scale, maxY = H * scale, gap = 3;
+  // chi chiede un permesso resta nella parte di piano che si vede (UI-BUG-3): il rettangolo visibile, nelle coordinate dell'overlay
+  let view = null;
+  const seen = () => { if (!view) { const o = overlay.getBoundingClientRect(), s = stage.getBoundingClientRect(); view = { x0: s.left - o.left, y0: s.top - o.top, x1: s.left - o.left + stage.clientWidth, y1: s.top - o.top + stage.clientHeight }; } return view; };
   // anche i personaggi sono ostacoli: un fumetto non deve coprire la testa o il busto di nessuno, nemmeno del suo
   const bodies = [];
   for (const o of [...chars.values(), ...npcs]) if (o.alpha == null || o.alpha > 0.3) bodies.push({ o, x: (o.x - 7) * scale, y: (o.y - 25) * scale, w: 14 * scale, h: 20 * scale });
@@ -2914,9 +2917,14 @@ function placeBalloons(items) {
       const sc = ov + i * 0.5;
       if (sc < bestScore) { bestScore = sc; best = { r, i }; }
       if (ov === 0) { best = { r, i }; break; }
+    // se la testa di chi chiede è in vista il fumetto sta tutto nella vista, se no almeno dentro il piano (lo trova la striscia di guide.js)
+    let lim = null;
+    if (it.ask) { const v = seen(), hy = top + bh + 8; lim = hx >= v.x0 && hx <= v.x1 && hy >= v.y0 && hy <= v.y1 ? v : { x0: 0, y0: 0, x1: maxX, y1: maxY }; }
     }
     c._cand = best.i;
     placed.push(best.r);
+      // in basso vince sul bordo alto: i pulsanti sono in fondo al fumetto
+      if (lim) { r.x = Math.max(lim.x0 + 2, Math.min(lim.x1 - bw - 2, r.x)); r.y = Math.min(Math.max(lim.y0 + 2, r.y), lim.y1 - bh - 2); }
     c.el.style.setProperty('--tail', Math.max(8, Math.min(bw - 10, hx - best.r.x - 4)) + 'px');
     c.el.classList.toggle('below', best.i === 8);
     c.el.classList.toggle('beside', best.i === 3 || best.i === 4);
