@@ -321,7 +321,7 @@ body.tiny .podlabel small { display: none; }
 #board th, #archive th { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; color: var(--dim); text-align: left; padding: 0 var(--sp-8) var(--sp-8); white-space: nowrap; }
 #board td, #archive td { font-size: var(--fs-20); line-height: 20px; background: var(--bg); padding: var(--sp-4) var(--sp-8); white-space: nowrap; }
 #board td { color: var(--yellow); }
-#board td.num, #archive td.num { color: var(--yellow); text-align: right; }
+#board td.num, #archive td.num { color: var(--yellow); } /* a sinistra, sotto la propria intestazione */
 #board td.num.w { color: var(--red); }
 #board td.fl { font-family: 'PS2P'; font-size: var(--fs-16); color: var(--black); text-align: center; }
 #board td.proj, #archive td.proj { color: var(--ink); width: 30%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -594,6 +594,7 @@ body.tiny .podlabel small { display: none; }
 #bottega .fbrow .oc.unclear b { background: var(--dgrey); color: var(--ink); }
 #bottega .fbsum b { color: var(--yellow); margin-right: var(--sp-8); }
 #bottega .fbsum p { margin: var(--sp-4) 0 0; }
+#bottega .fbsum > div + div { margin-top: var(--sp-4); }
 /* scheda PAURE (2.14, R9): ogni livello ha il suo segno oltre al colore */
 #bottega .fear h4 { margin: var(--sp-16) 0 var(--sp-4); }
 #bottega .lv { background: var(--orange); }
