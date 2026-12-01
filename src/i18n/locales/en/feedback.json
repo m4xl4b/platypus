@@ -7,7 +7,7 @@
   "Hook di feedback: INSTALLATI": "Feedback hooks: INSTALLED",
   "Hook di feedback: non installati": "Feedback hooks: not installed",
   "FEEDBACK AGLI AGENTI": "FEEDBACK TO THE AGENTS",
-  "Platypus può dire all'agente quello che vede (una lezione del Libro, un giro in tondo) attraverso gli hook di Claude Code. Servono hook a parte, che si installano solo da qui e solo dopo la tua conferma.": "Platypus can tell the agent what it sees (a lesson from the Book, a loop) through Claude Code hooks. That takes separate hooks, installed only from here and only after you confirm.",
+  "Platypus può dire all'agente quello che vede (una lezione del Libro, un giro in tondo) attraverso gli hook di Claude Code. Servono hook a parte, che si installano solo da qui e solo dopo la tua conferma.": "Platypus can tell the agent what it sees (a lesson from the Book, a loop) through Claude Code hooks. That needs separate hooks, installed only from here and only after you confirm.",
   "Hook di feedback: installati.": "Feedback hooks: installed.",
   "Hook di feedback: non installati.": "Feedback hooks: not installed.",
   "Da soli non dicono niente all'agente.": "By themselves they say nothing to the agent.",
