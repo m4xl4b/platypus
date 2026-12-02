@@ -609,7 +609,12 @@ process.on('exit', code => {
   ok(fbS.status === 200 && fbSj.hookSpecificOutput.hookEventName === 'SessionStart' && /^Platypus \(project memory\)/.test(fbCtx) && /\n- .*vecchio\.ts.*doesn't exist/.test(fbCtx), 'lezioni a inizio sessione: arrivano in inglese anche con l\'ufficio in italiano → ' + fbS.status + ' «' + fbCtx.split('\n').slice(1, 2).join('') + '»');
   ok(core.feedbackLog.recent(fakeCwd).some(e => e.sid === 'fb-start-1' && e.feature === 'sessionLessons' && e.mode === 'on' && e.event === 'SessionStart'), 'lezioni a inizio sessione: il messaggio resta nel registro del progetto');
   fs.mkdirSync(fakeCwd, { recursive: true });
+  // 2.18, SEC-MD-3: non si ripetono le lezioni che la sezione contiene davvero; una sezione senza quelle lezioni non le spegne
   fs.writeFileSync(fbMd, '# Progetto\n\n<!-- platypus:bottega:start -->\n## Lezioni\n<!-- platypus:bottega:end -->\n');
+  const fbS1b = await fbStart('fb-start-1b');
+  ok(fbS1b.status === 200 && /vecchio\.ts/.test(fbS1b.body), 'lezioni a inizio sessione: una sezione che non le contiene non le spegne → ' + fbS1b.status);
+  const fbPv = JSON.parse((await get(port, '/api/bottega/claudemd?cwd=' + encodeURIComponent(fakeCwd))).body);
+  fs.writeFileSync(fbMd, '# Progetto\n\n<!-- platypus:bottega:start -->\n' + fbPv.markdown + '\n<!-- platypus:bottega:end -->\n');
   const fbS2 = await fbStart('fb-start-2');
   ok(fbS2.status === 204, 'lezioni a inizio sessione: se il CLAUDE.md ha già la sezione non si ripetono → ' + fbS2.status);
   if (fbMdWas) fs.writeFileSync(fbMd, fbMdWas); else fs.rmSync(fbMd, { force: true });

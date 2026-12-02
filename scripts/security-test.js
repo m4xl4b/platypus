@@ -347,6 +347,35 @@ async function lessons(ok) {
       'SEC-PI-1: giro in tondo, il testo dell\'errore non torna all\'agente — «' + (free && free.text) + '»');
     ok(typed && /with the same error \(«TypeError»\) and no edit/.test(typed.text) && !/evilpkg|push to origin/.test(typed.text + (typed.local || '')), 'SEC-PI-1: giro in tondo, dell\'errore resta la classe — «' + (typed && typed.text) + '»');
   }
+  // SEC-MD-3: un CLAUDE.md che cita il marcatore (o porta due marcatori vuoti) non spegne le lezioni di inizio sessione
+  {
+    const bt = core('bottega'), fb = core('feedback'), cm = core('claudemd'), i18n = require(path.join(ROOT, 'src', 'i18n'));
+    core('feedback-rules');
+    const now = Date.now();
+    const L = (kind, key, i) => ({ id: 'md3' + i, kind, key, count: 3, sessions: ['a', 'b'], first: now - 9e6, last: now - 6e4, evidence: [{ sid: 'a', t: now - 6e4, agent: 'CLAUDE', excerpt: '' }], pinned: false, ignored: false, weight: 3, level: 'lesson' });
+    const lessons = [L('ghost-path', 'src/ok.ts', 1), L('flaky-command', 'npm run test:e2e', 2)];
+    const root = tmpDir('md3');
+    const dir = (name, text) => { const d = path.join(root, name); fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'CLAUDE.md'), text); return d; };
+    const section = cwd => (cm.sectionOf ? cm.sectionOf(cwd) : cm.hasSection(cwd));
+    const start = (cwd, ls = lessons) => { const r = fb.decide({ hook_event_name: 'SessionStart', session_id: 'sec-md3', cwd }, { cwd, lessons: () => ls, hasSection: section }); return r ? r.message.text : null; };
+    const S = cm.MARKERS.start, E = cm.MARKERS.end;
+    const quoted = dir('citato', '# Repo\n\nIl marcatore di Platypus è `' + S + '`.\n');
+    const half = dir('meta', '# Repo\n\n' + S + '\n');
+    const twice = dir('doppio', '# Repo\n\nNota: ' + S + ' in mezzo a una riga.\n\n' + S + '\n' + E + '\n');
+    const empty = dir('vuoto', '# Repo\n\n' + S + '\n' + E + '\n');
+    ok(!cm.hasSection(quoted) && !cm.hasSection(half) && !cm.hasSection(twice), 'SEC-MD-3: un marcatore citato, uno solo, o uno in mezzo a una riga non fanno una sezione');
+    ok([quoted, half, twice, empty].every(d => /\n- .*src\/ok\.ts/.test(start(d) || '') && /test:e2e/.test(start(d))), 'SEC-MD-3: le lezioni di inizio sessione arrivano lo stesso, anche con due marcatori vuoti');
+    // la sezione vera: le lezioni che contiene non si ripetono (in qualunque lingua sia scritta); una nuova arriva da sola
+    const real = dir('vero', '# Repo\r\n'), en = dir('inglese', '# Repo\n');
+    const w = cm.upsertSection(path.join(real, 'CLAUDE.md'), bt.renderSection(lessons, 'vero'));
+    cm.upsertSection(path.join(en, 'CLAUDE.md'), i18n.withLang('en', () => bt.renderSection(lessons, 'inglese')));
+    const more = start(real, [...lessons, L('fragile-file', 'src/nuovo.ts', 3)]) || '';
+    ok(w.ok && cm.hasSection(real) && start(real) === null && start(en) === null, 'SEC-MD-3: le lezioni già scritte nella sezione non si ripetono');
+    ok(more.split('\n').length === 2 && /\n- .*src\/nuovo\.ts/.test(more) && !/ok\.ts|e2e/.test(more), 'SEC-MD-3: una lezione che nella sezione non c\'è arriva lo stesso, da sola');
+    const route = fs.readFileSync(path.join(ROOT, 'src', 'core', 'index.js'), 'utf8');
+    ok(/hasSection: cwd => \(s && s\.demo \? false : claudemd\.sectionOf\(cwd\)\)/.test(route), 'SEC-MD-3: il motore passa alla regola il testo della sezione');
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

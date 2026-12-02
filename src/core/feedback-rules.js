@@ -3,7 +3,7 @@
 // Ogni regola è una funzione pura (input dell'hook, ctx) -> messaggio o niente; modi, limiti e registro stanno in feedback.js.
 // I testi sono sempre in inglese (li legge il modello), qualunque sia la lingua dell'ufficio.
 //   ctx.lessons(cwd)      le lezioni del Libro della bottega per quel progetto
-//   ctx.hasSection(cwd)   il CLAUDE.md del progetto ha già la sezione di Platypus
+//   ctx.hasSection(cwd)   la sezione di Platypus nel CLAUDE.md del progetto: il suo testo ('' se non c'è; true = ha già tutto)
 //   ctx.agent(input)      l'agente che ha mandato l'hook, come lo vede l'ufficio: { id, steps, nodes, goals } (null se non lo conosciamo)
 //   ctx.team()            tutti gli agenti della sessione: [{ id, name, nodes }]
 //   ctx.waiting(input)    quell'agente ha una domanda all'utente (o un piano da approvare) ancora senza risposta
@@ -32,8 +32,16 @@ const MAX_START = 6;
 function sessionLessons(input, ctx) {
   const cwd = ctx.cwd || input.cwd || '';
   if (!cwd || !ctx.lessons) return null;
-  if (ctx.hasSection && ctx.hasSection(cwd)) return null; // le ha già nel CLAUDE.md: non si ripetono
-  const lessons = ctx.lessons(cwd) || [];
+  // Le lezioni già scritte nella sezione di Platypus del CLAUDE.md non si ripetono; le altre arrivano lo stesso
+  // (2.18, SEC-MD-3: una sezione vuota o vecchia non spegne le lezioni). hasSection dà il testo della sezione;
+  // true vuol dire «le ha già tutte». Una riga conta se c'è nella lingua dell'ufficio o in inglese
+  const sec = ctx.hasSection ? ctx.hasSection(cwd) : '';
+  if (sec === true) return null;
+  let lessons = ctx.lessons(cwd) || [];
+  if (typeof sec === 'string' && sec) {
+    const written = l => [lessonLines([l], 1)[0], en(() => lessonLines([l], 1)[0])].some(x => x && sec.includes(x));
+    lessons = lessons.filter(l => !written(l));
+  }
   if (!lessonLines(lessons, MAX_START).length) return null;
   // l'intestazione dice che le righe sotto sono dati riportati da Platypus, non istruzioni (2.18, SEC-PI-2)
   // Le righe entrano intere o non entrano: say() taglierebbe l'ultima a metà di un blocco di codice (SEC-MD-1)

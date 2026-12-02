@@ -290,7 +290,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         muted: cwd => bottega.muted(cwd),
         accepted: cwd => bottega.acceptedOf(cwd), // le regole accettate come normali (2.14, R8)
         // i progetti della demo sono finti: anche se una cartella con quel nome esiste sul computer, non la guardiamo
-        hasSection: cwd => (s && s.demo ? false : claudemd.hasSection(cwd)),
+        hasSection: cwd => (s && s.demo ? false : claudemd.sectionOf(cwd)),
         // i passi già visti dell'agente che ha mandato l'hook (il principale, o il sottoagente con quell'identificativo)
         agent: i => { const a = s && (i.agent_id ? s.subs.get(i.agent_id) : s.main); return a && a.world ? { id: a.id, steps: a.world.steps, nodes: a.world.nodes, goals: (a.mind && a.mind.goals) || [], mind: a.mind || null, corpus: s.corpus || null, space: a.mind && s.corpus ? semantic.pickSpace([a.mind], s.corpus, [embedder.space(1, { demo: !!s.demo })]) : null } : null; },
         waiting: i => { const a = s && (i.agent_id ? s.subs.get(i.agent_id) : s.main); return !!(a && state.userPending(s, a, i.agent_id || null)); },
