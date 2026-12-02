@@ -34,7 +34,7 @@ const cases = [
   ['cmd num', ev({ tool_input: { command: 5 } })], ['cmd arr', ev({ tool_input: { command: ['a'] } })], ['cmd obj', ev({ tool_input: { command: { toString: 1 } } })],
   ['file_path obj', ev({ tool_name: 'Write', tool_input: { file_path: { a: 1 } } })], ['file_path arr', ev({ tool_name: 'Edit', tool_input: { file_path: ['x'] } })],
   ['tool_response num', ev({ tool_response: 5 })], ['tool_response arr', ev({ tool_response: [1, null] })], ['tool_response null stdout', ev({ tool_response: { stdout: null, stderr: 5, is_error: 'x' } })],
-  ['ctrl chars', ev({ cwd: '\u0000\u001b[2J‮', tool_input: { command: 'ls\u0000\r\n‮' }, session_id: 'fz\u0000x' })],
+  ['ctrl chars', ev({ cwd: '\u0000\u001b[2J\u202E', tool_input: { command: 'ls\u0000\r\n\u202E' }, session_id: 'fz\u0000x' })],
   ['lone surrogate', ev({ cwd: '\ud800', tool_input: { command: '\udc00x' } })],
   ['neg num', ev({ tool_response: { duration_ms: -1e308, exit_code: -1 }, tool_use_id: 1e999 })],
   ['huge str 1.9MB cmd', ev({ tool_input: { command: 'a'.repeat(1.9e6) } })],

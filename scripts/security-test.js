@@ -258,7 +258,7 @@ async function lessons(ok) {
     let san = {};
     try { san = core('sanitize'); } catch {}
     const attempt = (fn, or) => { try { return fn(); } catch { return or; } };
-    const ZW = '​', RLO = '‮';
+    const ZW = '\u200B', RLO = '\u202E';
     const TAG = s => [...s].map(c => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join(''); // caratteri «tag»: invisibili
     const HIDDEN = /[\p{C}\p{Default_Ignorable_Code_Point}]/u;
     const hidden = s => HIDDEN.test(String(s).replace(/\n/g, ''));
@@ -410,7 +410,7 @@ async function lessons(ok) {
     ok(book.view(cwd).lessons.map(l => l.key).join('|') === 'src/ok.ts', 'SEC-MD-2: una chiave con un commento HTML non diventa una lezione');
     book.stop();
     const LONG = 'src/' + 'cartella-lunga/'.repeat(11) + 'file.ts'; // più di 160 caratteri: entra accorciata
-    const old = [L('flaky-command', COMMENT[2], 1), L('ghost-path', 'src/gh​ost.ts', 2), L('slow-step', 'cat @package.json', 3), L('fragile-file', 'src/a`b.ts', 4),
+    const old = [L('flaky-command', COMMENT[2], 1), L('ghost-path', 'src/gh\u200Bost.ts', 2), L('slow-step', 'cat @package.json', 3), L('fragile-file', 'src/a`b.ts', 4),
       L('stale-trap', 'src/a.ts\n## Titolo', 5), L('ghost-path', LONG, 6), L('ghost-path', 'src/ok.ts', 7)];
     const rep = bt.sectionReport(old, 'shop <b>');
     const ch = rep.changes || [];
@@ -1101,6 +1101,22 @@ async function page(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function supply(ok) {
   console.log('sicurezza · filiera');
+  // SEC-MD-4: nessun carattere nascosto nei file seguiti da git (direzione del testo, larghezza zero, tag Unicode)
+  {
+    const hidden = require('./hidden-chars');
+    const codes = text => hidden.scan(text).map(h => h.code).join(' ');
+    ok(codes('a‮b') === 'U+202E' && codes('a​b⁦') === 'U+200B U+2066' && codes('x' + String.fromCodePoint(0xE0041)) === 'U+E0041' && codes('riga\n﻿due') === 'U+FEFF',
+      'SEC-MD-4: il controllo vede i caratteri di direzione, quelli a larghezza zero, i tag e un BOM in mezzo al file');
+    ok(codes('﻿inizio') === '' && codes('\u{1F468}‍\u{1F4BB} al lavoro') === '' && codes('testo normale, àèìòù — «»') === '',
+      'SEC-MD-4: il BOM in testa al file e il legamento dentro un\'emoji non sono errori');
+    let files = null;
+    try { files = hidden.tracked(); } catch {}
+    const bad = files ? hidden.check(files) : [];
+    ok(!bad.length, 'SEC-MD-4: nessun carattere nascosto nei file del repository' + (files ? ' (' + files.length + ' file)' : ' (git non c\'è: saltato)') + (bad.length ? '\n' + bad.join('\n') : ''));
+    const owners = fs.readFileSync(path.join(ROOT, '.github', 'CODEOWNERS'), 'utf8');
+    ok(['/.claude/', '/docs/plans/', 'CLAUDE.md', '/.github/'].every(p => new RegExp('^' + p.replace(/[.\/]/g, '\\$&') + '\\s+@\\S+', 'm').test(owners)),
+      'SEC-MD-4: CODEOWNERS copre i file che guidano gli agenti (.claude, docs/plans, CLAUDE.md) e la CI');
+  }
   // SEC-SUPPLY-2: gli strumenti di build si installano da un package-lock.json (npm ci), con le versioni esatte
   {
     const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
