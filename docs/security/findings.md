@@ -2,7 +2,7 @@
 
 Risk register of the 2.18 security review, kept the way an ISMS keeps one. Threats and actors are defined in [THREAT_MODEL.md](THREAT_MODEL.md). The plan is [docs/plans/2.18-security-review.md](../plans/2.18-security-review.md).
 
-- **Review state:** S0–S3 done on 2026-11-30, on `dev-2.18-security` (main at 22d6a9b). No fix has been made yet: fixes start at S4, from `main`, after 2.17 is merged; the areas that changed are reviewed again then.
+- **Review state:** S0–S3 done on 2026-11-30, on `dev-2.18-security` (main at 22d6a9b). On 2026-12-02 `main` (2.17.0, d10f2f4, which includes 2.16.0) was merged in and the areas that 2.16 and 2.17 changed were reviewed again (see "Re-review after the merge"); line numbers below are those of the merged code. Fixes (S4) started the same day: each fixed row says so in its status.
 - **How severity is set:** the `verifier` reproduced each proof against a local test instance (port 47900, throwaway home and data folder) or read the code, tried to refute it, and rated likelihood × impact:
   - likelihood: **high** (a web page or a hostile repository, no user action), **medium** (needs a user action or an unusual setting), **low** (needs another local user, or local code);
   - impact: **critical** (code execution, approving permissions, writing hooks or `CLAUDE.md`), **high** (state change or data disclosure across a trust boundary), **medium** (denial of service of the office, limited disclosure), **low** (hardening).
@@ -17,8 +17,8 @@ Risk register of the 2.18 security review, kept the way an ISMS keeps one. Threa
 | Critical | 0 | — |
 | High | 5 | SEC-CMD-2, SEC-CMD-1, SEC-PI-2, SEC-HTTP-1, SEC-HOOK-1 |
 | Medium | 6 | SEC-FUZZ-1, SEC-MD-1, SEC-HTTP-2, SEC-SHELL-1, SEC-SHELL-3, SEC-DATA-3 |
-| Low | 16 | SEC-PI-1, SEC-MD-2, SEC-MD-3, SEC-CMD-3, SEC-SHELL-2, SEC-SHELL-4, SEC-DATA-1, SEC-DATA-2, SEC-DATA-4, SEC-DATA-5, SEC-DATA-6, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SUPPLY-1, SEC-SUPPLY-2, SEC-SUPPLY-3 |
-| Info | 9 | SEC-MD-4, SEC-MD-5, SEC-CMD-4, SEC-HTTP-4, SEC-XSS-1, SEC-XSS-2, SEC-XSS-3, SEC-SUPPLY-4, SEC-SUPPLY-5 |
+| Low | 19 | SEC-PI-1, SEC-MD-2, SEC-MD-3, SEC-CMD-3, SEC-SHELL-2, SEC-SHELL-4, SEC-DATA-1, SEC-DATA-2, SEC-DATA-4, SEC-DATA-5, SEC-DATA-6, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SUPPLY-1, SEC-SUPPLY-2, SEC-SUPPLY-3, SEC-XSS-4, SEC-SHELL-5, SEC-DATA-7 |
+| Info | 11 | SEC-MD-4, SEC-MD-5, SEC-CMD-4, SEC-HTTP-4, SEC-XSS-1, SEC-XSS-2, SEC-XSS-3 (fixed in 2.17), SEC-XSS-5, SEC-SHELL-6, SEC-SUPPLY-4, SEC-SUPPLY-5 |
 
 Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC-HTTP-1. Rejected: none. Not reproduced but confirmed by reading: marked "read" in the proof column.
 
@@ -36,6 +36,21 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | Is the hook command in `settings.json` safe with unusual ports, paths and `CLAUDE_CONFIG_DIR`? | **Yes.** It contains only fixed text and a numeric port; paths only choose which file is written. The risk is who answers on that port (SEC-HOOK-1), not the command text. |
 | Do the Electron and Tauri versions have known advisories? | **No** known advisory for Electron 44.9.3 or Tauri 2.12.7; `npm audit` is clean in the root and in `shells/tauri`. `cargo audit` was not installed, so the transitive crates were not audited (S5 adds it to CI). |
 
+### Re-review after the merge (2026-12-02)
+
+Five reviewers, in parallel, looked only at what 2.16 and 2.17 changed (`git diff 22d6a9b aafce88`). Their notes are under `.review/2.18/s4/` (not tracked).
+
+| Area | Result |
+|---|---|
+| Renderer: design tokens, guided tour, help, permission strip and its Y / E / N keys, mini strip | No HTML or script injection: every new sink is escaped or built from constants. New: **SEC-XSS-4** (low, a held or doubled key can answer a permission nobody read) and **SEC-XSS-5** (info, the mini strip cuts long permission texts). |
+| CSP `style-src 'self'` (SEC-XSS-3) | **Fixed in 2.17 and verified**: no `'unsafe-inline'`, no `style=`, `<style>` or `cssText` in `renderer/`; guarded by `scripts/unit-tokens.js` and by the CSP header test in `scripts/smoke-test.js`. |
+| Shells: power and battery commands, mini-mode bounds | Safe in both shells: the power commands take no arguments, spawn nothing and are reachable only from the office page; mini mode takes a boolean and uses constant sizes. New: **SEC-SHELL-5** (low, Electron trusts the types in the saved window bounds). |
+| VF-10 from 2.17: one `connect-src` violation per load in Tauri | **SEC-SHELL-6** (info): it is Tauri's own IPC trying `fetch()` to its custom protocol before falling back to `postMessage`. It stays blocked on purpose. |
+| Engine: SSE patches (`state-patch.js`), transcript watcher, Stop hook, `PLATYPUS_NO_WSL`, `PLATYPUS_TEST_PORT` | Patches are safe against prototype keys (own-property checks, objects without prototype; proof run). An approval is resolved by id on the engine, so a wrong patch cannot approve another request. The Stop hook reads only the files of its own session id and never a path from the payload (proof run). `PLATYPUS_NO_WSL=1` skips every `wsl.exe` call; `PLATYPUS_TEST_PORT` exists only in the tests. SEC-FUZZ-2 is still there in the rewritten watcher. New: **SEC-DATA-7** (low, a forged hook `cwd` makes the engine look at a network path). |
+| Supply chain and CI | No new finding: Actions still pinned by SHA with `contents: read`, the new perf job has no write token, `npm audit` clean, Electron 44.9.3 and Tauri 2.12.7 unchanged. |
+
+No finding of S3 stopped applying, apart from SEC-XSS-3 (fixed).
+
 ## Fix order for S4
 
 1. **SEC-FUZZ-1** (medium, first because it is cheap and causes a crash loop) — S. A project folder with a prototype name stops the engine.
@@ -44,7 +59,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 4. **SEC-PI-2 with SEC-MD-1 and SEC-MD-2** — M. One sanitiser for lessons and keys, and every value written as a safe code span; write exactly the previewed bytes.
 5. **SEC-HTTP-1 and SEC-HOOK-1** — M/L. Max approved the token on 2026-11-30.
 6. Mediums: SEC-SHELL-3, SEC-DATA-3, SEC-HTTP-2, SEC-SHELL-1 (S each, SHELL-1 identity check M).
-7. Cheap lows, in one pass per file: SEC-PI-1, SEC-MD-3, SEC-DATA-6, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2. SEC-SUPPLY-1..3 and SEC-MD-4 go with S5.
+7. Cheap lows, in one pass per file: SEC-PI-1, SEC-MD-3, SEC-DATA-6, SEC-DATA-1, SEC-DATA-2, SEC-DATA-5, SEC-FUZZ-2, SEC-FUZZ-3, SEC-SHELL-2, SEC-CMD-3, SEC-XSS-1, SEC-XSS-2, and the lows of the re-review: SEC-XSS-4, SEC-SHELL-5, SEC-DATA-7. SEC-SUPPLY-1..3 and SEC-MD-4 go with S5.
 
 ## Decisions for Max
 
@@ -97,7 +112,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 | Field | Value |
 |---|---|
-| Area / where | `src/core/index.js` request checks (~723–739); `/api/approve` (~566), `/api/settings` (~661), `/api/feedback/hooks` (~585), `/api/bottega/claudemd` (~596), `/api/store` (~604), `/api/focus`, `/api/resume`, `/api/open-folder` (~700–717); all GET routes |
+| Area / where | `src/core/index.js` request checks (749–759); `/api/approve` (~591) and the other POST routes of `handlePost` (`/api/settings`, `/api/feedback/hooks`, `/api/bottega/claudemd`, `/api/store`, `/api/focus`, `/api/resume`, `/api/open-folder`); all GET routes and `/events` (~771) |
 | Actor | X3 another local user (in scope); X4 a process of the same user (out of scope for the threat, in scope for the token decision) |
 | Likelihood × impact | low × critical → **high** |
 | Description | Requests without an `Origin` header are accepted on purpose (the hooks send none), so any local principal can read the state, answer a pending permission with "allow", change the options, install the feedback hooks, write a `CLAUDE.md` with the user's rights, export the history and trigger focus, resume and open-folder. On Windows the loopback interface is shared by every logged-on user. Browsers are blocked (see the answers above). |
@@ -159,7 +174,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 | Field | Value |
 |---|---|
-| Area / where | `shells/tauri/src-tauri/src/engine.rs` `probe()` (~117–150); `tray.rs` (menu "folder") → `open_path(base)`; `office.rs` (window and capability for that origin) |
+| Area / where | `shells/tauri/src-tauri/src/engine.rs` `probe()` (117); `tray.rs:272–275` (menu "folder") → `open_path(base)`; `office.rs` (window and capability for that origin) |
 | Actor | X3 another local user that binds the port first |
 | Likelihood × impact | low × critical → **medium** (needs a click on the tray item; Electron is not affected) |
 | Description | The probe treats any answer to `/api/state` containing `"sessions"` as Platypus, loads that origin and grants it the page commands. The folder path sent on the shell event stream goes unvalidated to the system opener, so a squatter can make "Open the Claude Code folder" launch a program or a UNC path. |
@@ -183,7 +198,7 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 
 | Field | Value |
 |---|---|
-| Area / where | `src/core/state.js:219` (settings clean), `src/core/index.js:138` `scanCowork`, `:181` `scanExtraClaude`, `src/core/sources.js:427` |
+| Area / where | `src/core/state.js` (settings clean), `src/core/index.js:140` `scanCowork`, `:184` `scanExtraClaude`, `src/core/sources.js` `findCoworkBases` |
 | Actor | X3 (through SEC-HTTP-1) |
 | Likelihood × impact | low × high → **medium** |
 | Description | `claudeDirs` and `coworkDirs` are saved verbatim apart from `<>"`; the engine then reads those folders every 90–120 s and walks up to 8000 directories. On Windows a `\\host\share` value makes the system contact that host, normally with automatic NTLM authentication. |
@@ -199,15 +214,18 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | SEC-MD-2 | A lesson can carry an HTML comment into `CLAUDE.md`: GitHub and editor previews hide it, Claude Code reads it (inline comments are not stripped as far as its documentation says) | `bottega.js` `lessonLines()`, `errorPattern()` | low × low | ran (with SEC-MD-1) | Same `mdCode()` as SEC-MD-1; refuse `<!--` in keys (S). In S4 with SEC-PI-2 and SEC-MD-1 (Max, 2026-11-30) | fix · confirmed |
 | SEC-MD-3 | A repository `CLAUDE.md` that quotes the start marker anywhere (even in a code span) makes `hasSection()` true, so Platypus stops sending lessons, scars included, at session start; the export then refuses to write (`markers`) | `claudemd.js:133–145`, `feedback-rules.js:34` | low × low | ran | Use the same on-its-own-line match as `planUpsert()` and require both markers; send the lessons anyway when the section does not contain them (S) | fix · confirmed |
 | SEC-CMD-3 | macOS resume types `cd "<cwd>"` into an interactive shell: `!` history expansion applies | `osint.js` `resumeSession` (macOS) | low × low | read | Single-quote the path (S) | fix · confirmed |
-| SEC-SHELL-2 | Electron has `will-navigate` but no `will-redirect`; IPC handlers do not check the sender frame | `src/main.js:108`, `src/preload.js` | low × low | read | Same rule on `will-redirect`; check `senderFrame.url` (S). Tauri already covers both | fix · confirmed |
+| SEC-SHELL-2 | Electron has `will-navigate` but no `will-redirect`; IPC handlers do not check the sender frame | `src/main.js:114` (`will-navigate`), `:325–333` (IPC handlers, the 2.16 power channel included), `src/preload.js` | low × low | read | Same rule on `will-redirect`; check `senderFrame.url` (S). Tauri already covers both | fix · confirmed |
 | SEC-SHELL-4 | Tauri finds `node` through `PLATYPUS_NODE` or `PATH` and runs from the first ancestor with `src/standalone.js` | `engine.rs` `find_node()`, `repo_root()` | low × low | read | Accept: a planted file needs the user's own write access (out of scope); review 2027-05-31 | accept · **accepted** by Max 2026-11-30, review 2027-05-31 |
 | SEC-DATA-1 | Positional secrets in commands (`vault login <token>`) are stored in the history's command shapes | `history.js:80`, `search.js:20` `cmdShape` | low × low | ran | `scrub()` the shape and drop high-entropy words (S) | fix · confirmed |
 | SEC-DATA-2 | Error text is cut and normalised before the privacy guard scrubs it, so a cut token or e-mail survives | `bottega.js:54`, `store/privacy.js` | low × low | ran | Scrub before slicing (S). Free-text secrets with no known pattern stay by design: accept, documented, review 2027-05-31 | fix + accept · confirmed (fix in S4); free-text part **accepted** by Max 2026-11-30, review 2027-05-31 |
 | SEC-DATA-4 | The Ollama URL may be any loopback port, so embedding texts can be posted to another local service | `embed/ollama.js:16`, `embed/index.js:143` | low × low | ran | Accept only a server that answers `/api/tags` like Ollama (S) | fix · confirmed |
 | SEC-DATA-5 | "Forget" leaves the embedding cache, and a live session re-creates the project row | `history.js:190`, `embed/index.js:370` | low × low | ran | Clear the cache in forget; say in the confirmation that a live transcript re-creates it (S) | fix · confirmed |
-| SEC-DATA-6 | On Windows the engine reads the transcripts of every Linux user of the running WSL distributions, `root` included, without saying so | `index.js:164–192` | low × low | read | Max decided on 2026-11-30: by default read only the `.claude` of each running distribution's default user (its home from `wsl.exe -d <distro> -e printenv HOME`, 5 s timeout, nothing read if it fails); `/root` only when that user is `root`; a new option, off by default, reads every user as today; options help and docs say what is read. Engine only, so Electron and Tauri both get it; test with the `wsl.exe` stub (S) | fix · confirmed (lead, by reading) |
-| SEC-FUZZ-2 | A transcript line that is valid JSON but not an object (or with fields of the wrong type) drops the rest of that chunk, so a crafted file can hide later events | `sources.js` `readNew` (~240–262) | low × low | ran | Skip non-object lines with a per-line guard; read in capped slices (S). The suspected quadratic cost was refuted (64 MB partial line: 13 ms per read) | mitigate · confirmed |
+| SEC-DATA-6 | On Windows the engine reads the transcripts of every Linux user of the running WSL distributions, `root` included, without saying so | `index.js:166–182` `wslClaudeDirs` | low × low | read | Max decided on 2026-11-30: by default read only the `.claude` of each running distribution's default user (its home from `wsl.exe -d <distro> -e printenv HOME`, 5 s timeout, nothing read if it fails); `/root` only when that user is `root`; a new option, off by default, reads every user as today; options help and docs say what is read. Engine only, so Electron and Tauri both get it; test with the `wsl.exe` stub (S) | fix · confirmed (lead, by reading) |
+| SEC-FUZZ-2 | A transcript line that is valid JSON but not an object (or with fields of the wrong type) drops the rest of that chunk, so a crafted file can hide later events | `sources.js` `readNew` (299–345), `accountPrefix` (292); still there after the 2.16 rewrite of the watcher, and later growth is read in one uncapped buffer (322) | low × low | ran | Skip non-object lines with a per-line guard; read in capped slices (S). The suspected quadratic cost was refuted (64 MB partial line: 13 ms per read) | mitigate · confirmed |
 | SEC-FUZZ-3 | Quadratic regexes in `scrub()`/`excerpt()` and `errorPattern` (10k chars ≈ 0.2–0.3 s, 100k > 6 s); two callers pass uncapped input: the subagent type in `history.recordStep` and a `git tag` name in the daily releases (20k chars ≈ 1 s of blocked engine) | `store/privacy.js`, `bottega.js:54`, `history.js` | low × medium | ran | Cap the input inside `scrub()`, `excerpt()` and `errorPattern` (S) | fix · confirmed |
+| SEC-XSS-4 | The Y / E / N keys of the permission strip (2.17) have no guard against key repeat: the first press on a request that is off screen only jumps to it, and the next press answers it, so a held or doubled Y can allow a permission nobody read; a request that arrives just before the keypress can be answered instead of the one on screen | `renderer/guide.js:477–529` | low × high → low (needs the user's own keypress at the wrong moment; "always" already asks for a confirmation) | read | Ignore repeated keydown events and require a short pause between the jump, or the arrival of a new request, and the answer (S) | fix · new (re-review 2026-12-02) |
+| SEC-SHELL-5 | Electron merges the saved window bounds from `config.json` without checking types; a non-numeric size reaches `new BrowserWindow` (probably an error at every start). Tauri is not affected (typed bounds) | `src/main.js:56` `loadCfg`, `src/bounds.js` `fitBounds` | low × low (needs write access to the data folder) | read, unproven | Keep only finite numbers in `fitBounds`, fall back to the defaults (S) | fix · new (re-review 2026-12-02) |
+| SEC-DATA-7 | For a session the engine does not know, the feedback hook takes `cwd` from the payload and looks for `<cwd>/CLAUDE.md`; a forged hook can point it at a network path, with no click (on Windows that contacts the host) | `index.js:292–301`, `feedback-rules.js:34`, `claudemd.js:133` | low × medium | read (the network case was not run: it would contact a host) | Closed for other users by the token of SEC-HTTP-1; also refuse UNC and `\?` folders from hook payloads, with the same check as SEC-SHELL-3 (S) | fix · new (re-review 2026-12-02) |
 | SEC-SUPPLY-1 | No Dependabot for npm, cargo and Actions | `.github/` | low × low | read | `dependabot.yml` (S5) | fix in S5 · confirmed |
 | SEC-SUPPLY-2 | `dist:tools` pins electron-builder and resedit but not their dependencies | `package.json` | low × low | read | Small lockfile for the build tools, `npm ci` (S/M) | fix in S5 · confirmed |
 | SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). Max decided on 2026-11-30: yes, in S5 | fix in S5 · confirmed |
@@ -219,15 +237,18 @@ Merged: SEC-PI-3 and SEC-PI-4 into SEC-PI-2; SEC-HTTP-3 into SEC-SHELL-3 and SEC
 | SEC-MD-4 | Markdown that steers agents is tracked in the repository (`.claude/agents/*.md` since S0, `docs/plans/*.md`) with no `CODEOWNERS` and no check for hidden characters: a pull request can change what the review agents are told, or hide text from the reviewer | `.claude/agents/`, `docs/plans/`, `.github/` | `CODEOWNERS` for `.claude/`, `docs/plans/` and any future `CLAUDE.md`; a CI step that fails on bidi, zero-width and tag characters in tracked text files (S5) | mitigate in S5 · confirmed |
 | SEC-MD-5 | Markdown is never rendered as HTML: the `CLAUDE.md` preview is escaped inside `<pre>`, plan titles and steps (`state.js` `parsePlan`) go through `esc()`, plan files are read only as `.md` under `.claude*/plans/` and at most 256 KB | `renderer/bottega.js:395`, `renderer/game.js:1712`, `state.js:22–40` | Keep it that way: any future Markdown renderer must be a sanitising one, behind the CSP | none · confirmed |
 | SEC-CMD-4 | `scripts/shortcut.js` has the same quoting helper as SEC-CMD-1, but only for the install folder the user chose | `scripts/shortcut.js` | Fix together with SEC-CMD-1 | fix · confirmed |
-| SEC-HTTP-4 | No limit on open event streams and pending approvals; bodies parsed as JSON whatever the content type | `index.js` (~737–744) | Prototype keys in settings are ignored (checked). Add limits with the token work | mitigate · confirmed |
-| SEC-XSS-1 | `nosniff` and CSP only on HTML; not on JSON, `/i18n.js` or 404 | `index.js` (~751–760, ~907) | One header helper for every response (S) | mitigate · confirmed |
-| SEC-XSS-2 | `esc()` does not escape `'`; one label printed without `esc()` | `renderer/game.js:73`, `:2930` | No single-quoted attribute and the label is a fixed value today (S) | fix · confirmed |
-| SEC-XSS-3 | CSP keeps `style-src 'unsafe-inline'` for panel styles | `index.js:73` | Only useful after an HTML injection, and none was found. Max chose to fix it in 2.17 (2026-11-30): panel styles move into CSS classes and tokens, inline `style=` attributes go, then the CSP drops `'unsafe-inline'` for styles; a test fails if `style=` comes back in `renderer/` (M) | fix in 2.17 · confirmed |
+| SEC-HTTP-4 | No limit on open event streams and pending approvals; bodies parsed as JSON whatever the content type | `index.js:762` (body cap), `:772` (streams), `:214` (approvals) | Prototype keys in settings are ignored (checked). Add limits with the token work | mitigate · confirmed |
+| SEC-XSS-1 | `nosniff` and CSP only on HTML; not on JSON, `/i18n.js` or 404 | `index.js:566` (`json()`), `:780–787`, `:937–939` | One header helper for every response (S) | mitigate · confirmed |
+| SEC-XSS-2 | `esc()` does not escape `'` | `renderer/game.js:75` and its copies in `bottega.js`, `guide.js`, `teams.js`, `worldmap.js`, `report.js`, `embed-ui.js`, `store-ui.js` | No single-quoted attribute exists today. The label that was printed without `esc()` went away in 2.17 (S) | fix · confirmed |
+| SEC-XSS-3 | CSP keeps `style-src 'unsafe-inline'` for panel styles | `index.js:75` | Only useful after an HTML injection, and none was found. Fixed in 2.17 as Max chose: panel styles are CSS classes and tokens, there is no inline `style=`, and the CSP says `style-src 'self'`; `scripts/unit-tokens.js` fails if `style=` comes back in `renderer/`, and the smoke test checks the header of `/` and `/report` | fix · **verified** 2026-12-02 (re-review: header read on the test instance, `renderer/` searched, both guards run) |
+| SEC-XSS-5 | In the mini strip (2.17) a long permission text is cut to one line, so the end of a command is not visible there; the risk mark is computed on the whole text and the whole text is in the tooltip | `renderer/game.js:3636`, `renderer/style.css:692` | A limit of the design, not an injection; the full office shows the whole text | none · new (re-review 2026-12-02) |
+| SEC-SHELL-6 | VF-10 of 2.17: in Tauri every page load logs one `connect-src` violation. It is Tauri's IPC trying `fetch()` to its custom protocol before falling back to `postMessage`; commands keep working | `tauri.conf.json` (`csp: null`, so the engine's header applies), `index.js:75` | Keep it blocked: allowing the IPC protocol in `connect-src` would only make IPC faster and would widen what a script in the page can reach | none (by design) · new (re-review 2026-12-02, read; unproven without a Tauri run) |
 | SEC-SUPPLY-4 | No real secret in the git history: only test fixtures of the redaction tests | history | — | none · confirmed |
 | SEC-SUPPLY-5 | No company e-mail address in files or commit authors | history, files | — | none · confirmed |
 
 ## Change log
 
+- 2026-12-02 — `main` (2.17.0) merged in; re-review of the areas changed by 2.16 and 2.17. SEC-XSS-3 fixed in 2.17 and verified. New: SEC-XSS-4, SEC-SHELL-5, SEC-DATA-7 (low), SEC-XSS-5, SEC-SHELL-6 (info). Line numbers updated. The register now counts 0 critical, 5 high, 6 medium, 19 low, 11 info.
 - 2026-11-30 — Max decided SEC-SUPPLY-3: pin the ONNX model revision and check its SHA-256, in S5. No decision is open any more.
 - 2026-11-30 — Max decided SEC-DATA-6: skip `root` and the other Linux users by default, fixed in S4.
 - 2026-11-30 — Max decided: SEC-SHELL-4 and the free-text part of SEC-DATA-2 accepted for now (review 2027-05-31); SEC-XSS-3 fixed in 2.17 instead of accepted.
