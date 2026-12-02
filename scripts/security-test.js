@@ -1200,6 +1200,32 @@ async function api(ok) {
         ok(rs.html.status === 200 && rs.html.headers['x-content-type-options'] === 'nosniff' && /default-src 'self'/.test(csp) && /script-src 'self'/.test(csp) && !/default-src 'none'/.test(csp) && rs.html.headers['x-frame-options'] === 'DENY',
           'SEC-XSS-1: la pagina dell\'ufficio tiene la sua politica (solo roba sua), una sola volta');
       }
+      // ---- SEC-DATA-7: la cartella (cwd) che arriva in un hook vale solo se sta su questo computer. Qui le forme che
+      // non toccano la rete (\\?\ e \\.\ su una cartella temporanea); quelle di rete si provano sulla sola funzione,
+      // senza contattare nessuno
+      {
+        const lp = core('localpath.js');
+        const hookDir = lp.hookDir || (() => null);
+        const win = process.platform === 'win32';
+        const pure = [
+          hookDir('\\\\192.0.2.1\\share\\progetto') === false, hookDir('//192.0.2.1/share/progetto') === false, hookDir('\\\\?\\UNC\\192.0.2.1\\share') === false,
+          hookDir('\\\\?\\C:\\progetto') === false, hookDir('\\\\.\\C:\\progetto') === false, hookDir('progetto') === false, hookDir('') === false, hookDir(null) === false, hookDir({}) === false,
+          hookDir(tmp) === true, hookDir('/home/utente/progetto') === true,
+          hookDir('\\\\wsl.localhost\\Ubuntu\\home\\utente\\progetto') === win, hookDir('\\\\wsl$\\Ubuntu\\home\\utente') === win,
+        ];
+        ok(pure.every(Boolean), 'SEC-DATA-7: la cartella di un hook vale se è locale (o dentro WSL, su Windows); di rete, \\\\?\\, relativa o non testo no (' + pure.map(x => (x ? 1 : 0)).join('') + ')');
+        const proj = path.join(tmp, 'progetto-finto');
+        fs.mkdirSync(proj, { recursive: true });
+        const dev = win ? '\\\\?\\' + proj : '//./' + proj.replace(/^\/+/, '');
+        const hook = (p, o) => secret.postHook(port, p, JSON.stringify(o), tmp).catch(e => ({ status: 0, body: e.message }));
+        const a = await hook('/platypus-hook', { hook_event_name: 'UserPromptSubmit', session_id: 'data7-a', cwd: dev, prompt: 'ciao' });
+        const b = await hook('/platypus-hook/feedback', { hook_event_name: 'SessionStart', session_id: 'data7-b', cwd: dev, source: 'startup' });
+        const c = await hook('/platypus-hook/permission', { hook_event_name: 'PreToolUse', session_id: 'data7-c', cwd: dev, tool_name: 'Read', tool_input: { file_path: 'x' } });
+        const good = await hook('/platypus-hook', { hook_event_name: 'UserPromptSubmit', session_id: 'data7-ok', cwd: proj, prompt: 'ciao' });
+        const cw = id => { const s = engine.state.sessions.get(id); return s ? (s.cwd || '') : '(nessuna)'; };
+        ok([a, b, c, good].every(r => r.status === 200 || r.status === 204) && cw('data7-a') === '' && ['', '(nessuna)'].includes(cw('data7-b')) && cw('data7-c') === '' && cw('data7-ok') === proj,
+          'SEC-DATA-7: un hook con una cartella che non è locale è accolto senza la cartella, su tutte le strade degli hook; una cartella locale passa («' + [cw('data7-a'), cw('data7-b'), cw('data7-c')].join('» «') + '» · ' + [a, b, c, good].map(r => r.status).join(' ') + ')');
+      }
       // (le altre voci si aggiungono qui sotto)
     } catch (e) {
       ok(false, 'SEC-HTTP-4 e le altre prove sulle rotte si sono fermate: ' + (e && e.stack || e));

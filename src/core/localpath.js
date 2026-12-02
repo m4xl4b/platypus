@@ -29,9 +29,15 @@ function watchableDir(d) {
   return localPath(s);
 }
 
+// la cartella (cwd) che arriva nel contenuto di un hook (SEC-DATA-7): il motore poi ci cerca il CLAUDE.md e il Libro,
+// quindi deve stare su questo computer, o dentro WSL quando l'ufficio gira su Windows
+function hookDir(d) {
+  return localPath(d) || (typeof d === 'string' && d.length < 500 && process.platform === 'win32' && WSL_UNC.test(d));
+}
+
 // un elenco separato da ";" (o da a capo) senza le voci che non si possono seguire
 function cleanDirList(v) {
   return String(v || '').split(/[;\n]/).map(x => x.trim()).filter(Boolean).filter(watchableDir).join(';');
 }
 
-module.exports = { localPath, watchableDir, cleanDirList, WSL_UNC };
+module.exports = { localPath, watchableDir, cleanDirList, hookDir, WSL_UNC };

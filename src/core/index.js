@@ -58,7 +58,7 @@ const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const osint = require('./osint');
-const { watchableDir } = require('./localpath');
+const { watchableDir, hookDir } = require('./localpath');
 const wsl = require('./wsl');
 const { Stats } = require('./stats');
 const { History } = require('./history');
@@ -572,6 +572,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   async function handlePost(url, body, res, req) {
     let j = {};
     try { j = JSON.parse(body || '{}'); } catch {}
+    // SEC-DATA-7: la cartella scritta in un hook vale solo se sta su questo computer (o in WSL); se no l'hook si accoglie
+    // senza cartella, e il motore non va a guardare in rete
+    if (j && typeof j === 'object' && 'cwd' in j && isHookPath(url.pathname) && !hookDir(j.cwd)) delete j.cwd;
     switch (url.pathname) {
       case hooks.MARK:
       case hooks.LEGACY:
