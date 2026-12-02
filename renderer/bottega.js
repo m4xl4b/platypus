@@ -29,6 +29,18 @@
   // quello che la pulizia ha tolto dalla sezione (2.18, SEC-PI-2): caratteri che non si vedono e lezioni con un nome non sicuro
   const mdCleaned = md => [md.hidden > 0 ? trn('{n} carattere nascosto tolto', '{n} caratteri nascosti tolti', md.hidden) : '',
     md.skipped > 0 ? trn('{n} lezione lasciata fuori: il suo nome non è sicuro', '{n} lezioni lasciate fuori: il loro nome non è sicuro', md.skipped) : ''].filter(Boolean).join(' · ');
+  // e i valori cambiati o lasciati fuori, uno per riga, con il perché (2.18, SEC-MD-2): prima di scrivere si vede che cosa è stato toccato
+  function mdChange(c) {
+    const text = String(c.text || '');
+    if (c.what === 'name') return tr('Nel titolo il nome del progetto è scritto senza simboli (era «{text}»).', { text });
+    if (c.what === 'cut') return tr('Accorciato: «{text}»', { text });
+    if (c.what === 'long') return tr('Lasciata fuori «{text}»: la riga è troppo lunga', { text });
+    const why = {
+      hidden: tr('ha caratteri nascosti'), space: tr('ha un a capo o spazi insoliti'), backtick: tr('ha un accento grave'),
+      import: tr('ha una «@» seguita da un percorso'), comment: tr('ha un commento HTML'), long: tr('è troppo lunga'),
+    }[c.why] || tr('non è sicura');
+    return tr('Lasciata fuori «{text}»: {why}', { text, why });
+  }
   function el() { return $('#bottega'); }
 
   window.openBottega = function (sid, lessonId, opts = {}) {
@@ -397,6 +409,7 @@
       (fbTab ? '' : (B.md ? `<div class="md"><div class="mh">${esc(tr('ANTEPRIMA'))} <span class="dim">${esc(B.md.path)}</span></div>` +
         (B.md.markdown ? `<pre>${esc(B.md.markdown)}</pre>` : `<p class="dim">${esc(WHY_NOT.empty)}</p>`) +
         (mdCleaned(B.md) ? `<p class="dim">${esc(mdCleaned(B.md))}</p>` : '') +
+        (Array.isArray(B.md.changes) ? B.md.changes.map(c => `<p class="dim">${esc(mdChange(c))}</p>`).join('') : '') +
         `<div class="la"><button data-do="copy" ${B.md.markdown ? '' : 'disabled'}>${esc(tr('COPIA'))}</button>` +
         `<button data-do="write" ${B.md.writable ? '' : 'disabled'} title="${esc(B.md.writable ? tr('Scrive la sezione tra i marcatori di Platypus, dopo aver salvato una copia del file') : (WHY_NOT[B.md.reason] || B.md.reason))}">${esc(tr('AGGIUNGI A CLAUDE.MD'))}</button>` +
         `<button data-do="mdclose">${esc(tr('CHIUDI'))}</button></div>` +

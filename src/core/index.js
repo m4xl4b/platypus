@@ -549,12 +549,13 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     const same = [...state.sessions.values()].filter(s => norm(s.cwd) === norm(cwd));
     // il testo, la sua impronta (la scrittura la richiede: si scrive solo quello che l'anteprima ha mostrato) e
     // quanti caratteri nascosti e quante lezioni la pulizia ha lasciato fuori (2.18, SEC-PI-2)
-    const { markdown, sha256, hidden, skipped } = sectionReport(v.lessons, v.name);
+    // changes: i valori che la pulizia ha cambiato o lasciato fuori, uno per uno (SEC-MD-2)
+    const { markdown, sha256, hidden, skipped, changes } = sectionReport(v.lessons, v.name);
     let why = '';
     if (same.some(s => s.demo)) why = 'demo';
     else if (same.some(s => s.kind === 'cowork')) why = 'cowork';
     else { const cw = claudemd.canWrite(cwd); if (!cw.ok) why = cw.reason; }
-    return { cwd, markdown, sha256, hidden, skipped, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
+    return { cwd, markdown, sha256, hidden, skipped, changes, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
   }
 
   function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); }

@@ -15,7 +15,7 @@ const { tr, trn } = require('../i18n');
 const grounding = require('./grounding');
 const surprise = require('./surprise');
 const { isTestCommand } = require('./releases');
-const { clean, cleanInfo, safeKey, errorClass, mdCode, plainName, MAX_KEY } = require('./sanitize');
+const { clean, cleanInfo, safeKey, whyUnsafe, errorClass, mdCode, plainName, MAX_KEY } = require('./sanitize');
 const { digestOf } = require('./claudemd');
 
 const HALF_LIFE = 30 * 86400000;   // il peso si dimezza ogni 30 giorni senza nuovi casi
@@ -508,7 +508,7 @@ const MAX_CLAUDEMD = 8;
 // dell'ufficio, ma non escono. { lines, hidden: caratteri nascosti tolti, skipped: lezioni lasciate fuori }
 // Ogni valore è un blocco di codice Markdown che non si chiude da dentro (mdCode): nei testi i segnaposto non hanno
 // accenti gravi intorno, li mette val() (2.18, SEC-MD-1). Un valore vuoto non dà una riga
-const MAX_VALUE = 160, MAX_LINE = 400;
+const MAX_VALUE = 160, MAX_LINE = 400, MAX_CHANGES = 20;
 const val = x => mdCode(x, MAX_VALUE);
 function lessonReport(lessons, max = MAX_CLAUDEMD) {
   const pick = lessons.filter(l => l && !l.ignored && (l.pinned || l.level === 'lesson'))
@@ -537,16 +537,23 @@ function lessonReport(lessons, max = MAX_CLAUDEMD) {
       default: return val(l.title || l.key);
     }
   };
-  const lines = [];
+  // changes: quello che la pulizia ha cambiato o lasciato fuori, per l'anteprima (2.18, SEC-MD-2):
+  // [{ what: 'skipped' | 'cut' | 'long', why, text }], dove text è la chiave ripulita e accorciata, da mostrare
+  const lines = [], changes = [];
+  const note = (what, why, key) => { if (changes.length < MAX_CHANGES) changes.push({ what, why, text: clean(key, 80) }); };
   let hidden = 0, skipped = 0;
   for (const l of pick) {
-    if (!safeKey(l.key)) { skipped++; hidden += cleanInfo(l.key, MAX_KEY).removed; continue; }
+    const why = whyUnsafe(l.key);
+    if (why) { skipped++; hidden += cleanInfo(l.key, MAX_KEY).removed; note('skipped', why, l.key); continue; }
     if (lines.length >= max) continue;
     // una riga troppo lunga non si taglia (il taglio aprirebbe un blocco di codice): si lascia fuori
     const t = clean(line(l), MAX_LINE * 4);
-    if (t && t.length <= MAX_LINE && !lines.includes(t)) lines.push(t); // due correzioni note con la stessa classe e lo stesso file: una riga sola
+    if (t && t.length > MAX_LINE) { note('long', '', l.key); continue; }
+    if (!t || lines.includes(t)) continue; // due correzioni note con la stessa classe e lo stesso file: una riga sola
+    lines.push(t);
+    if ((l.kind === 'known-fix' ? fixParts(l.key)[1] : l.key).length > MAX_VALUE) note('cut', '', l.key); // il valore è entrato accorciato
   }
-  return { lines, hidden, skipped };
+  return { lines, hidden, skipped, changes };
 }
 function lessonLines(lessons, max = MAX_CLAUDEMD) { return lessonReport(lessons, max).lines; }
 // la sezione con la sua impronta (chi scrive deve scrivere proprio questo testo, vedi claudemd.upsertSection) e con
@@ -555,7 +562,9 @@ function sectionReport(lessons, name) {
   // il nome del progetto sta nel titolo, fuori da un blocco di codice: tiene solo lettere, cifre, spazi, punti e trattini
   const r = lessonReport(lessons), n = { text: plainName(name, 80) || '?', removed: cleanInfo(name, 80).removed };
   const hidden = r.hidden + n.removed;
-  if (!r.lines.length) return { markdown: '', sha256: '', hidden, skipped: r.skipped };
+  // il nome nel titolo non è quello della cartella: l'anteprima lo dice
+  const changes = n.text !== String(name == null ? '' : name) ? [{ what: 'name', why: '', text: clean(name, 80) }, ...r.changes] : r.changes;
+  if (!r.lines.length) return { markdown: '', sha256: '', hidden, skipped: r.skipped, changes };
   const markdown = [
     '## ' + tr('Lezioni della bottega ({name})', { name: n.text }),
     '',
@@ -563,7 +572,7 @@ function sectionReport(lessons, name) {
     '',
     ...r.lines.map(l => '- ' + l),
   ].join('\n');
-  return { markdown, sha256: digestOf(markdown), hidden, skipped: r.skipped };
+  return { markdown, sha256: digestOf(markdown), hidden, skipped: r.skipped, changes };
 }
 function renderSection(lessons, name) { return sectionReport(lessons, name).markdown; }
 

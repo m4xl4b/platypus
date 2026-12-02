@@ -37,13 +37,20 @@ const clean = (text, max) => cleanInfo(text, max).text;
 // in un CLAUDE.md, fuori da un blocco di codice, Claude Code lo legge come un file da importare (2.18, SEC-MD-1).
 // La regola è larga apposta: rifiuta anche un indirizzo come a@b dentro un comando e i pacchetti @gruppo/nome.
 // Più semplice, e sicura; «@» da solo o seguito da altro (git log @{u}) resta buono
-function safeKey(key) {
-  if (typeof key !== 'string' || !key || key.length > MAX_KEY) return false;
-  if (HIDDEN_1.test(key) || key.includes('`')) return false;
-  if (/[^\S ]| {2}|^ | $/.test(key)) return false;
-  if (/@[\p{L}\p{N}_.~\/\\-]/u.test(key)) return false;
-  return true;
+// E senza l'inizio o la fine di un commento HTML («<!--», «-->»): chi guarda il CLAUDE.md su GitHub o in un editor non
+// lo vedrebbe, Claude Code sì (2.18, SEC-MD-2).
+// whyUnsafe dice perché una chiave non va ('' se va bene): l'anteprima lo mostra accanto alla lezione lasciata fuori
+function whyUnsafe(key) {
+  if (typeof key !== 'string' || !key) return 'empty';
+  if (key.length > MAX_KEY) return 'long';
+  if (HIDDEN_1.test(key.replace(/[\n\r\t]/g, ' '))) return 'hidden';
+  if (/[^\S ]| {2}|^ | $/.test(key)) return 'space';
+  if (key.includes('`')) return 'backtick';
+  if (/@[\p{L}\p{N}_.~\/\\-]/u.test(key)) return 'import';
+  if (key.includes('<!--') || key.includes('-->')) return 'comment';
+  return '';
 }
+const safeKey = key => !whyUnsafe(key);
 
 // un valore come blocco di codice Markdown su una riga (CommonMark): pulito, e chiuso tra due file di accenti gravi
 // più lunghe di ogni fila che ha dentro, così da dentro non si può chiudere. Se comincia o finisce con un accento
@@ -71,4 +78,4 @@ function errorClass(pattern) {
   return m ? m[0] : '';
 }
 
-module.exports = { clean, cleanInfo, safeKey, errorClass, mdCode, plainName, MAX_KEY };
+module.exports = { clean, cleanInfo, safeKey, whyUnsafe, errorClass, mdCode, plainName, MAX_KEY };
