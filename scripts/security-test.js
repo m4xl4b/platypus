@@ -1226,6 +1226,24 @@ async function api(ok) {
         ok([a, b, c, good].every(r => r.status === 200 || r.status === 204) && cw('data7-a') === '' && ['', '(nessuna)'].includes(cw('data7-b')) && cw('data7-c') === '' && cw('data7-ok') === proj,
           'SEC-DATA-7: un hook con una cartella che non è locale è accolto senza la cartella, su tutte le strade degli hook; una cartella locale passa («' + [cw('data7-a'), cw('data7-b'), cw('data7-c')].join('» «') + '» · ' + [a, b, c, good].map(r => r.status).join(' ') + ')');
       }
+      // ---- SEC-HTTP-2 dalla rotta: l'esportazione dello storico chiesta all'API, con una sessione valida, verso una
+      // cartella di rete è rifiutata prima di toccare il disco (192.0.2.1 è un indirizzo di prova: non si contatta nessuno,
+      // il rifiuto viene dalla forma del percorso); verso una cartella locale si fa
+      {
+        const nets = ['\\\\192.0.2.1\\share\\fuori', '//192.0.2.1/share/fuori', '\\\\?\\UNC\\192.0.2.1\\share\\fuori'];
+        const t0 = Date.now();
+        const refused = [];
+        for (const dir of nets) refused.push(await call('/api/store', 'POST', { action: 'export', dir }));
+        const ms = Date.now() - t0;
+        const local = path.join(tmp, 'esportazione');
+        const good = await call('/api/store', 'POST', { action: 'export', dir: local });
+        const noSess = await call('/api/store', 'POST', { action: 'export', dir: path.join(tmp, 'senza-sessione') }, { 'X-Platypus-Session': '' });
+        let gj = {};
+        try { gj = JSON.parse(good.body); } catch {}
+        ok(refused.every(r => { try { const j = JSON.parse(r.body); return r.status === 400 && j.ok === false && !!j.reason; } catch { return false; } }) && ms < 2000 &&
+          good.status === 200 && gj.ok !== false && fs.existsSync(local) && noSess.status === 401 && !fs.existsSync(path.join(tmp, 'senza-sessione')),
+          'SEC-HTTP-2: POST /api/store «export» con una cartella di rete è rifiutato subito (' + refused.map(r => r.status).join(' ') + ', ' + ms + ' ms); con una cartella locale si fa (' + good.status + '), senza sessione no (' + noSess.status + ')');
+      }
       // (le altre voci si aggiungono qui sotto)
     } catch (e) {
       ok(false, 'SEC-HTTP-4 e le altre prove sulle rotte si sono fermate: ' + (e && e.stack || e));
