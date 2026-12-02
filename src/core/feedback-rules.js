@@ -19,7 +19,7 @@ const { drift: semanticDrift } = require('./semantic');
 const fearMod = require('./fear');
 const { RULES: RISK_RULES } = require('./risk');
 const { adviceFor } = require('./prudence');
-const { safeKey } = require('./sanitize');
+const { safeKey, errorClass } = require('./sanitize');
 
 const { tr } = i18n;
 const en = fn => i18n.withLang('en', fn);
@@ -149,9 +149,13 @@ function loop(input, ctx) {
   // senza l'identificativo dello strumento non sappiamo se l'ultimo fallimento nello stato è questo: contiamo per difetto
   const n = id ? before + 1 : before;
   if (n < 2) return null;
-  const error = excerpt.length > 120 ? excerpt.slice(0, 119) + '…' : excerpt;
-  return two(() => tr('questo comando è fallito {n} volte di fila con lo stesso errore («{error}») e senza modifiche in mezzo. Cambia qualcosa prima di rilanciarlo, oppure fermati e di\' che cosa ti blocca.', { n, error }),
-    { once: 'loop|' + sig + '|' + pat, about: { kind: 'loop', cmd, pat } });
+  // dell'errore si dice solo la classe («TypeError»), se c'è: il testo della riga viene dall'output di uno strumento e
+  // non si rimanda all'agente come parole di Platypus (2.18, SEC-PI-1). L'agente quella riga l'ha appena letta
+  const error = errorClass(excerpt);
+  return two(() => (error
+    ? tr('questo comando è fallito {n} volte di fila con lo stesso errore («{error}») e senza modifiche in mezzo. Cambia qualcosa prima di rilanciarlo, oppure fermati e di\' che cosa ti blocca.', { n, error })
+    : tr('questo comando è fallito {n} volte di fila con lo stesso errore e senza modifiche in mezzo. Cambia qualcosa prima di rilanciarlo, oppure fermati e di\' che cosa ti blocca.', { n })),
+  { once: 'loop|' + sig + '|' + pat, about: { kind: 'loop', cmd, pat } });
 }
 
 // ---- B4 · memoria non aggiornata: l'agente ha appena modificato un file che un altro agente aveva cambiato dopo la

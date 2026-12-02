@@ -639,7 +639,7 @@ process.on('exit', code => {
   const fbL = await fbLoopIn();
   let fbLj = {}; try { fbLj = JSON.parse(fbL.body); } catch {}
   const fbLt = (fbLj.hookSpecificOutput && fbLj.hookSpecificOutput.additionalContext) || '';
-  ok(fbL.status === 200 && /^Platypus: this command failed 4 times in a row with the same error \(«FAIL src\/a\.test\.ts»\) and no edit in between\./.test(fbLt), 'giro in tondo, acceso: i tentativi di prima vengono dallo stato dell\'ufficio → ' + fbL.status + ' «' + fbLt.slice(0, 80) + '…»');
+  ok(fbL.status === 200 && /^Platypus: this command failed 4 times in a row with the same error and no edit in between\./.test(fbLt) && !/a\.test\.ts/.test(fbLt), 'giro in tondo, acceso: i tentativi di prima vengono dallo stato dell\'ufficio → ' + fbL.status + ' «' + fbLt.slice(0, 80) + '…»');
   ok(core.feedbackLog.recent(fakeCwd).some(e => e.sid === 'bottega-smoke-0001' && e.feature === 'loop' && e.mode === 'on' && e.event === 'PostToolUseFailure'), 'giro in tondo: il messaggio resta nel registro del progetto');
   ok((await fbLoopIn({ tool_use_id: 't6' })).status === 204, 'giro in tondo: lo stesso avviso non torna allo stesso agente');
   core.state.setSettings({ fbLoop: 'off' });

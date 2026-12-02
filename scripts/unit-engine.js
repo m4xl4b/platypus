@@ -1047,7 +1047,7 @@ function loopRuleTests(ok, fb, inp, rules, flaky) {
   const ask = (st, extra = {}) => rules.loop(inp('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'Exit code 1\n' + ERR, tool_use_id: 'tu-now', ...extra }), { now: () => now, agent: () => st });
   // due fallimenti uguali di fila: il secondo è quello dell'hook
   let m = ask(story([test()]));
-  ok(m && /^this command failed 2 times in a row with the same error \(«TypeError: Cannot read properties of undefined \(reading 'total'\)»\) and no edit in between\. Change something/.test(m.text) && m.once && !m.lessonId, 'giro in tondo, secondo fallimento uguale: «' + (m && m.text) + '»');
+  ok(m && /^this command failed 2 times in a row with the same error \(«TypeError»\) and no edit in between\. Change something/.test(m.text) && m.once && !m.lessonId, 'giro in tondo, secondo fallimento uguale: «' + (m && m.text) + '»');
   ok(fb.say(m.text).length < fb.MAX_TEXT && /say what is blocking you\.$/.test(fb.say(m.text)), 'giro in tondo: il messaggio sta nel limite, intero');
   // il transcript è arrivato prima dell'hook: il fallimento di adesso è già tra i passi, e non si conta due volte
   let st = story([test(), test()]);
@@ -1306,7 +1306,7 @@ function feedbackShownTests(ok, fb, inp, rules) {
   try {
     i18n.setLang('it');
     let m = rules.loop(hook, ctx);
-    ok(/^this command failed 2 times in a row/.test(m.text) && /^questo comando è fallito 2 volte di fila con lo stesso errore \(«TypeError: boom is not a function»\) e senza modifiche in mezzo\./.test(m.local), 'messaggi in due lingue: all\'agente in inglese, in ufficio in italiano «' + m.local + '»');
+    ok(/^this command failed 2 times in a row/.test(m.text) && /^questo comando è fallito 2 volte di fila con lo stesso errore \(«TypeError»\) e senza modifiche in mezzo\./.test(m.local), 'messaggi in due lingue: all\'agente in inglese, in ufficio in italiano «' + m.local + '»');
     const e = rules.elder(hook, { cwd: '/p', lessons: () => [lesson] });
     ok(/^Last time npm test got stuck 3 times/.test(e.text) && /^L'ultima volta npm test si è piantato 3 volte/.test(e.local), 'messaggi in due lingue: anche la lezione del Nonno');
     const s = rules.sessionLessons(inp('SessionStart', { source: 'startup' }), { cwd: '/p', lessons: () => [lesson] });
