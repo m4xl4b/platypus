@@ -40,7 +40,7 @@ const junk = () => pick([
   () => null, () => 5, () => -1e308, () => true, () => [], () => ({}), () => [[[[[]]]]],
   () => pick(NAMES),
   () => 'x'.repeat(int(200000)),
-  () => '\u0000\u001b[2J‮​\ud800',
+  () => '\u0000\u001b[2J\u202e\u200b\ud800',
   () => pick(Object.values(GEN))(1 + int(4000)),
   () => ({ __proto__: null, constructor: { prototype: { polluted: 1 } } }),
   () => JSON.parse('{"a":'.repeat(200) + '1' + '}'.repeat(200)),
