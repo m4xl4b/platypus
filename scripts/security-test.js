@@ -519,6 +519,16 @@ async function page(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function supply(ok) {
   console.log('sicurezza · filiera');
+  // SEC-SUPPLY-2: gli strumenti di build si installano da un package-lock.json (npm ci), con le versioni esatte
+  {
+    const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
+    const tools = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'build', 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'build', 'package-lock.json'), 'utf8'));
+    const pkgs = Object.entries(lock.packages || {}).filter(([k]) => k);
+    ok(/^npm ci --prefix tools\/build$/.test(scripts['dist:tools']) && !Object.values(scripts).some(s => /npm install --no-save/.test(s))
+      && Object.values(tools.dependencies).every(v => /^\d+\.\d+\.\d+$/.test(v)) && pkgs.length > 50 && pkgs.every(([, p]) => p.link || (p.resolved && p.integrity)),
+      'SEC-SUPPLY-2: gli strumenti di build hanno versioni esatte e un lockfile con l\'impronta di ogni pacchetto (' + pkgs.length + ')');
+  }
   // SEC-SUPPLY-3: il modello ONNX è fissato (revisione e SHA-256). Un transformers.js finto «scarica» file qualunque
   {
     const crypto = require('crypto');

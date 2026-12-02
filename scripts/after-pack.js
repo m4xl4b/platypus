@@ -4,10 +4,24 @@
 const fs = require('fs');
 const path = require('path');
 
+// Gli strumenti di build stanno in tools/build, con il loro package-lock.json (SEC-SUPPLY-2: npm run dist:tools fa
+// npm ci lì). Sono pacchetti ESM: si caricano dal file che il loro package.json indica. Se lì non ci sono si prova
+// con quelli installati accanto al progetto, come prima della 2.18.
+async function buildTool(name) {
+  const dir = path.join(__dirname, '..', 'tools', 'build', 'node_modules', name);
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const dot = pkg.exports && (typeof pkg.exports === 'string' ? pkg.exports : pkg.exports['.']);
+    const entry = (dot && (typeof dot === 'string' ? dot : dot.import || dot.default)) || pkg.module || pkg.main || 'index.js';
+    return await import(require('url').pathToFileURL(path.join(dir, entry)).href);
+  } catch { return import(name); }
+}
+exports.buildTool = buildTool;
+
 exports.default = async function afterPack(ctx) {
   if (ctx.electronPlatformName !== 'win32') return;
   let ResEdit, PE;
-  try { ResEdit = await import('resedit'); PE = await import('pe-library'); }
+  try { ResEdit = await buildTool('resedit'); PE = await buildTool('pe-library'); }
   catch { console.warn('  • resedit non installato: icona dell\'exe non impostata (npm run dist:tools)'); return; }
   const exePath = path.join(ctx.appOutDir, `${ctx.packager.appInfo.productFilename}.exe`);
   const exe = PE.NtExecutable.from(fs.readFileSync(exePath), { ignoreCert: true });
