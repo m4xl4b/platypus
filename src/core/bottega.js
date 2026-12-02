@@ -56,8 +56,13 @@ const sameCmd = (lesson, cur) => { const a = cmdCore(lesson), b = cmdCore(cur); 
 // uno schema d'errore: senza numeri di riga, colonne, numeri e contenuti tra virgolette.
 // Prima di tutto si tolgono i segreti (2.18, SEC-DATA-2): dopo, con le cifre diventate N e il taglio a 100, il filtro
 // dello storico non riconoscerebbe più una chiave o l'inizio di un token
+// La riga si taglia prima di ogni espressione regolare (2.18, SEC-FUZZ-3: su un testo lungo sono quadratiche); gli
+// estratti veri non passano i 160 caratteri. Dopo il taglio l'ultima parola, forse a metà, si butta
+const MAX_PATTERN_INPUT = 500;
 function errorPattern(excerpt) {
-  return scrub(String(excerpt || '')).replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd();
+  let line = String(excerpt || '');
+  if (line.length > MAX_PATTERN_INPUT) { line = line.slice(0, MAX_PATTERN_INPUT); line = line.slice(0, Math.max(0, line.lastIndexOf(' '))); }
+  return scrub(line).replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd();
 }
 // una correzione nota in pezzi: lo schema dell'errore e il file. Il file è quello dopo l'ultima freccia: una freccia
 // dentro la riga d'errore non sposta il confine (2.18, SEC-PI-2)

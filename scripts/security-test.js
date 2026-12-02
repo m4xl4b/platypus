@@ -393,6 +393,17 @@ async function lessons(ok) {
     ok(bt.errorPattern("TypeError: Cannot read properties of undefined (reading 'exp') at src/auth/refresh.ts:42:18") === 'TypeError: Cannot read properties of undefined (reading <…>) at <path>:N:N'
       && errorExcerpt('FAIL\n    TypeError: boom is not a function\n      at x (src/a.js:1:2)') === 'TypeError: boom is not a function', 'SEC-DATA-2: gli errori senza segreti danno lo schema e l\'estratto di prima');
   }
+  // SEC-FUZZ-3 (la parte di errorPattern): una riga lunghissima si taglia prima delle espressioni regolari
+  {
+    const bt = core('bottega');
+    const t0 = Date.now();
+    const out = [('a'.repeat(50) + '"').repeat(1200), 'x'.repeat(60000), ('\'' + 'b'.repeat(40)).repeat(1500)].map(s => bt.errorPattern('Error: ' + s));
+    const ms = Date.now() - t0;
+    ok(ms < 150 && out.every(p => p.length <= 100 && p.startsWith('Error:')), `SEC-FUZZ-3: errorPattern su tre righe di 60.000 caratteri (${ms} ms)`);
+    const line = "TypeError: Cannot read properties of undefined (reading 'exp') at src/auth/refresh.ts:42:18";
+    ok(bt.errorPattern(line + ' ' + 'z'.repeat(5000)) === bt.errorPattern(line + ' ' + 'z'.repeat(9000)) && bt.errorPattern(line) === 'TypeError: Cannot read properties of undefined (reading <…>) at <path>:N:N',
+      'SEC-FUZZ-3: il taglio non cambia lo schema delle righe normali, e due righe lunghe uguali all\'inizio danno lo stesso schema');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
