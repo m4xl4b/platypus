@@ -19,6 +19,7 @@ const { drift: semanticDrift } = require('./semantic');
 const fearMod = require('./fear');
 const { RULES: RISK_RULES } = require('./risk');
 const { adviceFor } = require('./prudence');
+const { safeKey } = require('./sanitize');
 
 const { tr } = i18n;
 const en = fn => i18n.withLang('en', fn);
@@ -62,7 +63,8 @@ function globTarget(pattern) {
 function elder(input, ctx) {
   const cwd = ctx.cwd || input.cwd || '';
   if (!cwd || !ctx.lessons) return null;
-  const strong = (ctx.lessons(cwd) || []).filter(l => l && l.level === 'lesson' && !l.ignored);
+  // una lezione con una chiave non sicura (salvata prima della 2.18) non si dice all'agente (SEC-PI-2)
+  const strong = (ctx.lessons(cwd) || []).filter(l => l && l.level === 'lesson' && !l.ignored && safeKey(l.key));
   if (!strong.length) return null;
   const tool = input.tool_name, ti = input.tool_input || {};
   const failed = input.hook_event_name === 'PostToolUseFailure';

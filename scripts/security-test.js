@@ -235,6 +235,16 @@ async function lessons(ok) {
     book.stop();
     fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+  // SEC-PI-2 (resto): il Nonno non parla all'agente di una lezione con una chiave non sicura, salvata prima della correzione
+  {
+    const rules = core('feedback-rules');
+    const now = Date.now();
+    const L = (kind, key) => ({ id: kind + key, kind, key, count: 3, sessions: ['a', 'b'], first: now - 9e6, last: now - 6e4, evidence: [{ sid: 'a', t: now - 6e4, agent: 'CLAUDE', excerpt: '' }], pinned: false, ignored: false, weight: 3, level: 'lesson' });
+    const fail = command => rules.elder({ hook_event_name: 'PostToolUseFailure', session_id: 's', tool_name: 'Bash', tool_input: { command }, error: 'boom', cwd: '/p' },
+      { cwd: '/p', lessons: () => [L('flaky-command', 'npm test `id`'), L('flaky-command', 'npm run lint')] });
+    const good = fail('npm run lint');
+    ok(fail('npm test `id`') === null && good && /npm run lint/.test(good.text), 'SEC-PI-2: il Nonno salta le lezioni con una chiave non sicura, e dice le altre');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
