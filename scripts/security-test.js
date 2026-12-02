@@ -702,22 +702,22 @@ async function api(ok) {
       const n = crypto.randomBytes(16).toString('hex');
       const hello = J(await call(port, '/api/hello?n=' + n));
       const badN = await call(port, '/api/hello?n=boh'), noN = await call(port, '/api/hello');
-      ok(hello.app === 'platypus' && !!token && hello.proof === hmac(token, 'engine:' + n) && hello.proof !== hmac('00'.repeat(32), 'engine:' + n) && /^[0-9a-f]{32,}$/.test(hello.nonce || '') && badN.status === 400 && noN.status === 400,
+      ok(hello.app === 'platypus' && !!token && hello.proof === hmac(token, 'engine:' + port + ':' + n) && hello.proof !== hmac('00'.repeat(32), 'engine:' + port + ':' + n) && /^[0-9a-f]{32,}$/.test(hello.nonce || '') && badN.status === 400 && noN.status === 400,
         'SEC-HTTP-1: /api/hello dà la prova che solo chi ha il gettone può controllare (HMAC del numero di chi chiede), e vuole un numero di 32 cifre esadecimali');
       // la prova del motore non serve da prova del cliente: sono due testi diversi
       const asEngine = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: hello.nonce, proof: J(await call(port, '/api/hello?n=' + String(hello.nonce || '').slice(0, 32))).proof }));
       const h2 = J(await call(port, '/api/hello?n=' + n));
-      const wrongProof = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: hmac('11'.repeat(32), 'client:' + h2.nonce) }));
+      const wrongProof = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: hmac('11'.repeat(32), 'client:' + port + ':' + h2.nonce) }));
       // un numero vale una volta sola: dopo un tentativo sbagliato non vale più nemmeno con la prova giusta
-      const burnt = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: token ? hmac(token, 'client:' + h2.nonce) : '' }));
+      const burnt = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: token ? hmac(token, 'client:' + port + ':' + h2.nonce) : '' }));
       const madeUp = crypto.randomBytes(16).toString('hex');
-      const unknown = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: madeUp, proof: token ? hmac(token, 'client:' + madeUp) : '' }));
+      const unknown = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: madeUp, proof: token ? hmac(token, 'client:' + port + ':' + madeUp) : '' }));
       const junk = [await call(port, '/api/session', 'POST', '{}'), await call(port, '/api/session', 'POST', 'non json'), await call(port, '/api/session', 'POST', JSON.stringify({ nonce: ['a'], proof: { x: 1 } })), await call(port, '/api/session', 'POST', JSON.stringify({ nonce: '__proto__', proof: 'constructor' }))];
       ok([asEngine, wrongProof, burnt, unknown, ...junk].every(r => r.status === 401 && !J(r).session),
         'SEC-HTTP-1: nessuna sessione con una prova sbagliata, con la prova del motore, con un numero già usato o inventato, con dati rotti (' + [asEngine, wrongProof, burnt, unknown, ...junk].map(r => r.status).join(' ') + ')');
       const h3 = J(await call(port, '/api/hello?n=' + n));
-      const good = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + h3.nonce) : '' }));
-      const again = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + h3.nonce) : '' }));
+      const good = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + port + ':' + h3.nonce) : '' }));
+      const again = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + port + ':' + h3.nonce) : '' }));
       const viaHello = J(good).session || '';
       const useIt = await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': viaHello });
       ok(good.status === 200 && /^[0-9a-f]{48}$/.test(viaHello) && viaHello !== sess && useIt.status === 200 && again.status === 401,
@@ -743,7 +743,7 @@ async function api(ok) {
         const firstGone = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': first })).status, lastOk = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': last })).status;
         const early = J(await call(port, '/api/hello?n=' + n));
         for (let i = 0; i < 64; i++) await call(port, '/api/hello?n=' + n);
-        const earlyGone = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: early.nonce, proof: hmac(token, 'client:' + early.nonce) }));
+        const earlyGone = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: early.nonce, proof: hmac(token, 'client:' + port + ':' + early.nonce) }));
         ok(firstOk === 200 && firstGone === 401 && lastOk === 200 && earlyGone.status === 401, `SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa, i più vecchi cadono (${firstOk} ${firstGone} ${lastOk} ${earlyGone.status})`);
       } else ok(false, 'SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa (manca newSession)');
 
@@ -826,7 +826,7 @@ async function api(ok) {
       const T = ['shells', 'tauri', 'src-tauri'];
       const electron = /handleOffice\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, port\)/.test(read('src', 'urls.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(officeUrl(u.pathname + u.search))');
       const rs = read(...T, 'src', 'engine.rs'), office = read(...T, 'src', 'office.rs');
-      const tauri = rs.includes('format!("engine:{n}")') && rs.includes('format!("client:{nonce}")') && rs.includes('X-Platypus-Session: {session}') && !rs.includes('GET /api/state') &&
+      const tauri = rs.includes('format!("engine:{port}:{n}")') && rs.includes('format!("client:{port}:{nonce}")') && rs.includes('X-Platypus-Session: {session}') && !rs.includes('GET /api/state') &&
         /session: function \(\) \{\{ return call\('office_session'\)/.test(office) && ['build.rs', 'src/main.rs', 'src/office.rs'].every(f => read(...T, ...f.split('/')).includes('office_session')) && !/format!\("\{\}\/(report)?", shell\.origin\(\)\)/.test(read(...T, 'src', 'tray.rs'));
       ok(electron && tauri, `SEC-HTTP-1: Electron e Tauri allineati: la finestra e le pagine aperte nel browser ricevono la sessione, la pagina può chiederne una nuova (officeApp.session), il guscio Tauri fa il saluto con il gettone (Electron ${electron}, Tauri ${tauri})`);
     } catch (e) {
@@ -1020,6 +1020,65 @@ async function api(ok) {
       }
     } catch (e) {
       ok(false, 'SEC-HOOK-1: le prove si sono fermate: ' + (e && e.stack || e));
+    } finally {
+      try { if (engine) engine.stop(); } catch {}
+      await sleep(300);
+      try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    }
+  }
+
+  // SEC-HTTP-4, SEC-XSS-1, SEC-DATA-7 e SEC-HTTP-2 visti dalle rotte: un motore solo per tutte
+  {
+    const http = require('http');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const { startCore } = core('index.js');
+    const secret = core('secret.js');
+    const tmp = tmpDir('rotte');
+    const base = path.join(tmp, 'claude');
+    fs.mkdirSync(path.join(base, 'projects'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'it' }));
+    const want = Number(process.env.PLATYPUS_TEST_PORT);
+    let engine = null;
+    try {
+      engine = startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+      await engine.ready;
+      const port = engine.server.address().port;
+      const sess = engine.newSession();
+      // una richiesta con la sessione; di uno stream torna l'inizio, con close() per chiuderlo
+      const call = (p, method = 'GET', body, hdr = {}) => new Promise(resolve => {
+        const req = http.request({ host: '127.0.0.1', port, path: p, method, agent: false, headers: { 'Content-Type': 'application/json', 'X-Platypus-Session': sess, ...hdr } }, res => {
+          if (/event-stream/.test(res.headers['content-type'] || '')) { res.resume(); return resolve({ status: res.statusCode, headers: res.headers, body: '', close: () => req.destroy() }); }
+          let d = '';
+          res.on('data', c => { d += c; });
+          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: d, close: () => {} }));
+        });
+        req.on('error', e => resolve({ status: 0, headers: {}, body: e.message, close: () => {} }));
+        req.end(body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)));
+      });
+
+      // ---- SEC-HTTP-1 (la porta nel saluto): chi non ha il gettone e ascolta su un'altra porta non può farsi passare per
+      // il Platypus dell'utente girando il saluto al motore vero: le due prove contengono la porta (il motore la sua, chi
+      // chiede quella che ha chiamato). L'inoltro delle prove sta su una porta scelta dal sistema, solo su 127.0.0.1
+      {
+        const net = require('net');
+        const relay = net.createServer(c => { const up = net.connect(port, '127.0.0.1'); c.pipe(up); up.pipe(c); c.on('error', () => up.destroy()); up.on('error', () => c.destroy()); });
+        await new Promise(r => relay.listen(0, '127.0.0.1', r));
+        const rport = relay.address().port;
+        let viaRelay = '', direct = '';
+        try { viaRelay = 'accettato: ' + (await secret.openSession(rport, tmp)).length; } catch (e) { viaRelay = 'rifiutato'; }
+        try { direct = await secret.openSession(port, tmp); } catch (e) { direct = ''; }
+        relay.close();
+        const token = secret.readToken(tmp), n = 'ab'.repeat(16);
+        const h1 = JSON.parse((await call('/api/hello?n=' + n, 'GET', undefined, { 'X-Platypus-Session': '' })).body);
+        const ask = async text => { const h = JSON.parse((await call('/api/hello?n=' + n, 'GET', undefined, { 'X-Platypus-Session': '' })).body); return (await call('/api/session', 'POST', { nonce: h.nonce, proof: secret.hmac(token, text(h.nonce)) }, { 'X-Platypus-Session': '' })).status; };
+        const st = [await ask(x => 'client:' + x), await ask(x => 'client:' + rport + ':' + x), await ask(x => 'client:' + port + ':' + x)];
+        const usable = direct ? (await call('/api/state', 'GET', undefined, { 'X-Platypus-Session': direct })).status : 0;
+        ok(viaRelay === 'rifiutato' && usable === 200 && h1.proof === secret.hmac(token, 'engine:' + port + ':' + n) && h1.proof !== secret.hmac(token, 'engine:' + n) && st.join() === '401,401,200',
+          'SEC-HTTP-1: il saluto vale per una porta sola: attraverso un inoltro su un\'altra porta la sessione non si apre (' + viaRelay + '), direttamente sì (' + usable + '); prove senza porta o con un\'altra porta: ' + st.join(' '));
+      }
+      // (le altre voci si aggiungono qui sotto)
+    } catch (e) {
+      ok(false, 'SEC-HTTP-4 e le altre prove sulle rotte si sono fermate: ' + (e && e.stack || e));
     } finally {
       try { if (engine) engine.stop(); } catch {}
       await sleep(300);

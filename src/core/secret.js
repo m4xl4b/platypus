@@ -14,8 +14,9 @@
 // Chi parla con il motore da un altro processo dello stesso utente (il guscio Tauri, gli script) ottiene una sessione
 // così, senza mai mandare il gettone:
 //   1. GET  /api/hello?n=<32 cifre esadecimali a caso>  →  { app: 'platypus', proof, nonce }
-//      proof = HMAC(token, 'engine:' + n): chi chiede controlla che dall'altra parte ci sia il suo Platypus.
-//   2. POST /api/session { nonce, proof: HMAC(token, 'client:' + nonce) }  →  { session }
+//      proof = HMAC(token, 'engine:<porta>:' + n): chi chiede controlla che dall'altra parte ci sia il suo Platypus,
+//      su quella porta (la porta è quella che ha chiamato: un inoltro da un'altra porta non passa).
+//   2. POST /api/session { nonce, proof: HMAC(token, 'client:<porta>:' + nonce) }  →  { session }
 // Le sessioni valgono per un solo avvio del motore (src/core/index.js).
 
 const fs = require('fs');
@@ -153,8 +154,8 @@ async function openSession(port, dir) {
   const n = crypto.randomBytes(16).toString('hex');
   const hello = await request(port, 'GET', '/api/hello?n=' + n);
   const h = hello.json || {};
-  if (hello.status !== 200 || h.app !== 'platypus' || !sameHex(h.proof, hmac(token, 'engine:' + n)) || typeof h.nonce !== 'string') throw new Error('not this Platypus');
-  const r = await request(port, 'POST', '/api/session', JSON.stringify({ nonce: h.nonce, proof: hmac(token, 'client:' + h.nonce) }));
+  if (hello.status !== 200 || h.app !== 'platypus' || !sameHex(h.proof, hmac(token, 'engine:' + port + ':' + n)) || typeof h.nonce !== 'string') throw new Error('not this Platypus');
+  const r = await request(port, 'POST', '/api/session', JSON.stringify({ nonce: h.nonce, proof: hmac(token, 'client:' + port + ':' + h.nonce) }));
   if (r.status !== 200 || !r.json || typeof r.json.session !== 'string') throw new Error('session refused');
   return r.json.session;
 }

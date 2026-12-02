@@ -765,18 +765,21 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     return id;
   }
   const hellos = new Map(); // numero dato con il saluto -> quando scade; vale una volta sola
+  // Le due prove contengono la porta su cui questo motore ascolta: chi chiede ci mette quella che ha chiamato. Così un
+  // programma senza gettone, in ascolto su un'altra porta, non può girare il saluto a questo motore e tenersi la sessione
+  const listenPort = () => { const a = server && server.address(); return (a && a.port) || port; };
   function hello(n) {
     const nonce = crypto.randomBytes(16).toString('hex');
     hellos.set(nonce, Date.now() + HELLO_MS);
     while (hellos.size > MAX_HELLOS) hellos.delete(hellos.keys().next().value);
-    return { app: 'platypus', proof: secret.hmac(token, 'engine:' + n), nonce };
+    return { app: 'platypus', proof: secret.hmac(token, 'engine:' + listenPort() + ':' + n), nonce };
   }
   function redeemHello(j) {
     if (!j || typeof j.nonce !== 'string' || typeof j.proof !== 'string') return '';
     const until = hellos.get(j.nonce);
     if (!until) return '';
     hellos.delete(j.nonce); // anche se la prova è sbagliata: un numero, un tentativo
-    if (Date.now() > until || !secret.sameHex(j.proof, secret.hmac(token, 'client:' + j.nonce))) return '';
+    if (Date.now() > until || !secret.sameHex(j.proof, secret.hmac(token, 'client:' + listenPort() + ':' + j.nonce))) return '';
     return newSession();
   }
   // la sessione di una richiesta: nell'intestazione; nell'indirizzo solo per i due stream (EventSource non ha intestazioni)

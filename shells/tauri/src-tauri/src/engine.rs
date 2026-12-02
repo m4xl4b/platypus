@@ -217,7 +217,8 @@ enum Hello {
     Ours(String, Vec<u8>),
 }
 
-/// `GET /api/hello?n=<number>`: the engine answers with HMAC(token, "engine:" + n). Only a process that can read
+/// `GET /api/hello?n=<number>`: the engine answers with HMAC(token, "engine:<port>:" + n), with the port it listens
+/// on; we use the port we dialled, so a listener on another port cannot relay the greeting. Only a process that can read
 /// the token in this user's data folder can do that, so a program squatting the port is not taken for Platypus
 /// (the engine-identity half of SEC-SHELL-1).
 fn hello(port: u16, connect: Duration) -> Hello {
@@ -233,7 +234,7 @@ fn hello(port: u16, connect: Duration) -> Hello {
     let nonce = v.get("nonce").and_then(|x| x.as_str()).unwrap_or("");
     let ok = status == 200
         && v.get("app").and_then(|x| x.as_str()) == Some("platypus")
-        && same(proof, &hex(&hmac_sha256(&token, format!("engine:{n}").as_bytes())))
+        && same(proof, &hex(&hmac_sha256(&token, format!("engine:{port}:{n}").as_bytes())))
         && !nonce.is_empty()
         && nonce.bytes().all(|b| b.is_ascii_hexdigit());
     if ok {
@@ -254,11 +255,11 @@ pub fn probe(port: u16) -> Probe {
     }
 }
 
-/// A new session on the engine's API: the greeting, then `POST /api/session` with HMAC(token, "client:" + nonce).
+/// A new session on the engine's API: the greeting, then `POST /api/session` with HMAC(token, "client:<port>:" + nonce).
 /// None if the listener is not our Platypus. The token itself is never sent.
 pub fn new_session(port: u16) -> Option<String> {
     let Hello::Ours(nonce, token) = hello(port, Duration::from_millis(800)) else { return None };
-    let proof = hex(&hmac_sha256(&token, format!("client:{nonce}").as_bytes()));
+    let proof = hex(&hmac_sha256(&token, format!("client:{port}:{nonce}").as_bytes()));
     let body = format!("{{\"nonce\":\"{nonce}\",\"proof\":\"{proof}\"}}");
     let (status, answer) = http(port, "POST", "/api/session", "", &body, Duration::from_millis(800)).ok()?;
     if status != 200 {
@@ -490,9 +491,9 @@ mod tests {
             hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
             "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
         );
-        // node -e "console.log(require('./src/core/secret').hmac('00'.repeat(31)+'01', 'engine:'+'ab'.repeat(16)))"
+        // node -e "console.log(require('./src/core/secret').hmac('00'.repeat(31)+'01', 'engine:47800:'+'ab'.repeat(16)))"
         let token = unhex(&format!("{}01", "00".repeat(31))).unwrap();
-        assert_eq!(hex(&hmac_sha256(&token, format!("engine:{}", "ab".repeat(16)).as_bytes())), "0fb6e1cc3b45390b1b88a50e9ed29a17eecb1277a6442ef04696a0cbb65d4ef9");
+        assert_eq!(hex(&hmac_sha256(&token, format!("engine:{}:{}", 47800, "ab".repeat(16)).as_bytes())), "433211d29653b6534016f1ae5910f881673dd977ed373ce243b70e5765eef776");
     }
 
     #[test]
