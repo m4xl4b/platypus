@@ -192,6 +192,27 @@ async function data(ok) {
     h.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-DATA-3: le cartelle da seguire scritte nelle opzioni non possono essere cartelle di rete
+  {
+    const { OfficeState } = core('state');
+    const lp = core('localpath');
+    const { coworkRoots } = core('sources');
+    const dir = tmpDir('data3');
+    const st = new OfficeState({ settings: {} });
+    const UNC = '\\\\192.0.2.1\\share\\.claude', UNC2 = '//192.0.2.1/share', DEV = '\\\\?\\C:\\x';
+    const wsl = '\\\\wsl.localhost\\Ubuntu\\home\\max\\.claude';
+    st.setSettings({ claudeDirs: [UNC, dir, 'relativa', '~/altro', wsl, UNC2].join(';'), coworkDirs: [DEV, dir, UNC].join(';') });
+    const kept = st.settings.claudeDirs.split(';');
+    const wslOk = process.platform === 'win32' ? kept.includes(wsl) : !kept.includes(wsl);
+    ok(kept.includes(dir) && kept.includes('~/altro') && wslOk && !kept.includes(UNC) && !kept.includes(UNC2) && !kept.includes('relativa') && st.settings.coworkDirs === dir,
+      'SEC-DATA-3: nelle opzioni restano le cartelle di questo computer (e di WSL), non quelle di rete o relative → ' + st.settings.claudeDirs);
+    // anche un valore già salvato o messo nell'ambiente non arriva al disco
+    const roots = coworkRoots([UNC, dir, UNC2].join(';'));
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'core', 'index.js'), 'utf8');
+    ok(roots.includes(dir) && !roots.some(r => /^[\\/]{2}/.test(r)) && /\.filter\(Boolean\)\.filter\(watchableDir\)\.concat\(await wslClaudeDirs/.test(src) && !lp.watchableDir(UNC) && lp.watchableDir(dir),
+      'SEC-DATA-3: una cartella di rete già salvata non viene cercata');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

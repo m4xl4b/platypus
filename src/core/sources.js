@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { StringDecoder } = require('string_decoder');
+const { watchableDir } = require('./localpath');
 
 function claudeDir() {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -467,7 +468,8 @@ function coworkRoots(extra = '') {
   } else {
     roots.push(path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'Claude'));
   }
-  for (const x of String(extra || '').split(/[;\n]/)) { const t = x.trim().replace(/^"|"$/g, ''); if (t) roots.push(t.replace(/^~(?=$|[\\/])/, home)); }
+  // SEC-DATA-3: le cartelle in più stanno su questo computer (o dentro WSL), mai in rete
+  for (const x of String(extra || '').split(/[;\n]/)) { const t = x.trim().replace(/^"|"$/g, ''); if (t && watchableDir(t)) roots.push(t.replace(/^~(?=$|[\\/])/, home)); }
   return [...new Set(roots)];
 }
 

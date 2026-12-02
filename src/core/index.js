@@ -50,6 +50,7 @@ const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const osint = require('./osint');
+const { watchableDir } = require('./localpath');
 const { Stats } = require('./stats');
 const { History } = require('./history');
 const { runRetention } = require('./retention');
@@ -182,7 +183,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
   async function scanExtraClaude() {
     const list = String(state.settings.claudeDirs || '') + ';' + (process.env.PLATYPUS_CLAUDE_DIRS || '');
-    const dirs = list.split(/[;\n]/).map(x => x.trim().replace(/^"|"$/g, '')).filter(Boolean).concat(await wslClaudeDirs().catch(() => []));
+    // SEC-DATA-3: anche i valori salvati da una versione precedente o messi nell'ambiente: mai una cartella di rete
+    const dirs = list.split(/[;\n]/).map(x => x.trim().replace(/^"|"$/g, '')).filter(Boolean).filter(watchableDir).concat(await wslClaudeDirs().catch(() => []));
     const main = path.resolve(base || claudeDir()).toLowerCase();
     for (const d of new Set(dirs)) {
       const abs = path.resolve(d.replace(/^~(?=$|[\\/])/, os.homedir()));

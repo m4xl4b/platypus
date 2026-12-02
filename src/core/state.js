@@ -110,6 +110,7 @@ const DEFAULT_SETTINGS = {
 };
 const LONG_STRINGS = { coworkDirs: 600, claudeDirs: 600, embedModel: 80, ollamaUrl: 200 };
 const i18n = require('../i18n');
+const { cleanDirList } = require('./localpath');
 const feedback = require('./feedback');
 const { AgentWorld } = require('./worldmap');
 const fear = require('./fear');
@@ -219,6 +220,8 @@ class OfficeState extends EventEmitter {
       else if (typeof DEFAULT_SETTINGS[k] === 'string') {
         const str = String(v ?? '').replace(/[<>"]/g, '').trim().slice(0, LONG_STRINGS[k] || 40);
         if (k === 'lang') { this.settings.lang = str === 'auto' || i18n.LANGS[str] ? str : 'auto'; continue; }
+        // SEC-DATA-3: le cartelle da seguire stanno su questo computer (o dentro WSL): una cartella di rete non si salva
+        if (k === 'coworkDirs' || k === 'claudeDirs') { this.settings[k] = cleanDirList(str); continue; }
         if (k === 'energySaving') { this.settings.energySaving = ['auto', 'on', 'off'].includes(str) ? str : 'auto'; continue; }
         if (Object.values(feedback.FEATURES).includes(k)) { this.settings[k] = feedback.cleanMode(k, str); continue; }
         if (embedOpts.SETTINGS.includes(k)) { this.settings[k] = embedOpts.cleanSetting(k, str, this.settings[k]); continue; }

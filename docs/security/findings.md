@@ -204,7 +204,7 @@ No finding of S3 stopped applying, apart from SEC-XSS-3 (fixed).
 | Description | `claudeDirs` and `coworkDirs` are saved verbatim apart from `<>"`; the engine then reads those folders every 90–120 s and walks up to 8000 directories. On Windows a `\\host\share` value makes the system contact that host, normally with automatic NTLM authentication. |
 | Proof | Ran for acceptance (a loopback UNC value was saved, then restored); the access is proven by reading. No remote host was contacted; NTLM itself is unproven. |
 | Proposed fix | Refuse UNC, `\\?\` and relative values; resolve with `realpath`; confirm in the options page before following a new folder. Effort S. |
-| Treatment / owner / status | fix · loop · confirmed |
+| Treatment / owner / status | fix · loop · **fixed** 2026-12-02: the options keep only local folders, `~/…` and WSL folders (`\wsl.localhost\…`, which the options help names); network and relative values are dropped when saved and again where they are used (`src/core/localpath.js`). `realpath` and a confirmation in the options page were not added. Test: `scripts/security-test.js` (SEC-DATA-3) |
 
 ### Low
 

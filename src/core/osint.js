@@ -140,12 +140,7 @@ function run(cmd, args, timeoutMs = 8000, env) {
   });
 }
 
-// Un percorso che sta su questo computer, guardando solo com'è scritto (senza toccare il disco: provare un percorso
-// di rete basta a contattare l'altro computer, e su Windows a mandargli le credenziali). Niente UNC (\\host\share,
-// //host/share, \\?\…), niente percorsi relativi, niente "-" in testa (per un programma sarebbe un'opzione).
-function localPath(d) {
-  return typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && path.isAbsolute(d);
-}
+const { localPath } = require('./localpath'); // sta su questo computer? (solo dalla forma, senza toccare il disco)
 // SEC-SHELL-3: la cartella di una sessione arriva da fuori (transcript, hook). Prima di darla a un terminale o al
 // gestore dei file deve essere una cartella vera di questo computer: un file (.exe, .lnk, .desktop) verrebbe eseguito.
 function safeDir(d) {
