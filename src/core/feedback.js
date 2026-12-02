@@ -19,6 +19,8 @@
 // Dalla 2.13 un quarto, esperimento (experiments.js): ogni sessione finisce a caso nel gruppo acceso o in quello in ombra.
 // I messaggi agli agenti sono sempre in inglese: li legge il modello.
 
+const { clean } = require('./sanitize');
+
 const MAX_TEXT = 400;          // un messaggio a un agente è breve
 const PREFIX = 'Platypus: ';   // dice sempre chi parla
 // gli eventi a cui sappiamo rispondere (vedi "Hook formats" nel piano della 2.11)
@@ -60,11 +62,12 @@ function cleanAbout(a) {
   return Object.keys(out).length ? out : null;
 }
 // il testo come arriva all'agente: firmato, entro il limite, su una riga sola (o su più righe pulite, se la regola
-// lo chiede con lines: true; con max può chiedere più spazio, fino a MAX_LONG)
+// lo chiede con lines: true; con max può chiedere più spazio, fino a MAX_LONG). Senza i caratteri che non si vedono
+// (controllo, larghezza zero, direzione del testo, «tag»): un messaggio dice solo quello che si legge (2.18, SEC-PI-2)
 function say(text, { max = MAX_TEXT, lines = false } = {}) {
   const lim = Math.max(1, Math.min(Number(max) || MAX_TEXT, MAX_LONG));
-  const one = s => String(s || '').replace(/\s+/g, ' ').trim();
-  const t = lines ? String(text || '').split('\n').map(one).filter(Boolean).join('\n') : one(text);
+  const one = s => clean(s, MAX_LONG);
+  const t = lines ? String(text || '').slice(0, MAX_LONG * 8).split('\n').map(one).filter(Boolean).join('\n') : one(text);
   if (!t) return '';
   return cut(/^Platypus\b/.test(t) ? t : PREFIX + t, lim);
 }

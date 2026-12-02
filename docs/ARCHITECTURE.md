@@ -79,7 +79,7 @@ Everything that depends on the operating system lives in three places: `osint.js
 | `GET /api/grounding` | map versus territory and surprises of an agent or session (`sid`, `aid`, `replay`) |
 | `GET /api/bottega`, `/api/bottega/list`, `/api/bottega/hints` | a project's book (`sid`, `cwd` or `key`), the projects with a book, what Grandpa would say now |
 | `POST /api/bottega`, `/api/bottega/learn` | pin/ignore/unignore/forget a lesson; `mute`/`unmute`; the project's guard (`action: guard`, `mode`: `off`, `on`, `auto`) and its rules accepted as normal (`accept`/`unaccept`, `rule`); learn from the project's archive in the background |
-| `GET`/`POST /api/bottega/claudemd` | preview of the `CLAUDE.md` section; write it (only with `confirm: true`) |
+| `GET`/`POST /api/bottega/claudemd` | preview of the `CLAUDE.md` section, with its `sha256`; write it (only with `confirm: true` and the `sha256` of the preview) |
 | `POST /platypus-hook/feedback` | synchronous feedback hook: the answer for Claude Code, or an empty `204` |
 | `GET`/`POST /api/feedback/hooks` | whether the feedback hooks are installed and the exact lines; install or remove them (only with `confirm: true`) |
 | `GET /api/feedback/log`, `/api/feedback/counts` | a project's messages to agents with their outcomes (`sid`, `cwd` or `key`); how many per feature in the last 7 days |

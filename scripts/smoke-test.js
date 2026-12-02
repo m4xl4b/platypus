@@ -451,10 +451,13 @@ process.on('exit', code => {
   ok(pv.ok && pv.writable && /^## /.test(pv.markdown) && pv.path === cmdFile, 'CLAUDE.md: anteprima della sezione e percorso');
   const nc = await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd }));
   ok(nc.status === 400 && fs.readFileSync(cmdFile).equals(orig), 'CLAUDE.md: senza conferma non si scrive nulla');
-  const w1 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  // 2.18, SEC-PI-2: si scrive solo il testo dell'anteprima, riconosciuto dalla sua impronta
+  const ns = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  ok(!ns.ok && ns.error === 'changed' && fs.readFileSync(cmdFile).equals(orig), 'CLAUDE.md: senza l\'impronta dell\'anteprima non si scrive nulla');
+  const w1 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true, sha256: pv.sha256 }))).body);
   const after = fs.readFileSync(cmdFile);
   ok(w1.ok && w1.mode === 'append' && after.slice(0, orig.length).equals(orig) && after.includes('<!-- platypus:bottega:start -->') && after.includes('\r\n- '), 'CLAUDE.md: sezione aggiunta in fondo, il resto identico byte per byte (anche i CRLF)');
-  const w2 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  const w2 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true, sha256: pv.sha256 }))).body);
   ok(w2.ok && w2.mode === 'replace' && fs.existsSync(cmdFile + '.platypus-backup') && fs.readFileSync(cmdFile).equals(after), 'CLAUDE.md: la seconda volta sostituisce la sezione, con la copia di sicurezza');
   const pd = JSON.parse((await get(port, `/api/bottega/claudemd?sid=${p1.id}`)).body);
   const wd = await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ sid: p1.id, confirm: true }));

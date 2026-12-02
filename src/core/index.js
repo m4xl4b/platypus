@@ -20,7 +20,7 @@
 //   GET  /api/bottega        {sid|cwd|key}  il Libro della bottega del progetto (lezioni dedotte dai fatti)
 //   GET  /api/bottega/list   i progetti che hanno un libro
 //   GET  /api/bottega/claudemd  {sid|cwd|key}  anteprima della sezione per il CLAUDE.md e se si può scrivere
-//   POST /api/bottega/claudemd  {sid|cwd|key, confirm: true}  la scrive tra i marcatori (con copia di sicurezza)
+//   POST /api/bottega/claudemd  {sid|cwd|key, confirm: true, sha256}  la scrive tra i marcatori (con copia di sicurezza), solo se è ancora il testo dell'anteprima
 //   POST /api/bottega        {sid|cwd, action: pin|ignore|unignore|forget, id}
 //   POST /api/bottega/learn  {sid|cwd}  impara dalle sessioni passate del progetto (in background)
 //   GET  /api/bottega/hints  {sid}  cosa direbbe il Nonno adesso: azioni in corso che corrispondono a una lezione
@@ -42,7 +42,7 @@ const { Embedder } = require('./embed');
 const grounding = require('./grounding');
 const statePatch = require('./state-patch');
 const surprise = require('./surprise');
-const { Bottega, digest, hints, renderSection, projectKey, normDir } = require('./bottega');
+const { Bottega, digest, hints, sectionReport, projectKey, normDir } = require('./bottega');
 const claudemd = require('./claudemd');
 const { TranscriptWatcher, SessionRegistry, claudeDir, findCoworkBases } = require('./sources');
 const { Weather } = require('./weather');
@@ -547,12 +547,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     const v = bottega.view(cwd);
     const norm = x => String(x || '').replace(/\\/g, '/').toLowerCase();
     const same = [...state.sessions.values()].filter(s => norm(s.cwd) === norm(cwd));
-    const markdown = renderSection(v.lessons, v.name);
+    // il testo, la sua impronta (la scrittura la richiede: si scrive solo quello che l'anteprima ha mostrato) e
+    // quanti caratteri nascosti e quante lezioni la pulizia ha lasciato fuori (2.18, SEC-PI-2)
+    const { markdown, sha256, hidden, skipped } = sectionReport(v.lessons, v.name);
     let why = '';
     if (same.some(s => s.demo)) why = 'demo';
     else if (same.some(s => s.kind === 'cowork')) why = 'cowork';
     else { const cw = claudemd.canWrite(cwd); if (!cw.ok) why = cw.reason; }
-    return { cwd, markdown, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
+    return { cwd, markdown, sha256, hidden, skipped, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
   }
 
   function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); }
@@ -619,7 +621,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (!p) return json(res, 404, { ok: false });
         if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai in automatico
         if (!p.writable) return json(res, 409, { ok: false, reason: p.reason });
-        return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown) });
+        return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown, { expect: typeof j.sha256 === 'string' ? j.sha256 : '' }) });
       }
       // lo storico: compatta, esporta, dimentica un progetto, applica subito la conservazione
       case '/api/store': {

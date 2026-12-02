@@ -95,9 +95,15 @@ function atomicWrite(dest, data, mode) {
   }
 }
 
+// l'impronta di una sezione: la riceve chi guarda l'anteprima e la rimanda quando chiede di scrivere
+const digestOf = section => crypto.createHash('sha256').update(String(section == null ? '' : section), 'utf8').digest('hex');
+
 // {ok, mode: 'replace'|'append'|null, backup: percorso|null, error: codice|null}
-function upsertSection(filePath, section) {
+// expect: l'impronta del testo visto in anteprima. Se la sezione da scrivere non è quel testo (le lezioni sono cambiate
+// nel frattempo) non si scrive niente: 'changed' (2.18, SEC-PI-2)
+function upsertSection(filePath, section, opts) {
   const fail = error => ({ ok: false, mode: null, backup: null, error });
+  if (opts && 'expect' in opts && opts.expect !== digestOf(section)) return fail('changed');
   if (!filePath || typeof filePath !== 'string') return fail('missing');
   const file = path.resolve(filePath), dir = path.dirname(file);
   if (!NAME.test(path.basename(file))) return fail('name');
@@ -144,4 +150,4 @@ function hasSection(dir) {
   } catch { return false; }
 }
 
-module.exports = { MARKERS, BACKUP_EXT, canWrite, planUpsert, upsertSection, hasSection };
+module.exports = { MARKERS, BACKUP_EXT, digestOf, canWrite, planUpsert, upsertSection, hasSection };
