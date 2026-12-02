@@ -7,8 +7,12 @@ const path = require('path');
 
 // Niente UNC (\\host\share, //host/share, \\?\…, \\.\…), niente percorsi relativi, niente "-" in testa
 // (per un programma sarebbe un'opzione).
-function localPath(d) {
-  return typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && path.isAbsolute(d);
+// Su Windows nemmeno un pezzo che finisce con un punto o uno spazio: Windows li toglie, quindi la cartella «tool.txt.»
+// e il file «tool.txt» per cmd ed Esplora risorse sono lo stesso nome (SEC-SHELL-3). «.» e «..» restano quello che sono.
+function localPath(d, platform = process.platform) {
+  if (!(typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && path.isAbsolute(d))) return false;
+  if (platform === 'win32' && d.split(/[\\/]/).some(seg => seg !== '.' && seg !== '..' && /[. ]$/.test(seg))) return false;
+  return true;
 }
 
 // Le cartelle di WSL viste da Windows (\\wsl.localhost\<distro>\…, \\wsl$\<distro>\…) hanno la forma di un percorso

@@ -290,6 +290,18 @@ async function commands(ok) {
       'SEC-SHELL-3: un file, un percorso relativo o con «-» in testa non si aprono; una cartella vera sì');
     const r = await osint.resumeSession({ cwd: file, id: 'abcd-1234' });
     ok(r.ok === false, 'SEC-SHELL-3: «Riprendi» non parte su un file');
+    // Windows toglie i punti e gli spazi in fondo a ogni pezzo del percorso: «tool.txt.» e «tool.txt» per cmd ed
+    // Esplora risorse sono la stessa cosa. Un pezzo che finisce così non è un percorso di questo computer
+    const lp = core('localpath');
+    const DOT = ['C:\\x\\tool.txt.', 'C:\\x\\tool.txt. ', 'C:\\x\\dir \\y', 'C:\\x.\\y', 'C:/x/tool.txt.', 'C:/x /y', 'C:\\x\\...\\y', 'C:\\x\\y.\\'];
+    const FINE = ['C:\\', 'C:/', 'C:\\x', 'C:\\x\\', 'C:\\x\\.\\y', 'C:\\x\\..\\y', 'C:\\x\\a.b\\c d\\.git', 'C:\\Program Files\\x'];
+    const dotBad = DOT.filter(p => lp.localPath(p, 'win32')), fineBad = FINE.filter(p => !lp.localPath(p, 'win32'));
+    ok(!dotBad.length && !fineBad.length && lp.localPath('/home/x/tool.txt.', 'linux') === true,
+      'SEC-SHELL-3: su Windows un pezzo del percorso che finisce con un punto o uno spazio è rifiutato; «C:\\», «.» e «..» restano come prima' + (dotBad.length || fineBad.length ? ' → ' + JSON.stringify(dotBad.concat(fineBad)) : ''));
+    if (process.platform === 'win32') {
+      ok(osint.safeDir(dir + '.') === false && osint.safeDir(dir + ' ') === false && osint.safeDir(file + '.') === false && osint.openFolder(dir + '.').ok === false && osint.safeDir(dir) === true,
+        'SEC-SHELL-3: la cartella vera scritta con un punto o uno spazio in fondo non si apre');
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
   // SEC-CMD-3: macOS, la riga scritta nel terminale
