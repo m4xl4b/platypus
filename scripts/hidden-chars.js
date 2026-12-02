@@ -6,7 +6,7 @@
 //   node scripts/hidden-chars.js            checks every file tracked by git
 //   node scripts/hidden-chars.js a.md b.js  checks only these files
 // Allowed: a byte-order mark as the very first character of a file, and a zero-width joiner or a variation selector
-// inside an emoji sequence. To write one of these characters on purpose in code, use an escape such as ‮.
+// inside an emoji sequence. To write one of these characters on purpose in code, use an escape such as \u202E.
 
 const fs = require('fs');
 const path = require('path');
@@ -16,8 +16,8 @@ const ROOT = path.join(__dirname, '..');
 const BINARY = /\.(png|ico|icns|jpg|jpeg|gif|webp|woff2?|ttf|otf|onnx|zip|gz|pdf|wav|mp3|ogg)$/i;
 // U+061C, U+200E/F and U+202A-E, U+2066-9: direction. U+200B-D, U+2060-4, U+FEFF, U+180E, U+00AD: no width.
 // U+E0000-E007F: tags (invisible copies of ASCII).
-const HIDDEN = /[­؜᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]|\uDB40[\uDC00-\uDC7F]/gu;
-const EMOJI = /\p{Extended_Pictographic}|️/u;
+const HIDDEN = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
+const EMOJI = /\p{Extended_Pictographic}|\uFE0F/u;
 
 function scan(text) {
   const hits = [];

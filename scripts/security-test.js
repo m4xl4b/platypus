@@ -1105,9 +1105,9 @@ async function supply(ok) {
   {
     const hidden = require('./hidden-chars');
     const codes = text => hidden.scan(text).map(h => h.code).join(' ');
-    ok(codes('a‮b') === 'U+202E' && codes('a​b⁦') === 'U+200B U+2066' && codes('x' + String.fromCodePoint(0xE0041)) === 'U+E0041' && codes('riga\n﻿due') === 'U+FEFF',
+    ok(codes('a\u202Eb') === 'U+202E' && codes('a\u200Bb\u2066') === 'U+200B U+2066' && codes('x' + String.fromCodePoint(0xE0041)) === 'U+E0041' && codes('riga\n\uFEFFdue') === 'U+FEFF',
       'SEC-MD-4: il controllo vede i caratteri di direzione, quelli a larghezza zero, i tag e un BOM in mezzo al file');
-    ok(codes('﻿inizio') === '' && codes('\u{1F468}‍\u{1F4BB} al lavoro') === '' && codes('testo normale, àèìòù — «»') === '',
+    ok(codes('\uFEFFinizio') === '' && codes('\u{1F468}\u200D\u{1F4BB} al lavoro') === '' && codes('testo normale, àèìòù — «»') === '',
       'SEC-MD-4: il BOM in testa al file e il legamento dentro un\'emoji non sono errori');
     let files = null;
     try { files = hidden.tracked(); } catch {}
