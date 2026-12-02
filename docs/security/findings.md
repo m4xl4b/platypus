@@ -228,7 +228,7 @@ No finding of S3 stopped applying, apart from SEC-XSS-3 (fixed).
 | SEC-DATA-7 | For a session the engine does not know, the feedback hook takes `cwd` from the payload and looks for `<cwd>/CLAUDE.md`; a forged hook can point it at a network path, with no click (on Windows that contacts the host) | `index.js:292–301`, `feedback-rules.js:34`, `claudemd.js:133` | low × medium | read (the network case was not run: it would contact a host) | Closed for other users by the token of SEC-HTTP-1; also refuse UNC and `\?` folders from hook payloads, with the same check as SEC-SHELL-3 (S) | fix · new (re-review 2026-12-02) |
 | SEC-SUPPLY-1 | No Dependabot for npm, cargo and Actions | `.github/` | low × low | read | `dependabot.yml` (S5) | fix in S5 · confirmed |
 | SEC-SUPPLY-2 | `dist:tools` pins electron-builder and resedit but not their dependencies | `package.json` | low × low | read | Small lockfile for the build tools, `npm ci` (S/M) | fix in S5 · confirmed |
-| SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). Max decided on 2026-11-30: yes, in S5 | fix in S5 · confirmed |
+| SEC-SUPPLY-3 | The optional ONNX model is downloaded without a revision pin or hash | `optional/embed-onnx/index.js:22`, `scripts/embed-onnx-install.js` | low × low | read | Pin the revision and check SHA-256 (M). Max decided on 2026-11-30: yes, in S5 | fix in S5 · **fixed** (2.18, S5): revision and SHA-256 of the model and tokenizer pinned in `optional/embed-onnx/index.js`; a download with other bytes is removed and fails; an older install is re-checked once |
 
 ### Info
 

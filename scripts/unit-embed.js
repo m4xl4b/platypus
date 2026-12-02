@@ -444,7 +444,7 @@ async function onnxTests(ok) {
     ok(!ra && !rb && !rc && [a, b, c].every(p => p.state === 'not-installed' && p.hint === 'npm run embed:onnx:install') && /missing/.test(a.detail) && /packages/.test(b.detail) && /model not downloaded/.test(c.detail), 'embedding E4: modulo, pacchetti o modello mancanti → «non installato», con «npm run embed:onnx:install»');
     // con il modello "scaricato" (il segno lasciato dall'installazione): gira in un worker_thread
     fs.mkdirSync(path.dirname(mod.markerOf(models)), { recursive: true });
-    fs.writeFileSync(mod.markerOf(models), '{}');
+    fs.writeFileSync(mod.markerOf(models), mod.markerText()); // il segno di un modello controllato (SEC-SUPPLY-3)
     const p = onnxLoader.create({}, { modelsDir: models, transformers: fake });
     stops.push(p);
     const r = await p.ready();
@@ -455,7 +455,7 @@ async function onnxTests(ok) {
     // niente davanti al documento), scelto da chi crea il provider
     const QW = 'onnx-community/Qwen3-Embedding-0.6B-ONNX';
     fs.mkdirSync(path.dirname(mod.markerOf(models, QW)), { recursive: true });
-    fs.writeFileSync(mod.markerOf(models, QW), '{}');
+    fs.writeFileSync(mod.markerOf(models, QW), mod.markerText(QW));
     const pq = onnxLoader.create({}, { modelsDir: models, transformers: fake, model: QW });
     stops.push(pq);
     const rq = await pq.ready();

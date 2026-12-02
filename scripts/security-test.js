@@ -267,6 +267,59 @@ async function page(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function supply(ok) {
   console.log('sicurezza · filiera');
+  // SEC-SUPPLY-3: il modello ONNX è fissato (revisione e SHA-256). Un transformers.js finto «scarica» file qualunque
+  {
+    const crypto = require('crypto');
+    const onnx = require(path.join(ROOT, 'optional', 'embed-onnx'));
+    const dir = tmpDir('onnx'), models = path.join(dir, 'models'), model = onnx.MODEL, pin = onnx.pinOf(model);
+    const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+    ok(pin && /^[0-9a-f]{40}$/.test(pin.revision) && Object.keys(pin.files).length >= 2 && Object.values(pin.files).every(h => /^[0-9a-f]{64}$/.test(h)),
+      'SEC-SUPPLY-3: il modello ha una revisione fissata e gli SHA-256 dei suoi file');
+    // il finto scrive i file dove li metterebbe transformers.js, con un contenuto che non è quello fissato, e segna come è stato chiamato
+    const fake = path.join(dir, 'fake-transformers.cjs'), calls = path.join(dir, 'calls.json');
+    fs.writeFileSync(fake, `'use strict';
+const fs = require('fs'), path = require('path');
+const env = {};
+async function pipeline(task, model, opts) {
+  fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify({ model, opts, remote: env.allowRemoteModels }));
+  for (const f of ${JSON.stringify(Object.keys(pin.files))}) {
+    const p = path.join(env.cacheDir, ...model.split('/'), ...f.split('/'));
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, 'not the pinned file');
+  }
+  return async texts => ({ dims: [texts.length, 4], data: new Float32Array(texts.length * 4) });
+}
+module.exports = { env, pipeline };
+`);
+    let err = null;
+    try { await onnx.download(models, { transformers: fake, log: () => {} }); } catch (e) { err = e; }
+    const call = JSON.parse(fs.readFileSync(calls, 'utf8'));
+    ok(call.opts && call.opts.revision === pin.revision, 'SEC-SUPPLY-3: il modello si scarica dalla revisione fissata');
+    ok(err && /pinned/.test(err.message) && !fs.existsSync(onnx.markerOf(models, model)) && !fs.existsSync(path.join(models, ...model.split('/'))) && !onnx.hasModel(models, model),
+      'SEC-SUPPLY-3: file con un altro SHA-256 non si installano (errore, nessun segno, file tolti): ' + (err && err.message));
+    // un segno di prima della 2.18 (senza revisione) non basta più, e non si aggiorna se i file non sono quelli fissati
+    const root = path.join(models, ...model.split('/'));
+    fs.mkdirSync(path.join(root, 'onnx'), { recursive: true });
+    fs.writeFileSync(onnx.markerOf(models, model), JSON.stringify({ model, dtype: 'q8', dim: 4 }));
+    for (const f of Object.keys(pin.files)) fs.writeFileSync(path.join(root, ...f.split('/')), 'something else');
+    ok(!onnx.hasModel(models, model) && (await onnx.adopt(models, model)) === false && !onnx.hasModel(models, model),
+      'SEC-SUPPLY-3: un modello con un segno vecchio e file diversi da quelli fissati conta come non installato');
+    const p = onnx.create({}, { modelsDir: models, transformers: fake });
+    const st = await p.check();
+    ok(!st && p.state === 'not-installed', 'SEC-SUPPLY-3: il provider non parte con file non controllati (' + p.state + ')');
+    p.stop && p.stop();
+    // con i file giusti il segno vecchio si aggiorna da solo (qui con un pin di prova: i file veri pesano 585 MB)
+    const test = { revision: 'a'.repeat(40), files: { 'onnx/model_quantized.onnx': sha('modello'), 'tokenizer.json': sha('tokenizer') } };
+    ok((await onnx.verifyFiles(models, model, test)).ok === false, 'SEC-SUPPLY-3: verifyFiles vede lo SHA-256 sbagliato');
+    fs.writeFileSync(path.join(root, 'onnx', 'model_quantized.onnx'), 'modello');
+    fs.rmSync(path.join(root, 'tokenizer.json'));
+    const miss = await onnx.verifyFiles(models, model, test);
+    fs.mkdirSync(path.join(root, test.revision), { recursive: true });
+    fs.writeFileSync(path.join(root, test.revision, 'tokenizer.json'), 'tokenizer');
+    ok(!miss.ok && /missing/.test(miss.why) && (await onnx.verifyFiles(models, model, test)).ok === true,
+      'SEC-SUPPLY-3: verifyFiles vede il file che manca, e accetta i file giusti (anche nella cartella della revisione)');
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 }
 
 async function run(ok) {
