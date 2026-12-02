@@ -52,6 +52,79 @@ async function engine(ok) {
     ok(!escaped && logs.some(m => /dato rotto/.test(m)), 'SEC-FUZZ-1: un errore nel giro delle statistiche non esce dal timer');
     st.stop();
   }
+  // SEC-FUZZ-2: una riga che è JSON ma non un oggetto, o con campi del tipo sbagliato, non fa perdere le righe dopo
+  {
+    const { TranscriptWatcher } = core('sources');
+    const { OfficeState } = core('state');
+    const dir = tmpDir('fuzz2');
+    const pdir = path.join(dir, 'projects', 'proj');
+    fs.mkdirSync(pdir, { recursive: true });
+    const iso = t => new Date(t).toISOString();
+    const now = Date.now();
+    const user = (sid, text) => JSON.stringify({ type: 'user', timestamp: iso(now), sessionId: sid, cwd: '/p/proj', message: { role: 'user', content: text } }) + '\n';
+    // lo stato vero, con due registri: le righe consegnate e quelle andate a buon fine
+    const spy = () => {
+      const st = new OfficeState({});
+      const given = [], done = [], counted = [];
+      const apply = st.applyTranscriptLine.bind(st), account = st.accountLine.bind(st);
+      st.applyTranscriptLine = (s, a, o, opt) => { given.push(o); const r = apply(s, a, o, opt); done.push(o); return r; };
+      st.accountLine = (s, a, o, m, d) => { given.push(o); const r = account(s, a, o, m, d); counted.push(o); return r; };
+      return { st, given, done, counted };
+    };
+    const BAD = ['null', '5', '"x"', '[]', 'true',
+      JSON.stringify({ type: 'assistant', timestamp: iso(now), sessionId: 'sess-fuzz2-0001', cwd: 5, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 7, input: {} }] } })];
+    // 1) dal vivo: le righe rotte arrivano insieme a una buona, nella stessa lettura
+    {
+      const { st, given, done } = spy();
+      const f = path.join(pdir, 'sess-fuzz2-0001.jsonl');
+      fs.writeFileSync(f, user('sess-fuzz2-0001', 'prima'));
+      const w = new TranscriptWatcher(st, { base: dir });
+      w.maybeTrack(f, false);
+      fs.appendFileSync(f, BAD.join('\n') + '\n' + user('sess-fuzz2-0001', 'dopo le righe rotte'));
+      w.pollTracked();
+      const after = done.some(o => o && o.message && o.message.content === 'dopo le righe rotte');
+      const onlyObjects = given.every(o => o && typeof o === 'object' && !Array.isArray(o));
+      ok(after && onlyObjects, `SEC-FUZZ-2: dopo null, 5, "x", [] e una riga con i tipi sbagliati la riga buona arriva (${after ? 'arriva' : 'persa'}; allo stato ${onlyObjects ? 'solo oggetti' : 'anche righe che non sono oggetti'})`);
+    }
+    // 2) la parte vecchia di un file lungo (solo conti): lo stesso
+    {
+      const { st, given, counted } = spy();
+      const sid = 'sess-fuzz2-0002';
+      const f = path.join(pdir, sid + '.jsonl');
+      const good = JSON.stringify({ type: 'assistant', timestamp: iso(now), sessionId: sid, cwd: '/p/proj', message: { id: 'm-buona', role: 'assistant', content: [], usage: { input_tokens: 3, output_tokens: 7 } } });
+      const bad = ['"una stringa con \\"usage\\" dentro"', '["usage"]',
+        JSON.stringify({ type: 'assistant', timestamp: iso(now), sessionId: sid, cwd: 5, message: { id: 'm-rotta', usage: 'tanti' } })];
+      const filler = user(sid, 'x'.repeat(1000));
+      fs.writeFileSync(f, bad.join('\n') + '\n' + good + '\n' + filler.repeat(1300)); // più del MB che si rilegge all'avvio
+      const w = new TranscriptWatcher(st, { base: dir });
+      w.maybeTrack(f, false);
+      const got = counted.some(o => o && o.message && o.message.id === 'm-buona');
+      const onlyObjects = given.every(o => o && typeof o === 'object' && !Array.isArray(o));
+      ok(got && onlyObjects, `SEC-FUZZ-2: anche nella parte vecchia del file i token della riga buona si contano (${got ? 'contati' : 'persi'})`);
+    }
+    // 3) una crescita grande si legge a pezzi: mai un solo blocco di memoria grande quanto la crescita
+    {
+      const sid = 'sess-fuzz2-0003';
+      const f = path.join(pdir, sid + '.jsonl');
+      const got = [];
+      const st = { sessions: new Map(), accountLine() {}, applyTranscriptLine(_s, _a, o) { got.push(o); } };
+      fs.writeFileSync(f, user(sid, 'prima'));
+      const w = new TranscriptWatcher(st, { base: dir });
+      w.maybeTrack(f, false);
+      const big = ['a' + 'è'.repeat(2250000), 'è'.repeat(2250000) + 'z']; // 4,5 MB l'una, con caratteri di due byte a cavallo dei pezzi
+      fs.appendFileSync(f, user(sid, big[0]) + user(sid, big[1]) + user(sid, 'mezza').slice(0, -9));
+      let maxRead = 0;
+      const realRead = fs.readSync;
+      fs.readSync = (fd, buf, off, len, pos) => { maxRead = Math.max(maxRead, len); return realRead(fd, buf, off, len, pos); };
+      try { w.pollTracked(); } finally { fs.readSync = realRead; }
+      const whole = got.length === 3 && got[1].message.content === big[0] && got[2].message.content === big[1];
+      fs.appendFileSync(f, user(sid, 'mezza').slice(-9)); // la riga lasciata a metà si completa alla lettura dopo
+      w.pollTracked();
+      ok(maxRead > 0 && maxRead <= 8 * 1024 * 1024 && whole && got.length === 4 && got[3].message.content === 'mezza',
+        `SEC-FUZZ-2: 9 MB aggiunti in una volta si leggono a pezzi (il più grande: ${(maxRead / 1048576).toFixed(1)} MB) e le righe restano intere`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
