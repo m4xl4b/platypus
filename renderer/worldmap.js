@@ -183,17 +183,17 @@
     try {
       const q = new URLSearchParams({ sid: W.sid, aid: W.aid });
       if (W.replay) q.set('replay', '1');
-      const r = await fetch('/api/agentmap?' + q);
+      const r = await apiFetch('/api/agentmap?' + q);
       const d = await r.json();
       if (d && d.ok) W.data = d;
       if (W.view === 'mind') {
-        const m = await (await fetch('/api/agentmind?' + q)).json();
+        const m = await (await apiFetch('/api/agentmind?' + q)).json();
         // la fonte dei vettori è cambiata: lo si dice, e la vista riparte con i numeri nuovi (mai un misto)
         if (m && m.ok && W.mind && W.mind.src && m.src && W.mind.src !== m.src) W.srcChange = { from: W.mind.src, to: m.src, t: Date.now() };
         if (m && m.ok) W.mind = m;
       }
       if (usesGround()) {
-        const g = await (await fetch('/api/grounding?' + q)).json();
+        const g = await (await apiFetch('/api/grounding?' + q)).json();
         if (g && g.ok) { W.ground = g; W.groundSeq++; }
       }
     } catch {} finally { W.fetching = false; }

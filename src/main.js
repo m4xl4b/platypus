@@ -88,7 +88,8 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(pinState(), 'floating');
-  win.loadURL(`http://127.0.0.1:${core.port}/`);
+  // la pagina riceve la sua sessione nell'indirizzo, dopo # (SEC-HTTP-1): renderer/session.js la legge e la toglie
+  win.loadURL(officeUrl('/'));
   win.once('ready-to-show', () => win.show());
   // al 125% la finestra nasce più grande di quanto chiesto: si salva togliendo quella differenza (UI-BUG-8)
   const toSave = keepAsked(asked, win.getBounds());
@@ -109,7 +110,12 @@ function createWindow() {
   win.on('close', () => { quitting = true; });
   win.on('closed', () => { win = null; });
   // eventuali link esterni nel browser (solo http/https), mai dentro l'app
-  win.webContents.setWindowOpenHandler(({ url }) => { if (isExternalUrl(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // (una pagina dell'ufficio, come il report, ci va con una sessione sua: senza resterebbe chiusa a chiave, SEC-HTTP-1)
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isOwnUrl(url, core.port)) { const u = new URL(url); shell.openExternal(officeUrl(u.pathname + u.search)); }
+    else if (isExternalUrl(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   // la finestra resta sulle pagine dell'ufficio: un'altra pagina avrebbe a disposizione l'API del preload
   win.webContents.on('will-navigate', (e, url) => {
     if (isOwnUrl(url, core.port)) return;
@@ -200,7 +206,9 @@ function powerState() {
 function sendPower(battery) { if (win && !win.isDestroyed()) win.webContents.send('office:power', { battery }); }
 
 // ---------------------------------------------------------------- report giornaliero
-function openReport() { shell.openExternal(`http://127.0.0.1:${core.port}/report`); }
+// un indirizzo dell'ufficio con una sessione nuova (SEC-HTTP-1): per la finestra e per le pagine aperte nel browser
+function officeUrl(p) { return `http://127.0.0.1:${core.port}${p}#s=${core.newSession()}`; }
+function openReport() { shell.openExternal(officeUrl('/report')); }
 // ---------------------------------------------------------------- hook di Claude Code
 function installHooks() {
   try {
@@ -260,7 +268,7 @@ function buildTrayMenu() {
       ? { label: tr('Scollega da Claude Code (rimuovi hook)'), click: uninstallHooks }
       : { label: tr('Collega a Claude Code (installa hook)…'), click: installHooks },
     { label: tr('Report di oggi'), click: openReport },
-    { label: tr('Apri nel browser'), click: () => shell.openExternal(`http://127.0.0.1:${core.port}/`) },
+    { label: tr('Apri nel browser'), click: () => shell.openExternal(officeUrl('/')) },
     { label: tr('Apri la cartella di Claude Code'), click: () => shell.openPath(core.base) },
     { type: 'separator' },
     { label: tr('Avvia all\'accesso al computer'), type: 'checkbox', checked: login, click: m => { autostart.setEnabled(app, m.checked); buildTrayMenu(); } },
@@ -330,6 +338,12 @@ ipcMain.handle('office:togglePin', () => setPin(!pinState()));
 ipcMain.handle('office:getPin', () => pinState());
 ipcMain.on('office:setWidget', (_e, on) => setWidget(!!on));
 ipcMain.handle('office:getPower', () => powerState());
+// una sessione nuova per la pagina (SEC-HTTP-1), solo se a chiederla è una pagina dell'ufficio nella nostra finestra
+ipcMain.handle('office:session', e => {
+  const frame = e.senderFrame;
+  if (!core || !win || e.sender !== win.webContents || !frame || !isOwnUrl(frame.url, core.port)) return '';
+  return core.newSession();
+});
 ipcMain.on('office:counts', (_e, c) => {
   const prevWaiting = counts.waiting;
   const changed = JSON.stringify(c) !== JSON.stringify(counts);

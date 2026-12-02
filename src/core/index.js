@@ -26,6 +26,9 @@
 //   GET  /api/bottega/hints  {sid}  cosa direbbe il Nonno adesso: azioni in corso che corrispondono a una lezione
 //   GET  /api/embed          il motore del significato: fonte in uso, stato di ogni fonte, cache (vedi embed/)
 //   GET  /api/grounding      {sid, aid, replay}  mappa contro territorio: ricordi scaduti, modifiche alla cieca, percorsi inventati, affermazioni, sorprese
+//   GET  /api/hello          {n}  il saluto: la prova che questo è il Platypus dell'utente, e un numero per chiedere la sessione
+//   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
+// Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
 const http = require('http');
@@ -66,6 +69,7 @@ const feedback = require('./feedback');
 const { FeedbackLog, MemoryFeedbackLog } = require('./feedbacklog');
 const outcomes = require('./outcomes');
 const { Notifier } = require('./notify');
+const secret = require('./secret');
 require('./feedback-rules'); // aggiunge le regole a feedback.RULES
 
 const DEFAULT_PORT = Number(process.env.PLATYPUS_PORT) || 47800;
@@ -81,7 +85,7 @@ function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
 function loadSettings(p) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(p, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } }
 function saveSettings(p, s) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2)); } catch {} }
 
-function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), fetch: fetchImpl, osLocale } = {}) {
+function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), secretDir = path.dirname(settingsPath), fetch: fetchImpl, osLocale } = {}) {
   const initialSettings = loadSettings(settingsPath);
   i18n.setLang(i18n.resolveLang(initialSettings.lang, osLocale));
   const state = new OfficeState({ settings: initialSettings });
@@ -576,6 +580,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (!hold) { res.writeHead(204); return res.end(); }
         return holdPermission(j, req, res);
       }
+      case '/api/session': { // l'unica /api/* in POST che non vuole una sessione: la dà
+        const session = redeemHello(j);
+        return session ? json(res, 200, { session }) : json(res, 401, { error: 'session' });
+      }
       case '/api/approve': {
         if (j.demo) { // demo: nessun hook da sbloccare, aggiorniamo solo l'ufficio
           const ds = state.sessions.get(j.sid);
@@ -735,6 +743,41 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     }
   }
 
+  // ---- sessioni (SEC-HTTP-1): senza, l'API locale non risponde. Chi non manda Origin non è per forza l'utente: sulla
+  // stessa macchina il loopback è di tutti gli utenti collegati. Una sessione è un numero a caso che vale solo per questo
+  // avvio del motore: la finestra la riceve dal guscio (nell'indirizzo, dopo #), chi sta in un altro processo la chiede
+  // dimostrando di conoscere il gettone dell'installazione (secret.js), che resta nella cartella dei dati e non viaggia.
+  const MAX_SESSIONS = 64, MAX_HELLOS = 64, HELLO_MS = 30000;
+  const token = secret.loadToken(secretDir);
+  const sessions = new Set(); // in ordine di nascita: oltre il massimo cade la più vecchia
+  function newSession() {
+    const id = crypto.randomBytes(24).toString('hex');
+    sessions.add(id);
+    while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.values().next().value);
+    return id;
+  }
+  const hellos = new Map(); // numero dato con il saluto -> quando scade; vale una volta sola
+  function hello(n) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    hellos.set(nonce, Date.now() + HELLO_MS);
+    while (hellos.size > MAX_HELLOS) hellos.delete(hellos.keys().next().value);
+    return { app: 'platypus', proof: secret.hmac(token, 'engine:' + n), nonce };
+  }
+  function redeemHello(j) {
+    if (!j || typeof j.nonce !== 'string' || typeof j.proof !== 'string') return '';
+    const until = hellos.get(j.nonce);
+    if (!until) return '';
+    hellos.delete(j.nonce); // anche se la prova è sbagliata: un numero, un tentativo
+    if (Date.now() > until || !secret.sameHex(j.proof, secret.hmac(token, 'client:' + j.nonce))) return '';
+    return newSession();
+  }
+  // la sessione di una richiesta: nell'intestazione; nell'indirizzo solo per i due stream (EventSource non ha intestazioni)
+  function hasSession(req, url, stream) {
+    const h = req.headers['x-platypus-session'];
+    const id = typeof h === 'string' && h ? h : stream ? url.searchParams.get('s') : '';
+    return typeof id === 'string' && !!id && sessions.has(id);
+  }
+
   const ownOrigin = o => { const m = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)$/.exec(o); return !!m && Number(m[1]) === server.address().port; };
   const server = http.createServer((req, res) => {
     let url;
@@ -746,6 +789,17 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     // e non deve poter cambiare le opzioni, scrivere il CLAUDE.md o aprire terminali. Senza Origin: hook (curl) e programmi locali.
     if (req.headers.origin && !ownOrigin(req.headers.origin)) {
       res.writeHead(403); return res.end();
+    }
+    // il saluto (secret.js): non vuole una sessione, serve a chiederla
+    if (url.pathname === '/api/hello' && req.method === 'GET') {
+      const n = url.searchParams.get('n') || '';
+      return /^[0-9a-f]{32}$/.test(n) ? json(res, 200, hello(n)) : json(res, 400, { error: 'n' });
+    }
+    // tutto il resto dell'API e i due stream: solo con una sessione (pagine, file e hook no: gli hook hanno la loro strada)
+    {
+      const stream = url.pathname === '/events' || url.pathname === '/api/shell/events';
+      const open = url.pathname === '/api/session' && req.method === 'POST';
+      if ((stream || url.pathname.startsWith('/api/')) && !open && !hasSession(req, url, stream)) { req.resume(); return json(res, 401, { error: 'session' }); }
     }
     if (req.method === 'POST') {
       let body = '';
@@ -1015,7 +1069,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, base: base || claudeDir(), hooks: {
+  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

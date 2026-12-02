@@ -29,9 +29,13 @@ function testPort(want, rnd) {
   if (Number.isInteger(n) && n >= 1024 && n <= 65435 && n !== 47800) return n; // 65435: più in là c'è port + 100
   return 47910 + Math.floor(rnd * 80);
 }
+// SEC-HTTP-1: l'API e gli stream vogliono una sessione. Per ogni motore di prova (per porta) la si prende una volta:
+// da core.newSession() se gira qui dentro, da openSession() se è un altro processo. Chi vuole provare senza, usa http a mano.
+const SESSIONS = new Map();
+const withSession = port => (SESSIONS.has(port) ? { 'X-Platypus-Session': SESSIONS.get(port) } : {});
 function sseFirst(port) {
   return new Promise(resolve => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/events' }, res => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/events', headers: withSession(port) }, res => {
       let d = '';
       res.on('data', c => {
         d += c;
@@ -47,7 +51,7 @@ function sseFirst(port) {
 }
 function get(port, p, method = 'GET', body, extraHeaders = {}) {
   return new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...extraHeaders } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...withSession(port), ...extraHeaders } }, res => {
       let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
     });
     req.on('error', e => resolve({ status: 0, body: e.message }));
@@ -61,7 +65,7 @@ function shellEvents(port, headers = {}) {
   const events = [];
   let status = 0, req = null, buf = '';
   const ready = new Promise(resolve => {
-    req = http.get({ host: '127.0.0.1', port, path: '/api/shell/events', headers }, res => {
+    req = http.get({ host: '127.0.0.1', port, path: '/api/shell/events', headers: { ...withSession(port), ...headers } }, res => {
       status = res.statusCode;
       resolve();
       res.on('data', c => {
@@ -210,6 +214,7 @@ process.on('exit', code => {
   const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
   const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
   await core.ready;
+  SESSIONS.set(port, core.newSession());
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
@@ -237,7 +242,7 @@ process.on('exit', code => {
     const { apply } = require(path.join(__dirname, '..', 'src', 'core', 'state-patch'));
     const events = [];
     let buf = '';
-    const req1 = http.get({ host: '127.0.0.1', port, path: '/events' }, res => res.on('data', c => {
+    const req1 = http.get({ host: '127.0.0.1', port, path: '/events', headers: withSession(port) }, res => res.on('data', c => {
       buf += c;
       for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
         const block = buf.slice(0, i); buf = buf.slice(i + 2);
@@ -277,6 +282,7 @@ process.on('exit', code => {
     try {
       coreBad = startCore({ port: portBad, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
       await coreBad.ready;
+      SESSIONS.set(portBad, coreBad.newSession());
       stBad = JSON.parse((await get(portBad, '/api/state')).body); sseBad = await sseFirst(portBad);
     } finally { console.error = prevErr; if (coreBad) coreBad.stop(); }
     const aside = fs.readdirSync(tmpBad).filter(n => n.startsWith('platypus.db.broken-'));
@@ -290,7 +296,7 @@ process.on('exit', code => {
   const live = wfs.find(r => r.name === 'policy-review'), past = wfs.find(r => r.name === 'gap-analysis');
   ok(live && live.status === 'running' && live.phases.length === 4 && past && past.status === 'completed' && past.phases.some(p => p.failed), `demo: workflow in corso (${live && live.phases.map(p => p.done + '/' + p.total).join(' ')}) e uno finito con un fallimento`);
   ok(st.sessions.some(s => (s.messages || []).length), 'demo: un messaggio tra agenti (SendMessage)');
-  for (const p of ['/', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
+  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
     const r = await get(port, p);
     ok(r.status === 200, `GET ${p} → ${r.status}`);
   }
@@ -765,7 +771,7 @@ process.on('exit', code => {
   ok(bad === 403, 'richieste da altri host rifiutate → ' + bad);
   // una pagina su un'altra porta di localhost (dev server, notebook) non deve poter usare le API dell'ufficio
   const fromOrigin = (origin, p, body) => new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'text/plain' } }, res => { res.resume(); resolve(res.statusCode); });
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'text/plain', ...withSession(port) } }, res => { res.resume(); resolve(res.statusCode); });
     req.on('error', () => resolve(0)); req.end(body);
   });
   const dirsBefore = core.state.settings.claudeDirs;
@@ -955,7 +961,13 @@ process.on('exit', code => {
     const child = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--parent-stdin'], { env, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
     const exited = new Promise(r => child.on('exit', code => r(code)));
     let up = false;
-    for (let k = 0; k < 75 && !up; k++) { up = (await get(sp, '/api/state')).status === 200; if (!up) await sleep(200); }
+    // un altro processo: la sessione si chiede con il gettone della sua cartella dei dati (SEC-HTTP-1)
+    const { openSession } = require(path.join(ROOT, 'src', 'core', 'secret'));
+    for (let k = 0; k < 75 && !up; k++) {
+      try { SESSIONS.set(sp, await openSession(sp, env.PLATYPUS_DATA_DIR)); } catch {}
+      up = SESSIONS.has(sp) && (await get(sp, '/api/state')).status === 200;
+      if (!up) await sleep(200);
+    }
     child.stdin.end();
     const code = await Promise.race([exited, sleep(5000).then(() => 'ancora acceso')]);
     if (code !== 0) try { child.kill(); } catch {}

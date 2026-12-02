@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-office-session"
+description = "Enables the office_session command without any pre-configured scope."
+commands.allow = ["office_session"]
+
+[[permission]]
+identifier = "deny-office-session"
+description = "Denies the office_session command without any pre-configured scope."
+commands.deny = ["office_session"]

@@ -25,8 +25,15 @@ function child(code, args = [], { env = process.env, onLine = null, stdin = fals
   const done = new Promise(res => c.on('exit', code => res({ code, out })));
   return { proc: c, done };
 }
+// i motori di queste prove sono altri processi: la sessione per la loro API si chiede con il gettone della loro cartella
+// dei dati (SEC-HTTP-1), una volta per porta, quando il motore risponde
+const SESSIONS = new Map();
+async function session(port, dir) {
+  if (!SESSIONS.has(port)) try { SESSIONS.set(port, await require(path.join(ROOT, 'src', 'core', 'secret')).openSession(port, dir)); } catch {}
+  return SESSIONS.has(port);
+}
 const get = (port, p, method = 'GET', body) => new Promise(resolve => {
-  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json' } }, res => {
+  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...(SESSIONS.has(port) ? { 'X-Platypus-Session': SESSIONS.get(port) } : {}) } }, res => {
     let d = ''; res.on('data', c => { d += c; }); res.on('end', () => { try { resolve({ status: res.statusCode, json: JSON.parse(d) }); } catch { resolve({ status: res.statusCode, json: null }); } });
   });
   req.on('error', () => resolve({ status: 0, json: null }));
@@ -171,7 +178,7 @@ async function run(ok) {
     const pA = 47950 + Math.floor(Math.random() * 20), pB = pA + 30;
     const engines = [pA, pB].map(p => { const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: env(p), stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(e); let out = ''; e.stdout.on('data', d => { out += d; }); e.stderr.on('data', d => { out += d; }); return { e, port: p, out: () => out }; });
     let up = [];
-    for (let i = 0; i < 80; i++) { up = await Promise.all(engines.map(x => get(x.port, '/api/store'))); if (up.every(r => r.status === 200)) break; await sleep(200); }
+    for (let i = 0; i < 80; i++) { await Promise.all(engines.map(x => session(x.port, data))); up = await Promise.all(engines.map(x => get(x.port, '/api/store'))); if (up.every(r => r.status === 200)) break; await sleep(200); }
     // tutti e due scrivono, e uno compatta mentre l'altro applica la conservazione
     const [c1, c2] = await Promise.all([get(pA, '/api/store', 'POST', JSON.stringify({ action: 'compact' })), get(pB, '/api/store', 'POST', JSON.stringify({ action: 'retention' }))]);
     await Promise.all([get(pA, '/api/settings', 'POST', JSON.stringify({ storeKeepSteps: 60 })), get(pB, '/api/history?metric=all')]);
@@ -201,6 +208,7 @@ async function run(ok) {
       kids.push(e);
       let costs = null, book = null, report = null;
       for (let i = 0; i < 60; i++) {
+        await session(pC, old);
         const c = await get(pC, '/api/stats/costs?days=3');
         const day = c.json && c.json.find && c.json.find(x => x.day === today);
         if (day && day.projects['progetto.vecchio']) { costs = day; break; }

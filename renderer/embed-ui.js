@@ -50,7 +50,7 @@
   async function bind(box) {
     const el = box.querySelector('.embedstate');
     if (!el) return;
-    const post = async body => { try { return await (await fetch('/api/embed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
+    const post = async body => { try { return await (await apiFetch('/api/embed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
     const show = r => {
       el.innerHTML = stateHtml(r);
       const b = el.querySelector('[data-do=embedclear]');

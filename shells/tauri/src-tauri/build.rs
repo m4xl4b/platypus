@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "set_counts",
     "set_widget",
     "office_power",
+    "office_session",
     "report",
 ];
 

@@ -62,6 +62,7 @@ Tutto ciò che dipende dal sistema operativo sta in tre punti: `osint.js`, `sour
 | `GET /events` | stream SSE dello stato: lo stato intero quando ci si collega, poi eventi `patch` con le sole differenze (e i fotogrammi del replay) |
 | `GET /api/shell/events` | stream SSE per un guscio che fa girare il motore in un processo a parte: solo `counts` (sessioni, agenti, al lavoro, in attesa) e `notify` (`{kind, title, body, sid, key}`); non conta come una finestra dell'ufficio aperta |
 | `GET /api/state`, `/api/settings` | stato e opzioni |
+| `GET /api/hello`, `POST /api/session` | il saluto per avere una sessione. Tutte le `/api/*` e i due stream vogliono una sessione (intestazione `X-Platypus-Session`, o `?s=` solo per gli stream), altrimenti `401`. Una sessione vale per un solo avvio del motore. La finestra la riceve dal suo guscio nell'indirizzo, dopo `#` (`renderer/session.js`); un altro processo dello stesso utente la ottiene dimostrando di conoscere il gettone dell'installazione nella cartella dei dati, che non viaggia mai (`src/core/secret.js`). Pagine, file statici e hook non ne hanno bisogno |
 | `POST /api/settings` | salva le opzioni |
 | `POST /platypus-hook` | eventi degli hook (asincroni) |
 | `POST /platypus-hook/permission` | hook sincrono dei permessi: resta in attesa della risposta dall'ufficio |

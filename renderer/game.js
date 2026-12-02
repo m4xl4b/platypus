@@ -87,8 +87,8 @@ function agoText(t) {
 // ================================================================ dati dal server
 // l'ultimo stato ricevuto, senza l'orologio: serve a riconoscere gli aggiornamenti a vuoto
 let lastPayload = null;
-function connect() {
-  const es = new EventSource('/events');
+function connect() { apiEvents('/events', wireEvents); }
+function wireEvents(es) {
   es.onmessage = ev => {
     $('#offline').hidden = true;
     // lo stato intero arriva a ogni collegamento (poi solo differenze, vedi "patch"). Se è identico all'ultimo a parte
@@ -185,7 +185,7 @@ async function sessionAction(what, sid) {
 }
 async function api(path, body) {
   try {
-    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const r = await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     return await r.json();
   } catch (e) { return { ok: false, reason: tr('Server non raggiungibile') }; }
 }
@@ -361,7 +361,7 @@ let archiveData = null, archiveT = 0, archiveSig = '';
 async function refreshArchive(force) {
   if (!force && archiveData && Date.now() - archiveT < 10000) return renderArchive();
   archiveT = Date.now();
-  try { archiveData = await (await fetch('/api/archive')).json(); } catch { archiveData = []; }
+  try { archiveData = await (await apiFetch('/api/archive')).json(); } catch { archiveData = []; }
   renderArchive();
 }
 function dur(ms) { const m = Math.round(ms / 60000); return m < 60 ? tr('{m} min', { m }) : tr('{h} h {mm}', { h: Math.floor(m / 60), mm: p2(m % 60) }); }
@@ -549,7 +549,7 @@ async function loadGrounding() {
   if (!s || ground.busy || (ground.sid === s.id && Date.now() - ground.t < 10000)) return;
   ground.busy = true;
   try {
-    const g = await (await fetch('/api/grounding?' + new URLSearchParams({ sid: s.id, aid: 'all', ...(replay ? { replay: '1' } : {}) }))).json();
+    const g = await (await apiFetch('/api/grounding?' + new URLSearchParams({ sid: s.id, aid: 'all', ...(replay ? { replay: '1' } : {}) }))).json();
     if (!g || !g.ok) return;
     ground.sid = s.id; ground.t = Date.now();
     ground.stale = new Set(g.stale.map(x => x.agent));
@@ -582,7 +582,7 @@ async function loadHints() {
   if (!s || elder.busy || !settingOn('elderEnabled') || (elder.sid === s.id && Date.now() - elder.t < 5000)) return;
   elder.busy = true;
   try {
-    const r = await (await fetch('/api/bottega/hints?' + new URLSearchParams({ sid: s.id }))).json();
+    const r = await (await apiFetch('/api/bottega/hints?' + new URLSearchParams({ sid: s.id }))).json();
     elder.sid = s.id; elder.t = Date.now(); elder.hints = (r && r.ok && r.hints) || [];
   } catch {} finally { elder.busy = false; }
 }
@@ -615,8 +615,8 @@ function updateFear(t) {
 }
 const groundFor = c => (c.npc || c.sid !== ground.sid ? null : { stale: ground.stale.has(c.id), claim: ground.claim.get(c.id) || null, bang: ground.bang.get(c.id) || 0, puzzled: ground.puzzled.has(c.id) });
 
-async function loadCosts() { if (Date.now() - costsT < 60000 && costsData) return; costsT = Date.now(); try { costsData = await (await fetch('/api/stats/costs?days=14')).json(); } catch {} }
-async function loadHonors() { if (Date.now() - honorsT < 60000 && honorsData) return; honorsT = Date.now(); try { honorsData = await (await fetch('/api/stats/honors')).json(); } catch {} }
+async function loadCosts() { if (Date.now() - costsT < 60000 && costsData) return; costsT = Date.now(); try { costsData = await (await apiFetch('/api/stats/costs?days=14')).json(); } catch {} }
+async function loadHonors() { if (Date.now() - honorsT < 60000 && honorsData) return; honorsT = Date.now(); try { honorsData = await (await apiFetch('/api/stats/honors')).json(); } catch {} }
 let tabSig = '';
 async function renderBoardTab() {
   if (boardTab === 'costs') await loadCosts(); else if (boardTab === 'bottega') await loadBooks(); else await loadHonors();
@@ -629,7 +629,7 @@ async function renderBoardTab() {
   for (const r of $('#board').querySelectorAll('tr[data-book]')) r.onclick = () => window.openBottega && openBottega(null, null, { key: r.dataset.book });
 }
 let booksData = null, booksT = 0;
-async function loadBooks() { if (Date.now() - booksT < 15000 && booksData) return; booksT = Date.now(); try { booksData = (await (await fetch('/api/bottega/list')).json()).books || []; } catch {} }
+async function loadBooks() { if (Date.now() - booksT < 15000 && booksData) return; booksT = Date.now(); try { booksData = (await (await apiFetch('/api/bottega/list')).json()).books || []; } catch {} }
 function booksHtml() {
   const d = booksData || [];
   return `<h2>${tr('LIBRO DELLA BOTTEGA')} <span>${tr('la memoria di ogni progetto, dedotta dalle sessioni')}</span></h2>` +
@@ -3011,7 +3011,7 @@ async function answerApproval(ap, decision) {
   for (const c of chars.values()) c.last = ''; // ridisegna i fumetti senza pulsanti
   if (widgetOn) renderWidget();
   try {
-    const r = await fetch('/api/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const r = await apiFetch('/api/approve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(ap.demo ? { demo: true, sid: ap.sid, agentId: ap.agentId, decision } : { id: ap.id, decision }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok) { toast(j.reason || tr('Non sono riuscito a rispondere: usa il terminale.'), false); return; }
@@ -3502,7 +3502,7 @@ function frame(t) {
 }
 
 // ================================================================ comandi
-function toggleDemo() { fetch('/api/demo', { method: 'POST', body: '{}' }).catch(() => {}); }
+function toggleDemo() { apiFetch('/api/demo', { method: 'POST', body: '{}' }).catch(() => {}); }
 function toggleSound() { soundOn = !soundOn; save('sound', soundOn); $('#btn-sound').classList.toggle('on', soundOn); if (soundOn) beep([660, 880]); }
 function toggleCrt() { crtOn = !crtOn; save('crt', crtOn); document.body.classList.toggle('crt', crtOn); $('#btn-crt').classList.toggle('on', crtOn); }
 function toggleHelp() { const h = $('#help'); h.hidden = !h.hidden; if (!h.hidden && window.guideHelp) guideHelp(); } // il contenuto lo scrive guide.js
@@ -3771,7 +3771,7 @@ function feedbackHooksHtml(st) {
 // accanto a ogni interruttore: quanti messaggi negli ultimi 7 giorni, mandati e in ombra (da tutti i progetti)
 async function loadFeedbackCounts(box) {
   let r = null;
-  try { r = await (await fetch('/api/feedback/counts')).json(); } catch {}
+  try { r = await (await apiFetch('/api/feedback/counts')).json(); } catch {}
   if (!r || !r.ok) return;
   for (const el of box.querySelectorAll('[data-fbn]')) {
     const c = r.counts[el.dataset.fbn] || { on: 0, shadow: 0 };
@@ -3784,7 +3784,7 @@ function bindFeedbackHooks(box) {
   btn.onclick = async () => {
     if (!cf.hidden) { cf.hidden = true; return; }
     let p = null;
-    try { p = await (await fetch('/api/feedback/hooks')).json(); } catch {}
+    try { p = await (await apiFetch('/api/feedback/hooks')).json(); } catch {}
     if (!p || !p.ok) return toast(tr('Non riesco a leggere le impostazioni di Claude Code'), false);
     const on = !!p.installed;
     cf.innerHTML = (on

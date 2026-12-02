@@ -759,3 +759,8 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
   #elevator button.wait::after { content: '!'; position: absolute; right: 4px; bottom: 4px; font-size: var(--fs-8); line-height: 8px; color: var(--black); }
   #board tr.wait td { background: var(--plum); }
 }
+
+/* ---------- l'ufficio chiuso a chiave (session.js, SEC-HTTP-1): la scheda non ha una sessione e nessun guscio a cui chiederla ---------- */
+#locked { position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-16); padding: var(--sp-24); background: var(--bg); color: var(--ink); text-align: center; }
+#locked h2 { font-family: 'PS2P'; font-size: var(--fs-16); line-height: 24px; color: var(--black); background: var(--red); margin: 0; padding: var(--sp-8) var(--sp-16); border: 0; box-shadow: var(--sh-4); }
+#locked p { font-family: 'VT', monospace; font-size: var(--fs-20); line-height: 24px; max-width: 560px; margin: 0; }

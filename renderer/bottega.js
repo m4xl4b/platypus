@@ -47,7 +47,7 @@
 
   async function load() {
     try {
-      const d = await (await fetch('/api/bottega?' + new URLSearchParams(B.q))).json();
+      const d = await (await apiFetch('/api/bottega?' + new URLSearchParams(B.q))).json();
       if (d && d.ok) { B.data = d; render(); if (B.tab === 'feedback') loadFeedback(); if (B.tab === 'history' && !B.hist) loadHistory(); }
       else el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))}</h3>`) + `<p>${esc(tr('Nessun libro per questo progetto, per ora: nasce da solo quando l\'ufficio segue una sua sessione. Avvia claude in quella cartella e torna qui.'))}</p>`, bindClose();
     } catch {}
@@ -56,10 +56,10 @@
   async function loadFeedback() {
     B.fbAt = Date.now();
     try {
-      const d = await (await fetch('/api/feedback/log?' + new URLSearchParams(B.q))).json();
+      const d = await (await apiFetch('/api/feedback/log?' + new URLSearchParams(B.q))).json();
       B.fb = d && d.ok ? d.entries : [];
     } catch { B.fb = B.fb || []; }
-    try { const x = await (await fetch('/api/feedback/experiment?' + new URLSearchParams(B.q))).json(); B.exp = x && x.ok ? x : null; } catch { B.exp = null; }
+    try { const x = await (await apiFetch('/api/feedback/experiment?' + new URLSearchParams(B.q))).json(); B.exp = x && x.ok ? x : null; } catch { B.exp = null; }
     if (B.open && B.data) render();
   }
   function feedbackHtml() {
@@ -123,7 +123,7 @@
       `<p class="dim">${esc(tr('Esiti dedotti dai passi successivi dell\'agente: indizi, non prove. Quelli in ombra dicono che cosa fanno gli agenti quando nessuno li avvisa: è il termine di paragone.'))}</p></div>`;
   }
   async function post(path, body) {
-    try { return await (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...B.q, ...body }) })).json(); } catch { return { ok: false }; }
+    try { return await (await apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...B.q, ...body }) })).json(); } catch { return { ok: false }; }
   }
   function bindClose() { const x = el().querySelector('.x'); if (x) x.onclick = closeBottega; }
 
@@ -151,7 +151,7 @@
   const fmt = (m, v) => (v == null ? '—' : m === 'cost' ? aoMoney(v, 2) : (Math.round(v * 10) / 10).toFixed(1));
   const nSes = n => trn('{n} sessione', '{n} sessioni', n); // «1 sessione», non «1 sessioni» (UI-I18N-3)
   async function loadHistory() {
-    try { const x = await (await fetch('/api/history?metric=all&' + new URLSearchParams(B.q))).json(); B.hist = { ...x, at: Date.now() }; }
+    try { const x = await (await apiFetch('/api/history?metric=all&' + new URLSearchParams(B.q))).json(); B.hist = { ...x, at: Date.now() }; }
     catch { B.hist = { ok: false, at: Date.now() }; }
     if (B.open && B.data && B.tab === 'history') render();
   }
@@ -234,7 +234,7 @@
     f.busy = true; render();
     try {
       const qs = new URLSearchParams({ ...B.q, [f.kind]: f.q.trim(), limit: '50', ...(f.err ? { outcome: 'error' } : {}) });
-      const r = await (await fetch('/api/history/search?' + qs)).json();
+      const r = await (await apiFetch('/api/history/search?' + qs)).json();
       f.res = { ...r, at: Date.now() };
     } catch { f.res = { ok: false, at: Date.now() }; }
     f.busy = false; render();
@@ -243,8 +243,8 @@
   // ---- scheda PAURE (2.14, R9): le azioni rischiose del progetto negli ultimi 90 giorni, le cicatrici, il messaggio "fear"
   const LV = () => ({ 1: tr('ATTENZIONE'), 2: tr('PERICOLO'), 3: tr('IRREVERSIBILE') });
   async function loadFear() {
-    try { const x = await (await fetch('/api/fear?' + new URLSearchParams(B.q))).json(); B.fear = x && x.ok ? { ...x, at: Date.now() } : { error: true, at: Date.now() }; } catch { B.fear = { error: true, at: Date.now() }; }
-    if (!B.exp) { try { const x = await (await fetch('/api/feedback/experiment?' + new URLSearchParams(B.q))).json(); B.exp = x && x.ok ? x : null; } catch {} }
+    try { const x = await (await apiFetch('/api/fear?' + new URLSearchParams(B.q))).json(); B.fear = x && x.ok ? { ...x, at: Date.now() } : { error: true, at: Date.now() }; } catch { B.fear = { error: true, at: Date.now() }; }
+    if (!B.exp) { try { const x = await (await apiFetch('/api/feedback/experiment?' + new URLSearchParams(B.q))).json(); B.exp = x && x.ok ? x : null; } catch {} }
     if (B.open && B.data && B.tab === 'fear') { B.sig = ''; render(); }
   }
   // l'interruzione (la guardia, R8): per progetto, spenta / automatica / sempre
@@ -420,7 +420,7 @@
     const fp = e.querySelector('[data-do=forgetproject]');
     if (fp) fp.onclick = async () => {
       let info = null;
-      try { info = await (await fetch('/api/store')).json(); } catch {}
+      try { info = await (await apiFetch('/api/store')).json(); } catch {}
       const ask = window.storeForgetConfirm ? storeForgetConfirm(d.name, info) : tr('Dimenticare il progetto «{name}»?', { name: d.name });
       if (!confirm(ask)) return;
       const r = await post('/api/store', { action: 'forget', confirm: true });
@@ -432,7 +432,7 @@
     // CLAUDE.md: anteprima, copia, e scrittura solo dopo una conferma che mostra il percorso
     const mdBtn = e.querySelector('[data-do=md]');
     if (mdBtn) mdBtn.onclick = async () => {
-      try { const r = await (await fetch('/api/bottega/claudemd?' + new URLSearchParams(B.q))).json(); if (r && r.ok) { B.md = r; render(); } } catch {}
+      try { const r = await (await apiFetch('/api/bottega/claudemd?' + new URLSearchParams(B.q))).json(); if (r && r.ok) { B.md = r; render(); } } catch {}
     };
     const mc = e.querySelector('[data-do=mdclose]');
     if (mc) mc.onclick = () => { B.md = null; render(); };

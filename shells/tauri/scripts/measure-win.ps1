@@ -34,7 +34,8 @@ function Get-Tree([int]$root) {
   do { $added = $false; foreach ($p in $all) { if ($ids.Contains([uint32]$p.ParentProcessId) -and $ids.Add([uint32]$p.ProcessId)) { $added = $true } } } while ($added)
   return , $ids
 }
-function Test-State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 "http://127.0.0.1:$Port/api/state").StatusCode -eq 200 } catch { $false } }
+# /api/state needs a session (SEC-HTTP-1): the greeting answers without one as soon as the engine's API is up
+function Test-State { try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 "http://127.0.0.1:$Port/api/hello?n=$('0' * 32)").StatusCode -eq 200 } catch { $false } }
 
 if (Test-State) { throw "port $Port is already in use: not measuring" }
 $home2 = Join-Path $env:TEMP ('tauri-t7-home-' + [guid]::NewGuid().ToString('N').Substring(0, 8))

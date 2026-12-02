@@ -1,11 +1,17 @@
 //! The Platypus engine as a child process: find `node`, choose the port, attach to a Platypus that is
 //! already running or start `node src/standalone.js --no-open`, and stop it on exit (only if we started it).
+//!
+//! The engine's API wants a session (SEC-HTTP-1, src/core/secret.js). The shell gets one by proving it knows the
+//! install token in the data folder, and accepts a listener as Platypus only if it proves the same (`hello`).
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use sha2::{Digest, Sha256};
 
 pub const DEFAULT_PORT: u16 = 47800;
 
@@ -107,46 +113,174 @@ pub fn choose_port() -> u16 {
 pub enum Probe {
     /// nobody listens on the port
     Free,
-    /// a Platypus answers `GET /api/state`
+    /// this user's Platypus: it answers `GET /api/hello` with a proof made with the install token
     Platypus,
     /// something else listens there
     Other,
 }
 
+/// The engine's data folder, found the way the engine does (src/paths.js): `PLATYPUS_DATA_DIR`, or `~/.platypus`.
+pub fn data_dir() -> Option<PathBuf> {
+    match std::env::var("PLATYPUS_DATA_DIR") {
+        Ok(v) if !v.trim().is_empty() => Some(PathBuf::from(v.trim())),
+        _ => std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".platypus")),
+    }
+}
+
+/// The install token (32 bytes, written in hex by the engine in `<data>/token`). It is only ever an HMAC key:
+/// it is never sent, printed or given to the page.
+fn read_token() -> Option<Vec<u8>> {
+    let text = std::fs::read_to_string(data_dir()?.join("token")).ok()?;
+    let t = text.trim();
+    if t.len() != 64 {
+        return None;
+    }
+    unhex(t)
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// HMAC-SHA256 (RFC 2104), written here so the shell needs only `sha2`.
+pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        k[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Sha256::new();
+    inner.update(k.map(|b| b ^ 0x36));
+    inner.update(msg);
+    let mut outer = Sha256::new();
+    outer.update(k.map(|b| b ^ 0x5c));
+    outer.update(inner.finalize());
+    outer.finalize().into()
+}
+
+/// Compare without stopping at the first different byte.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && !a.is_empty() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// 32 hex digits nobody can guess, without a new dependency: the keys of two `RandomState` (seeded by the system's
+/// random source), the clock and the process id, through SHA-256. A listener that recorded old proofs cannot
+/// have the one for this number.
+fn client_nonce() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = Sha256::new();
+    for _ in 0..2 {
+        h.update(RandomState::new().build_hasher().finish().to_le_bytes());
+    }
+    h.update(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0).to_le_bytes());
+    h.update(std::process::id().to_le_bytes());
+    hex(&h.finalize()[..16])
+}
+
+/// One HTTP/1.0 request to the engine, the way a local program does (no Origin): (status, body).
+/// `connect` is how long to wait for the connection; `extra` are whole header lines, each ending with \r\n.
+/// Err(false): nobody listens; Err(true): somebody does, but the exchange failed.
+fn http(port: u16, method: &str, path: &str, extra: &str, body: &str, connect: Duration) -> Result<(u16, String), bool> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, connect).map_err(|_| false)?;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).map_err(|_| true)?;
+    // the answers read here are small: stop at 1 MB whatever the listener sends
+    let mut buf = Vec::new();
+    let _ = s.take(1 << 20).read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    let status = text.strip_prefix("HTTP/1.").and_then(|t| t.get(2..5)).and_then(|c| c.parse::<u16>().ok()).ok_or(true)?;
+    Ok((status, text.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default()))
+}
+
+/// What the greeting says about the listener on the port.
+enum Hello {
+    /// nobody listens
+    Nobody,
+    /// somebody listens, but it is not this user's Platypus (or the token cannot be read)
+    Stranger,
+    /// our Platypus: the number to ask for a session with, and the token
+    Ours(String, Vec<u8>),
+}
+
+/// `GET /api/hello?n=<number>`: the engine answers with HMAC(token, "engine:" + n). Only a process that can read
+/// the token in this user's data folder can do that, so a program squatting the port is not taken for Platypus
+/// (the engine-identity half of SEC-SHELL-1).
+fn hello(port: u16, connect: Duration) -> Hello {
+    let n = client_nonce();
+    let (status, body) = match http(port, "GET", &format!("/api/hello?n={n}"), "", "", connect) {
+        Ok(x) => x,
+        Err(false) => return Hello::Nobody,
+        Err(true) => return Hello::Stranger,
+    };
+    let Some(token) = read_token() else { return Hello::Stranger };
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+    let proof = v.get("proof").and_then(|x| x.as_str()).unwrap_or("");
+    let nonce = v.get("nonce").and_then(|x| x.as_str()).unwrap_or("");
+    let ok = status == 200
+        && v.get("app").and_then(|x| x.as_str()) == Some("platypus")
+        && same(proof, &hex(&hmac_sha256(&token, format!("engine:{n}").as_bytes())))
+        && !nonce.is_empty()
+        && nonce.bytes().all(|b| b.is_ascii_hexdigit());
+    if ok {
+        Hello::Ours(nonce.to_string(), token)
+    } else {
+        Hello::Stranger
+    }
+}
+
 /// Who answers on 127.0.0.1:<port>? A plain HTTP/1.0 request, no dependencies.
 pub fn probe(port: u16) -> Probe {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
     // a local server that listens accepts at once; a closed port is not refused at once on Windows (the system
     // retries), so a long timeout would only slow down the start (measured in T7)
-    let mut s = match TcpStream::connect_timeout(&addr, Duration::from_millis(100)) {
-        Ok(s) => s,
-        Err(_) => return Probe::Free,
-    };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-    let req = format!("GET /api/state HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\n\r\n");
-    if s.write_all(req.as_bytes()).is_err() {
-        return Probe::Other;
+    match hello(port, Duration::from_millis(100)) {
+        Hello::Nobody => Probe::Free,
+        Hello::Stranger => Probe::Other,
+        Hello::Ours(..) => Probe::Platypus,
     }
-    // the state can be large: read only until the first key shows up
-    let mut buf = Vec::with_capacity(8192);
-    let mut chunk = [0u8; 8192];
-    while buf.len() < 1 << 20 {
-        match s.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
-        }
-        let text = String::from_utf8_lossy(&buf);
-        if text.contains("\"sessions\"") {
-            break;
-        }
+}
+
+/// A new session on the engine's API: the greeting, then `POST /api/session` with HMAC(token, "client:" + nonce).
+/// None if the listener is not our Platypus. The token itself is never sent.
+pub fn new_session(port: u16) -> Option<String> {
+    let Hello::Ours(nonce, token) = hello(port, Duration::from_millis(800)) else { return None };
+    let proof = hex(&hmac_sha256(&token, format!("client:{nonce}").as_bytes()));
+    let body = format!("{{\"nonce\":\"{nonce}\",\"proof\":\"{proof}\"}}");
+    let (status, answer) = http(port, "POST", "/api/session", "", &body, Duration::from_millis(800)).ok()?;
+    if status != 200 {
+        return None;
     }
-    let text = String::from_utf8_lossy(&buf);
-    if (text.starts_with("HTTP/1.1 200") || text.starts_with("HTTP/1.0 200")) && text.contains("\"sessions\"") {
-        Probe::Platypus
-    } else {
-        Probe::Other
+    let v: serde_json::Value = serde_json::from_str(&answer).ok()?;
+    let s = v.get("session")?.as_str()?;
+    // it goes into a header and into the page's address: hex digits only
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
     }
+    Some(s.to_string())
+}
+
+/// The shell's own session (tray actions, the shell stream): asked once, asked again when the engine refuses it.
+static SESSION: Mutex<Option<String>> = Mutex::new(None);
+fn shell_session(port: u16, renew: bool) -> Option<String> {
+    let mut cur = SESSION.lock().unwrap();
+    if renew || cur.is_none() {
+        *cur = new_session(port);
+    }
+    cur.clone()
 }
 
 /// The engine started by this shell.
@@ -227,19 +361,17 @@ pub enum WaitError {
     Timeout,
 }
 
-/// `POST <path>` with a JSON body to the engine, the way a local program does (no Origin). The answer's body.
+/// `POST <path>` with a JSON body to the engine, the way a local program does (no Origin), with the shell's
+/// session. The answer's body. If the engine refuses the session (it was restarted), ask for a new one, once.
 pub fn post(port: u16, path: &str, body: &str) -> Option<String> {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).ok()?;
-    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-    let req = format!(
-        "POST {path} HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    s.write_all(req.as_bytes()).ok()?;
-    let mut out = String::new();
-    let _ = s.read_to_string(&mut out);
-    out.split_once("\r\n\r\n").map(|(_, b)| b.to_string())
+    for renew in [false, true] {
+        let session = shell_session(port, renew)?;
+        let (status, answer) = http(port, "POST", path, &format!("X-Platypus-Session: {session}\r\n"), body, Duration::from_millis(800)).ok()?;
+        if status != 401 {
+            return Some(answer);
+        }
+    }
+    None
 }
 
 /// Read `GET /api/shell/events` (counters, menu, notifications) and call `on(event, data)` for each event,
@@ -247,11 +379,13 @@ pub fn post(port: u16, path: &str, body: &str) -> Option<String> {
 pub fn shell_events<F: FnMut(&str, serde_json::Value)>(port: u16, alive: &std::sync::atomic::AtomicBool, mut on: F) {
     use std::io::BufRead;
     use std::sync::atomic::Ordering;
+    let mut refused = false; // the engine said 401: the session is of another run, ask for a new one
     while alive.load(Ordering::SeqCst) {
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let session = shell_session(port, std::mem::take(&mut refused)).unwrap_or_default();
         if let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
             let _ = s.set_read_timeout(Some(Duration::from_secs(60))); // the engine pings every 20 s
-            let req = format!("GET /api/shell/events HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\n\r\n");
+            let req = format!("GET /api/shell/events HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\nX-Platypus-Session: {session}\r\n\r\n");
             if s.write_all(req.as_bytes()).is_ok() {
                 let mut r = std::io::BufReader::new(s);
                 let mut line = String::new();
@@ -265,6 +399,7 @@ pub fn shell_events<F: FnMut(&str, serde_json::Value)>(port: u16, alive: &std::s
                     }
                     if line.starts_with("HTTP/") {
                         ok = line.contains(" 200 ");
+                        refused = line.contains(" 401 ");
                     }
                     if line == "\r\n" || line == "\n" {
                         break;
@@ -341,5 +476,67 @@ mod tests {
         for v in [(18, 20), (20, 20), (22, 12), (22, 5), (23, 3)] {
             assert!(!node_ok(v), "{v:?} should be refused");
         }
+    }
+
+    /// RFC 4231, test cases 1, 2 and 6 (a key longer than the block), and what the engine computes for a greeting.
+    #[test]
+    fn hmac_sha256_known_vectors() {
+        assert_eq!(hex(&hmac_sha256(&[0x0b; 20], b"Hi There")), "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+        assert_eq!(hex(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        assert_eq!(
+            hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+        // node -e "console.log(require('./src/core/secret').hmac('00'.repeat(31)+'01', 'engine:'+'ab'.repeat(16)))"
+        let token = unhex(&format!("{}01", "00".repeat(31))).unwrap();
+        assert_eq!(hex(&hmac_sha256(&token, format!("engine:{}", "ab".repeat(16)).as_bytes())), "0fb6e1cc3b45390b1b88a50e9ed29a17eecb1277a6442ef04696a0cbb65d4ef9");
+    }
+
+    #[test]
+    fn tokens_nonces_and_comparisons() {
+        assert_eq!(unhex("00ff10"), Some(vec![0, 255, 16]));
+        assert_eq!(unhex("0g"), None);
+        assert_eq!(unhex("abc"), None);
+        assert_eq!(unhex("AB"), None); // the engine writes lower case
+        let (a, b) = (client_nonce(), client_nonce());
+        assert!(a.len() == 32 && a.bytes().all(|c| c.is_ascii_hexdigit()) && a != b);
+        assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab") && !same("", ""));
+    }
+
+    /// A listener that answers like Platypus but cannot prove it has the token is not Platypus (SEC-SHELL-1);
+    /// a closed port is free.
+    #[test]
+    fn a_squatter_is_not_platypus() {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let t = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut s, _) = l.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let body = format!("{{\"sessions\":[],\"app\":\"platypus\",\"proof\":\"{}\",\"nonce\":\"{}\"}}", "0".repeat(64), "1".repeat(32));
+                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
+            }
+        });
+        assert_eq!(probe(port), Probe::Other);
+        assert_eq!(new_session(port), None);
+        t.join().unwrap();
+        assert_eq!(probe(port), Probe::Free); // the listener is gone
+    }
+
+    /// Against a running engine (not part of the normal run): start `node src/standalone.js --no-open` with
+    /// `PLATYPUS_PORT` and `PLATYPUS_DATA_DIR` on a temporary folder, then, with the same two variables,
+    /// `cargo test -- --ignored live_engine`.
+    #[test]
+    #[ignore]
+    fn live_engine_gives_a_session_only_with_the_token() {
+        let port = choose_port();
+        assert_eq!(probe(port), Probe::Platypus);
+        let session = new_session(port).expect("a session");
+        assert_eq!(session.len(), 48);
+        let with = http(port, "GET", "/api/settings", &format!("X-Platypus-Session: {session}\r\n"), "", Duration::from_millis(800)).unwrap();
+        let without = http(port, "GET", "/api/settings", "", "", Duration::from_millis(800)).unwrap();
+        assert_eq!((with.0, without.0), (200, 401));
+        assert!(post(port, "/api/cowork-scan", "{}").is_some());
     }
 }

@@ -17,7 +17,9 @@ core.ready.then(({ port }) => {
   console.log(tr('Platypus in ascolto su {url}  (Ctrl+C per uscire)', { url }));
   if (process.argv.includes('--demo')) core.demo.start();
   if (!process.argv.includes('--no-open')) {
-    const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+    // il browser riceve la sua sessione nell'indirizzo, dopo # (SEC-HTTP-1): solo cifre esadecimali, niente da proteggere per la shell
+    const open = url + '#s=' + core.newSession();
+    const cmd = process.platform === 'win32' ? `start "" "${open}"` : process.platform === 'darwin' ? `open "${open}"` : `xdg-open "${open}"`;
     exec(cmd, () => {});
   }
 }).catch(err => {

@@ -62,6 +62,7 @@ Everything that depends on the operating system lives in three places: `osint.js
 | `GET /events` | SSE stream of the state: the whole state on connecting, then `patch` events with the differences only (and the replay frames) |
 | `GET /api/shell/events` | SSE stream for a desktop shell that runs the engine as a separate process: only `counts` (sessions, agents, busy, waiting) and `notify` (`{kind, title, body, sid, key}`); it does not count as an open office window |
 | `GET /api/state`, `/api/settings` | state and options |
+| `GET /api/hello`, `POST /api/session` | the session handshake. Every `/api/*` route and the two streams want a session (header `X-Platypus-Session`, or `?s=` for the streams only), otherwise `401`. A session is valid for one run of the engine. The window gets it from its shell in the address, after `#` (`renderer/session.js`); another process of the same user gets one by proving it knows the install token in the data folder, which is never sent (`src/core/secret.js`). Pages, static files and the hook endpoints do not need it |
 | `POST /api/settings` | saves the options |
 | `POST /platypus-hook` | hook events (asynchronous) |
 | `POST /platypus-hook/permission` | synchronous permissions hook: waits for the office's answer |

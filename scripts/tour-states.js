@@ -16,7 +16,7 @@
 const PRELUDE = `
 window.__T = {
   S: re => sessions().find(s => re.test(String(s.cwd || s.project))),
-  P: (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
+  P: (u, b) => apiFetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
   go: async sid => { for (let k = 0; k < 40 && transitioning; k++) await new Promise(r => setTimeout(r, 100)); goTo(sid); for (let k = 0; k < 40; k++) { await new Promise(r => setTimeout(r, 100)); if (!transitioning) break; } await new Promise(r => setTimeout(r, 300)); return true; },
   clean: () => { try { closeWorldMap(); } catch {} try { closeBottega(); } catch {} try { closeTeams(); } catch {} try { hideInfo(); } catch {}
     for (const id of ['settings', 'help', 'search']) { const e = document.getElementById(id); if (e) e.hidden = true; } try { setZoom(1); } catch {} },

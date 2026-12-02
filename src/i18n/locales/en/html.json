@@ -17,6 +17,8 @@
   "Premi": "Press",
   "per la demo.": "for the demo.",
   "CONNESSIONE PERSA… RIPROVO": "CONNECTION LOST… RETRYING",
+  "UFFICIO CHIUSO A CHIAVE": "THE OFFICE IS LOCKED",
+  "Questa scheda non ha il permesso di parlare con Platypus. Apri l'ufficio da Platypus (icona nella barra di sistema → «Apri nel browser») oppure con «npm run web».": "This tab is not allowed to talk to Platypus. Open the office from Platypus (tray icon → “Open in browser”) or with “npm run web”.",
   "COMANDI": "CONTROLS",
   "cambia piano": "change floor",
   "atrio": "lobby",

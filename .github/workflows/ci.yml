@@ -99,7 +99,7 @@ jobs:
         env:
           PLATYPUS_SNAPSHOT: ${{ github.workspace }}/snapshot-map-${{ runner.os }}.png
           PLATYPUS_SNAPSHOT_DELAY: '12000'
-          PLATYPUS_SNAPSHOT_JS: "(async()=>{const s=(await (await fetch('/api/state')).json()).sessions[0]; window.openWorldMap(s.id,'main');})()"
+          PLATYPUS_SNAPSHOT_JS: "(async()=>{const s=(await (await apiFetch('/api/state')).json()).sessions[0]; window.openWorldMap(s.id,'main');})()"
           PLATYPUS_PORT: '47811'
         run: |
           npx electron . --demo

@@ -53,6 +53,7 @@ fn main() {
             office::set_counts,
             office::set_widget,
             office::office_power,
+            office::office_session,
             office::report,
         ])
         .setup(move |app| {

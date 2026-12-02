@@ -56,7 +56,7 @@ function text() {
 
 async function load(day) {
   $('#day').value = day;
-  data = await (await fetch('/api/report?day=' + day)).json();
+  data = await (await apiFetch('/api/report?day=' + day)).json();
   const t = data.totals;
   $('#sub').textContent = new Date(day + 'T12:00:00').toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const h = data.honors;

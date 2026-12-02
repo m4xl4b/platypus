@@ -163,6 +163,258 @@ async function lessons(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function api(ok) {
   console.log('sicurezza · API locale e hook');
+  // SEC-HTTP-1: senza una sessione l'API locale non risponde. La sessione vale per un solo avvio del motore; chi sta
+  // in un altro processo la ottiene solo dimostrando di conoscere il gettone dell'installazione (che non viaggia mai).
+  {
+    const http = require('http');
+    const crypto = require('crypto');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const { startCore } = core('index.js');
+    let secret = null;
+    try { secret = core('secret.js'); } catch {}
+    const tmp = tmpDir('http1');
+    const base = path.join(tmp, 'claude');
+    fs.mkdirSync(path.join(base, 'projects'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'it' }));
+    // la porta: quella delle prove più uno quando è data (smoke-test usa quella), se no una libera scelta dal sistema
+    const want = Number(process.env.PLATYPUS_TEST_PORT);
+    const start = () => startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+    // una richiesta come la fa un programma locale: nessun Origin; hdr: intestazioni in più
+    const call = (port, p, method = 'GET', body, hdr = {}) => new Promise(resolve => {
+      const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...hdr } }, res => {
+        let d = '';
+        // uno stream che parte (200) non finisce mai: basta l'inizio
+        if (/event-stream/.test(res.headers['content-type'] || '')) { res.once('data', c => { req.destroy(); resolve({ status: res.statusCode, body: String(c), stream: true }); }); return; }
+        res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+      });
+      req.on('error', e => resolve({ status: 0, body: e.message }));
+      req.setTimeout(5000, () => { req.destroy(); resolve({ status: 0, body: 'timeout' }); });
+      if (body !== undefined) req.write(body);
+      req.end();
+    });
+    const J = r => { try { return JSON.parse(r.body); } catch { return {}; } };
+    const GETS = ['/api/state', '/api/settings', '/api/store', '/api/cowork-scan', '/api/agentmap', '/api/agentmind', '/api/embed', '/api/grounding', '/api/bottega', '/api/bottega/list',
+      '/api/bottega/claudemd', '/api/bottega/hints', '/api/feedback/hooks', '/api/feedback/log', '/api/feedback/counts', '/api/feedback/experiment', '/api/history', '/api/history/search',
+      '/api/fear', '/api/risks', '/api/stats/costs', '/api/stats/honors', '/api/report', '/api/archive', '/api/shell/events', '/events', '/api/non-esiste'];
+    const POSTS = ['/api/approve', '/api/settings', '/api/feedback/hooks', '/api/bottega/claudemd', '/api/store', '/api/focus', '/api/resume', '/api/open-folder', '/api/bottega', '/api/bottega/learn',
+      '/api/demo', '/api/cowork', '/api/cowork-scan', '/api/embed', '/api/replay', '/api/non-esiste'];
+    let engine = start();
+    try {
+      await engine.ready;
+      let port = engine.server.address().port;
+      const sess = typeof engine.newSession === 'function' ? engine.newSession() : '';
+      const S = { 'X-Platypus-Session': sess };
+      const settingsBefore = fs.readFileSync(path.join(tmp, 'settings.json'), 'utf8');
+
+      // ---- senza sessione: ogni /api/* (GET e POST) e i due stream rispondono 401 e non fanno niente
+      const open = [];
+      for (const p of GETS) { const r = await call(port, p); if (r.status !== 401 || J(r).error !== 'session') open.push('GET ' + p + ' → ' + r.status); }
+      for (const p of POSTS) { const r = await call(port, p, 'POST', '{}'); if (r.status !== 401 || J(r).error !== 'session') open.push('POST ' + p + ' → ' + r.status); }
+      ok(!open.length, `SEC-HTTP-1: senza sessione ${GETS.length} GET e ${POSTS.length} POST di /api/* e /events rispondono 401` + (open.length ? ' (aperti: ' + open.slice(0, 6).join(', ') + (open.length > 6 ? '… ' + open.length + ' in tutto' : '') + ')' : ''));
+      const noChange = await call(port, '/api/settings', 'POST', JSON.stringify({ approveWaitSec: 599 }));
+      ok(noChange.status === 401 && engine.state.settings.approveWaitSec !== 599 && fs.readFileSync(path.join(tmp, 'settings.json'), 'utf8') === settingsBefore && !engine.demo.on,
+        'SEC-HTTP-1: senza sessione le opzioni non cambiano (né in memoria né sul disco) e la demo non si accende');
+      // una sessione sbagliata, vuota, o nel posto sbagliato (?s= vale solo per i due stream) è come nessuna
+      const wrong = [
+        await call(port, '/api/state', 'GET', undefined, { 'X-Platypus-Session': crypto.randomBytes(24).toString('hex') }),
+        await call(port, '/api/state', 'GET', undefined, { 'X-Platypus-Session': '' }),
+        await call(port, '/api/state?s=' + sess),
+        await call(port, '/api/settings?s=' + sess, 'POST', '{}'),
+        await call(port, '/events?s=' + crypto.randomBytes(24).toString('hex')),
+        await call(port, '/events?s='),
+        await call(port, '/api/state', 'GET', undefined, { 'X-Platypus-Session': 'constructor' }),
+      ];
+      ok(wrong.every(r => r.status === 401), 'SEC-HTTP-1: una sessione inventata, vuota o messa nell\'indirizzo di una richiesta normale non vale (' + wrong.map(r => r.status).join(' ') + ')');
+
+      // ---- con la sessione tutto funziona come prima; gli stream la prendono anche da ?s= (EventSource non ha intestazioni)
+      const st = await call(port, '/api/state', 'GET', undefined, S), ev = await call(port, '/events?s=' + sess), evH = await call(port, '/events', 'GET', undefined, S), sh = await call(port, '/api/shell/events?s=' + sess);
+      ok(!!sess && st.status === 200 && Array.isArray(J(st).sessions) && ev.status === 200 && ev.stream && evH.status === 200 && sh.status === 200 && sh.stream,
+        `SEC-HTTP-1: con la sessione /api/state risponde e i due stream partono (${st.status} ${ev.status} ${evH.status} ${sh.status})`);
+      // pagine e file statici restano aperti (la pagina deve potersi caricare per leggere la sessione dal suo indirizzo),
+      // e gli hook di Claude Code hanno la loro protezione (SEC-HOOK-1)
+      const pg = await call(port, '/'), js = await call(port, '/session.js'), hk = await call(port, '/platypus-hook', 'POST', JSON.stringify({ hook_event_name: 'Notification', session_id: 'sec-http1-x' }));
+      ok(pg.status === 200 && js.status === 200 && hk.status === 204, `SEC-HTTP-1: la pagina, i suoi file e gli hook non chiedono la sessione (${pg.status} ${js.status} ${hk.status})`);
+      // Host e Origin si controllano ancora, e prima: una pagina web non scopre nemmeno se la sessione è giusta
+      const o1 = await call(port, '/api/state', 'GET', undefined, { ...S, Origin: 'http://evil.example' }), o2 = await call(port, '/api/state', 'GET', undefined, { ...S, Host: 'evil.example' });
+      const o3 = await call(port, '/api/hello?n=' + '0'.repeat(32), 'GET', undefined, { Origin: 'http://evil.example' }), o4 = await call(port, '/api/session', 'POST', '{}', { Origin: 'null' });
+      ok(o1.status === 403 && o2.status === 403 && o3.status === 403 && o4.status === 403, `SEC-HTTP-1: Origin e Host estranei restano 403, anche con la sessione giusta e sul saluto (${o1.status} ${o2.status} ${o3.status} ${o4.status})`);
+
+      // ---- un permesso in attesa: senza sessione non lo si legge e non gli si risponde (la prova del registro)
+      {
+        // l'ufficio è aperto (uno stream collegato, con la sessione): solo così il motore tiene la richiesta
+        const office = http.get({ host: '127.0.0.1', port, path: '/events?s=' + sess });
+        office.on('error', () => {});
+        await sleep(300);
+        // chi attacca prova ad aprirsi uno stream suo, come nella prova del 2026-11-30
+        const own = await call(port, '/events');
+        let answer = null;
+        const hook = http.request({ host: '127.0.0.1', port, path: '/platypus-hook/permission', method: 'POST', headers: { 'Content-Type': 'application/json' } }, res => {
+          let d = ''; res.on('data', c => { d += c; }); res.on('end', () => { answer = { status: res.statusCode, body: d }; });
+        });
+        hook.on('error', () => { answer = { status: 0, body: '' }; });
+        hook.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'sec-http1-perm', cwd: tmp, tool_name: 'Bash', tool_input: { command: 'echo prova' } }));
+        let id = '';
+        for (let i = 0; i < 40 && !id && !answer; i++) {
+          await sleep(50);
+          id = [...engine.state.approvals.keys()][0] || ''; // qui lo si legge dal motore, da dentro
+        }
+        // l'identificativo sta nello stato, che senza sessione non si legge; anche conoscendolo, la risposta non passa
+        const peek = await call(port, '/api/state');
+        const forged = await call(port, '/api/approve', 'POST', JSON.stringify({ id, decision: 'allow' }));
+        await sleep(150);
+        const stillWaiting = answer === null;
+        const mine = await call(port, '/api/approve', 'POST', JSON.stringify({ id, decision: 'deny' }), S);
+        for (let i = 0; i < 40 && !answer; i++) await sleep(50);
+        office.destroy();
+        ok(!!id && own.status === 401 && peek.status === 401 && !peek.body.includes(id) && forged.status === 401 && stillWaiting && mine.status === 200 && answer && /"behavior":"deny"/.test(answer.body),
+          `SEC-HTTP-1: un permesso in attesa non si legge e non si approva senza sessione (stato ${peek.status}, «allow» senza sessione ${forged.status}, ancora in attesa: ${stillWaiting}); con la sessione la risposta arriva`);
+      }
+
+      // ---- il saluto: chi non ha il gettone non può né fingersi il motore né farsi dare una sessione
+      const dir = tmp; // il gettone sta accanto alle opzioni
+      const tokenFile = path.join(dir, 'token');
+      const token = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, 'utf8').trim() : '';
+      const hmac = (k, t) => crypto.createHmac('sha256', Buffer.from(k, 'hex')).update(t).digest('hex');
+      ok(/^[0-9a-f]{64}$/.test(token) && (process.platform === 'win32' || (fs.statSync(tokenFile).mode & 0o077) === 0),
+        'SEC-HTTP-1: il gettone dell\'installazione è un file di 32 byte casuali accanto alle opzioni, leggibile solo da chi lo possiede');
+      const n = crypto.randomBytes(16).toString('hex');
+      const hello = J(await call(port, '/api/hello?n=' + n));
+      const badN = await call(port, '/api/hello?n=boh'), noN = await call(port, '/api/hello');
+      ok(hello.app === 'platypus' && !!token && hello.proof === hmac(token, 'engine:' + n) && hello.proof !== hmac('00'.repeat(32), 'engine:' + n) && /^[0-9a-f]{32,}$/.test(hello.nonce || '') && badN.status === 400 && noN.status === 400,
+        'SEC-HTTP-1: /api/hello dà la prova che solo chi ha il gettone può controllare (HMAC del numero di chi chiede), e vuole un numero di 32 cifre esadecimali');
+      // la prova del motore non serve da prova del cliente: sono due testi diversi
+      const asEngine = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: hello.nonce, proof: J(await call(port, '/api/hello?n=' + String(hello.nonce || '').slice(0, 32))).proof }));
+      const h2 = J(await call(port, '/api/hello?n=' + n));
+      const wrongProof = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: hmac('11'.repeat(32), 'client:' + h2.nonce) }));
+      // un numero vale una volta sola: dopo un tentativo sbagliato non vale più nemmeno con la prova giusta
+      const burnt = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h2.nonce, proof: token ? hmac(token, 'client:' + h2.nonce) : '' }));
+      const madeUp = crypto.randomBytes(16).toString('hex');
+      const unknown = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: madeUp, proof: token ? hmac(token, 'client:' + madeUp) : '' }));
+      const junk = [await call(port, '/api/session', 'POST', '{}'), await call(port, '/api/session', 'POST', 'non json'), await call(port, '/api/session', 'POST', JSON.stringify({ nonce: ['a'], proof: { x: 1 } })), await call(port, '/api/session', 'POST', JSON.stringify({ nonce: '__proto__', proof: 'constructor' }))];
+      ok([asEngine, wrongProof, burnt, unknown, ...junk].every(r => r.status === 401 && !J(r).session),
+        'SEC-HTTP-1: nessuna sessione con una prova sbagliata, con la prova del motore, con un numero già usato o inventato, con dati rotti (' + [asEngine, wrongProof, burnt, unknown, ...junk].map(r => r.status).join(' ') + ')');
+      const h3 = J(await call(port, '/api/hello?n=' + n));
+      const good = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + h3.nonce) : '' }));
+      const again = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: h3.nonce, proof: token ? hmac(token, 'client:' + h3.nonce) : '' }));
+      const viaHello = J(good).session || '';
+      const useIt = await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': viaHello });
+      ok(good.status === 200 && /^[0-9a-f]{48}$/.test(viaHello) && viaHello !== sess && useIt.status === 200 && again.status === 401,
+        `SEC-HTTP-1: con la prova giusta si ha una sessione che funziona, e lo stesso numero non ne dà una seconda (${good.status} ${useIt.status} ${again.status})`);
+      // l'aiuto per gli script (un altro processo dello stesso utente): fa i due passi da sé; con il gettone sbagliato si ferma
+      let helped = '', refused = '';
+      if (secret) {
+        try { helped = await secret.openSession(port, dir); } catch (e) { helped = 'errore: ' + e.message; }
+        const other = tmpDir('http1-altro');
+        fs.writeFileSync(path.join(other, 'token'), crypto.randomBytes(32).toString('hex'));
+        try { await secret.openSession(port, other); refused = 'accettato'; } catch (e) { refused = e.message; }
+        fs.rmSync(other, { recursive: true, force: true });
+      }
+      const helpedOk = /^[0-9a-f]{48}$/.test(helped) && (await call(port, '/api/state', 'GET', undefined, { 'X-Platypus-Session': helped })).status === 200;
+      ok(helpedOk && !!refused && refused !== 'accettato', 'SEC-HTTP-1: openSession() apre una sessione da un altro processo con il gettone della cartella dei dati, e rifiuta un motore che non sa provare di averlo' + (helpedOk ? '' : ' (' + String(helped).slice(0, 80) + ')'));
+
+      // ---- le sessioni non si accumulano: al massimo 64, le più vecchie cadono; i numeri in attesa pure
+      if (typeof engine.newSession === 'function') {
+        const first = engine.newSession();
+        const firstOk = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': first })).status;
+        let last = '';
+        for (let i = 0; i < 64; i++) last = engine.newSession();
+        const firstGone = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': first })).status, lastOk = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': last })).status;
+        const early = J(await call(port, '/api/hello?n=' + n));
+        for (let i = 0; i < 64; i++) await call(port, '/api/hello?n=' + n);
+        const earlyGone = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: early.nonce, proof: hmac(token, 'client:' + early.nonce) }));
+        ok(firstOk === 200 && firstGone === 401 && lastOk === 200 && earlyGone.status === 401, `SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa, i più vecchi cadono (${firstOk} ${firstGone} ${lastOk} ${earlyGone.status})`);
+      } else ok(false, 'SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa (manca newSession)');
+
+      // ---- il gettone non esce mai: né nello stato, né nelle risposte, né nelle opzioni, né nelle pagine
+      {
+        const bodies = [];
+        const live = engine.newSession();
+        const L = { 'X-Platypus-Session': live };
+        for (const p of GETS.filter(p => !/events$/.test(p))) bodies.push((await call(port, p, 'GET', undefined, L)).body);
+        for (const p of ['/', '/report', '/session.js', '/i18n.js', '/game.js']) bodies.push((await call(port, p)).body);
+        bodies.push((await call(port, '/api/hello?n=' + n)).body, (await call(port, '/events?s=' + live)).body, (await call(port, '/api/shell/events?s=' + live)).body, JSON.stringify(engine.state.snapshot()));
+        bodies.push(fs.readFileSync(path.join(tmp, 'settings.json'), 'utf8'));
+        const all = bodies.join('\n');
+        const hookKey = fs.existsSync(path.join(dir, 'hook-key')) ? fs.readFileSync(path.join(dir, 'hook-key'), 'utf8').trim() : '';
+        ok(!!token && !all.includes(token) && !(hookKey && all.includes(hookKey)) && !all.includes(live) && !all.includes(sess),
+          'SEC-HTTP-1: il gettone e le sessioni non compaiono in nessuna risposta, nello stato, negli stream o nelle opzioni');
+      }
+
+      // ---- un altro avvio del motore (stessa cartella, stesso gettone): le sessioni di prima non valgono più
+      engine.stop();
+      await sleep(400);
+      engine = start();
+      await engine.ready;
+      port = engine.server.address().port;
+      const old = await call(port, '/api/state', 'GET', undefined, S), oldEv = await call(port, '/events?s=' + sess);
+      const fresh = typeof engine.newSession === 'function' ? engine.newSession() : '';
+      const now = await call(port, '/api/state', 'GET', undefined, { 'X-Platypus-Session': fresh });
+      const tokenAfter = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, 'utf8').trim() : '';
+      ok(old.status === 401 && oldEv.status === 401 && now.status === 200 && !!token && tokenAfter === token,
+        `SEC-HTTP-1: la sessione di un altro avvio del motore è rifiutata (${old.status} ${oldEv.status}); il gettone resta lo stesso e una sessione nuova funziona (${now.status})`);
+
+      // ---- la pagina e i due gusci: ogni richiesta della pagina passa da session.js, e tutti e due i gusci le danno la sessione
+      const rdir = path.join(ROOT, 'renderer'), read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+      const bare = fs.readdirSync(rdir).filter(f => f.endsWith('.js') && f !== 'session.js')
+        .flatMap(f => read('renderer', f).split('\n').map((l, i) => (/(?<![.\w])fetch\(|new EventSource\(/.test(l.replace(/\/\/.*$/, '')) ? f + ':' + (i + 1) : '')).filter(Boolean));
+      const pages = ['index.html', 'report.html'].every(f => { const h = read('renderer', f); const a = h.indexOf('src="session.js"'); return a > 0 && a < h.indexOf('src="i18n.js"'); });
+      ok(!bare.length && pages, 'SEC-HTTP-1: nella pagina nessun fetch e nessun EventSource fuori da session.js, che le due pagine caricano per primo' + (bare.length ? ' (' + bare.slice(0, 5).join(', ') + ')' : ''));
+      // session.js da solo, con una pagina finta: legge la sessione dall'indirizzo e la toglie, la manda a ogni richiesta,
+      // ne chiede una nuova al guscio dopo un 401, e senza guscio chiude a chiave la pagina (con un testo tradotto)
+      {
+        const vm = require('vm');
+        const src = read('renderer', 'session.js');
+        const A = 'a'.repeat(48), B = 'b'.repeat(48);
+        const page = ({ hash = '', stored = '', shell = null, answer }) => {
+          const store = new Map(stored ? [['platypus.session', stored]] : []);
+          const calls = [], added = [];
+          const el = () => ({ id: '', textContent: '', children: [], setAttribute() {}, append(...c) { this.children.push(...c); }, appendChild(c) { this.children.push(c); added.push(c); } });
+          const ctx = {
+            location: { hash, pathname: '/report', search: '?day=2026-12-01' }, replaced: null,
+            history: { replaceState: (a, b, u) => { ctx.replaced = u; } },
+            sessionStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+            document: { body: el(), getElementById: id => added.find(e => e.id === id) || null, createElement: el },
+            fetch: async (url, opts) => { const s = opts.headers['X-Platypus-Session']; calls.push(s); return { status: answer(s, calls.length), sent: opts }; },
+            tr: s => 'T:' + s, setTimeout,
+          };
+          ctx.window = ctx;
+          if (shell) ctx.officeApp = shell;
+          vm.runInNewContext(src, ctx);
+          return { ctx, calls, added, store };
+        };
+        const p1 = page({ hash: '#s=' + A, answer: () => 200 });
+        const r1 = await p1.ctx.apiFetch('/api/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const p2 = page({ answer: () => 401 });
+        let e2 = '', e2b = '';
+        try { await p2.ctx.apiFetch('/api/state'); } catch (e) { e2 = e.message; }
+        try { await p2.ctx.apiFetch('/api/settings'); } catch (e) { e2b = e.message; }
+        const p3 = page({ stored: A, shell: { session: async () => B }, answer: s => (s === B ? 200 : 401) });
+        const r3 = await p3.ctx.apiFetch('/api/state');
+        const p4 = page({ hash: '#s=' + 'A'.repeat(48) + '<img>', shell: { session: async () => 'non una sessione' }, answer: () => 401 });
+        let e4 = '';
+        try { await p4.ctx.apiFetch('/api/state'); } catch (e) { e4 = e.message; }
+        const notice = p2.added[0];
+        ok(r1.status === 200 && p1.calls.join() === A && p1.ctx.replaced === '/report?day=2026-12-01' && p1.store.get('platypus.session') === A && r1.sent.method === 'POST' && r1.sent.headers['Content-Type'] === 'application/json' &&
+          r3.status === 200 && p3.calls.join() === A + ',' + B && p3.store.get('platypus.session') === B && !p3.added.length,
+          'SEC-HTTP-1, pagina: la sessione si legge dall\'indirizzo (e sparisce dalla barra), viaggia in ogni richiesta, e dopo un 401 il guscio ne dà una nuova');
+        ok(e2 === 'session' && e2b === 'session' && p2.added.length === 1 && notice.id === 'locked' && notice.children.length === 2 && notice.children.every(c => /^T:.{10,}/.test(c.textContent)) &&
+          e4 === 'session' && p4.calls.length === 1 && p4.calls[0] === '' && p4.added.length === 1 && !p4.store.size,
+          'SEC-HTTP-1, pagina: senza sessione e senza un guscio che la dia (una scheda del browser) la pagina dice che l\'ufficio è chiuso a chiave, una volta sola; una sessione che non è di 48 cifre esadecimali non si usa');
+      }
+      const T = ['shells', 'tauri', 'src-tauri'];
+      const electron = /ipcMain\.handle\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, core\.port\)/.test(read('src', 'main.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(officeUrl(u.pathname + u.search))');
+      const rs = read(...T, 'src', 'engine.rs'), office = read(...T, 'src', 'office.rs');
+      const tauri = rs.includes('format!("engine:{n}")') && rs.includes('format!("client:{nonce}")') && rs.includes('X-Platypus-Session: {session}') && !rs.includes('GET /api/state') &&
+        /session: function \(\) \{\{ return call\('office_session'\)/.test(office) && ['build.rs', 'src/main.rs', 'src/office.rs'].every(f => read(...T, ...f.split('/')).includes('office_session')) && !/format!\("\{\}\/(report)?", shell\.origin\(\)\)/.test(read(...T, 'src', 'tray.rs'));
+      ok(electron && tauri, `SEC-HTTP-1: Electron e Tauri allineati: la finestra e le pagine aperte nel browser ricevono la sessione, la pagina può chiederne una nuova (officeApp.session), il guscio Tauri fa il saluto con il gettone (Electron ${electron}, Tauri ${tauri})`);
+    } catch (e) {
+      ok(false, 'SEC-HTTP-1: le prove si sono fermate: ' + (e && e.stack || e));
+    } finally {
+      try { engine.stop(); } catch {}
+      await sleep(300);
+      try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    }
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

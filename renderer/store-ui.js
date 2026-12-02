@@ -61,8 +61,8 @@
   async function bind(box) {
     const el = box.querySelector('.storestate');
     if (!el) return;
-    const post = async body => { try { return await (await fetch('/api/store', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
-    const load = async () => { let r = null; try { r = await (await fetch('/api/store')).json(); } catch {} show(r); };
+    const post = async body => { try { return await (await apiFetch('/api/store', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
+    const load = async () => { let r = null; try { r = await (await apiFetch('/api/store')).json(); } catch {} show(r); };
     const show = r => {
       el.innerHTML = stateHtml(r);
       const q = s => el.querySelector(s);
