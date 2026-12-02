@@ -124,6 +124,31 @@ async function commands(ok) {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-SHELL-3: la cartella di una sessione deve essere una cartella vera di questo computer
+  {
+    const dir = tmpDir('shell3');
+    const file = path.join(dir, 'programma.exe');
+    fs.writeFileSync(file, 'x');
+    // i percorsi di rete si scartano senza toccare il disco (provarli contatterebbe l'altro computer)
+    const touched = [];
+    const realStat = fs.statSync, realExists = fs.existsSync;
+    fs.statSync = (p, ...a) => { touched.push(String(p)); return realStat(p, ...a); };
+    fs.existsSync = p => { touched.push(String(p)); return realExists(p); };
+    const UNC = ['\\\\192.0.2.1\\share', '//192.0.2.1/share', '\\\\?\\C:\\Windows', '\\\\.\\pipe\\x', '\\\\wsl.localhost\\x\\home'];
+    let unc;
+    try { unc = UNC.map(p => osint.safeDir(p) || osint.openFolder(p).ok || !!osint.winMatch(p)); } finally { fs.statSync = realStat; fs.existsSync = realExists; }
+    ok(unc.every(x => x === false) && !touched.some(p => /^[\\/]{2}/.test(p)), 'SEC-SHELL-3: un percorso di rete non è una cartella di sessione, e non viene nemmeno provato');
+    ok(osint.safeDir(dir) === true && osint.safeDir(file) === false && osint.openFolder(file).ok === false && osint.safeDir('-rf') === false && osint.safeDir('relativa') === false && osint.safeDir(path.join(dir, 'manca')) === false,
+      'SEC-SHELL-3: un file, un percorso relativo o con «-» in testa non si aprono; una cartella vera sì');
+    const r = await osint.resumeSession({ cwd: file, id: 'abcd-1234' });
+    ok(r.ok === false, 'SEC-SHELL-3: «Riprendi» non parte su un file');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // SEC-CMD-3: macOS, la riga scritta nel terminale
+  {
+    const line = osint.resumeMacLine("/Users/x/it's !here", 'abcd-1234');
+    ok(line === "cd '/Users/x/it'\\''s !here' && claude --resume abcd-1234" && !/"/.test(line), 'SEC-CMD-3: su macOS la cartella va tra apici semplici («!» non richiama la cronologia) → ' + line);
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

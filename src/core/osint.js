@@ -140,8 +140,17 @@ function run(cmd, args, timeoutMs = 8000, env) {
   });
 }
 
+// Un percorso che sta su questo computer, guardando solo com'è scritto (senza toccare il disco: provare un percorso
+// di rete basta a contattare l'altro computer, e su Windows a mandargli le credenziali). Niente UNC (\\host\share,
+// //host/share, \\?\…), niente percorsi relativi, niente "-" in testa (per un programma sarebbe un'opzione).
+function localPath(d) {
+  return typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && path.isAbsolute(d);
+}
+// SEC-SHELL-3: la cartella di una sessione arriva da fuori (transcript, hook). Prima di darla a un terminale o al
+// gestore dei file deve essere una cartella vera di questo computer: un file (.exe, .lnk, .desktop) verrebbe eseguito.
 function safeDir(d) {
-  return typeof d === 'string' && d.length < 500 && !/["\r\n`$]/.test(d) && fs.existsSync(d);
+  if (!localPath(d) || /["\r\n`$]/.test(d)) return false;
+  try { return fs.statSync(d).isDirectory(); } catch { return false; }
 }
 
 // argomenti per "cmd.exe" che lancia prog sulla cartella (serve a code.cmd, che senza cmd non parte):
@@ -292,6 +301,11 @@ function resumeWin(cwd, id, hasWt) {
   return { how: 'cmd', cmd: 'cmd.exe', args: ['/c', `start "Claude Code" /D "${cwd}" cmd /k claude --resume ${id}`], verbatim: true, env };
 }
 
+// SEC-CMD-3: su macOS la riga viene scritta in una shell interattiva, dove tra virgolette doppie "!" richiama la
+// cronologia. Tra apici semplici non si espande niente; un apice nel nome si scrive '\''
+const shQuote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const resumeMacLine = (cwd, id) => `cd ${shQuote(cwd)} && claude --resume ${id}`;
+
 // apre un nuovo terminale nella cartella giusta con "claude --resume <id>"
 async function resumeSession({ cwd, id }) {
   if (!/^[A-Za-z0-9-]{8,80}$/.test(id || '')) return { ok: false, reason: tr('Id di sessione non valido.') };
@@ -304,8 +318,7 @@ async function resumeSession({ cwd, id }) {
     return { ok: true, how: r.how };
   }
   if (process.platform === 'darwin') {
-    const cmd = `cd ${JSON.stringify(cwd)} && claude --resume ${id}`;
-    await run('osascript', ['-e', `tell application "Terminal" to do script ${JSON.stringify(cmd)}`, '-e', 'tell application "Terminal" to activate']);
+    await run('osascript', ['-e', `tell application "Terminal" to do script ${JSON.stringify(resumeMacLine(cwd, id))}`, '-e', 'tell application "Terminal" to activate']);
     return { ok: true, how: 'terminal' };
   }
   // Linux: il primo terminale disponibile
@@ -335,4 +348,4 @@ function openFolder(cwd) {
   return { ok: true };
 }
 
-module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, focusEnv, winMatch, cmdArgs, resumeWin };
+module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, focusEnv, winMatch, cmdArgs, resumeWin, safeDir, localPath, resumeMacLine };
