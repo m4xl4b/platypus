@@ -17,6 +17,7 @@ const surprise = require('./surprise');
 const { isTestCommand } = require('./releases');
 const { clean, cleanInfo, safeKey, whyUnsafe, errorClass, mdCode, plainName, MAX_KEY } = require('./sanitize');
 const { digestOf } = require('./claudemd');
+const { scrub } = require('./store/privacy');
 
 const HALF_LIFE = 30 * 86400000;   // il peso si dimezza ogni 30 giorni senza nuovi casi
 const SCAR_HALF_LIFE = 90 * 86400000; // le cicatrici (2.14) si dimenticano più piano
@@ -52,9 +53,11 @@ function cmdCore(cmd) {
     .filter(w => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && !/^(sudo|time|nohup|exec)$/.test(w)).join(' ');
 }
 const sameCmd = (lesson, cur) => { const a = cmdCore(lesson), b = cmdCore(cur); return !!a && (a === b || b.startsWith(a + ' ')); };
-// uno schema d'errore: senza numeri di riga, colonne, numeri e contenuti tra virgolette
+// uno schema d'errore: senza numeri di riga, colonne, numeri e contenuti tra virgolette.
+// Prima di tutto si tolgono i segreti (2.18, SEC-DATA-2): dopo, con le cifre diventate N e il taglio a 100, il filtro
+// dello storico non riconoscerebbe più una chiave o l'inizio di un token
 function errorPattern(excerpt) {
-  return String(excerpt || '').replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd();
+  return scrub(String(excerpt || '')).replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd();
 }
 // una correzione nota in pezzi: lo schema dell'errore e il file. Il file è quello dopo l'ultima freccia: una freccia
 // dentro la riga d'errore non sposta il confine (2.18, SEC-PI-2)
@@ -464,11 +467,12 @@ function hints(session, agents, lessons, now = Date.now()) {
     const st = a.world.steps, cur = st[st.length - 1];
     if (!cur || (cur.err !== null && now - cur.t - (cur.dur || 0) > RECENT_MS)) continue; // in corso, o appena finita
     const cmd = /^(run|verify|look)$/.test(cur.act) ? cmdOf(cur.sig) : null;
+    const pat = cur.err && cur.fail ? errorPattern(cur.fail.excerpt) : ''; // una volta per agente, non per lezione
     const match = l => {
       if (cmd && (l.kind === 'flaky-command' || l.kind === 'slow-step' || l.kind === 'loop-trap')) return sameCmd(l.key, cmd);
       if (cur.act === 'edit' && (l.kind === 'fragile-file' || l.kind === 'stale-trap')) return l.key === cur.target;
       if ((cur.act === 'read' || cur.act === 'search') && l.kind === 'ghost-path') return l.key === cur.target;
-      if (l.kind === 'known-fix' && cur.err && cur.fail) return fixParts(l.key)[0] === errorPattern(cur.fail.excerpt);
+      if (l.kind === 'known-fix' && cur.err && cur.fail) return fixParts(l.key)[0] === pat;
       // una cicatrice: la stessa forma di comando, sullo stesso bersaglio (o su tutto il progetto)
       if (l.kind === 'scar' && cur.risk) { const [shape, target] = l.key.split(' → '); return shape === cur.risk.shape && (target === '*' || !cur.risk.target || target === cur.risk.target); }
       return false;

@@ -376,6 +376,23 @@ async function lessons(ok) {
     ok(/hasSection: cwd => \(s && s\.demo \? false : claudemd\.sectionOf\(cwd\)\)/.test(route), 'SEC-MD-3: il motore passa alla regola il testo della sezione');
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+  // SEC-DATA-2: i segreti si tolgono dalla riga d'errore prima di tagliarla e prima di trasformarla in uno schema
+  // (le chiavi qui sotto sono finte, composte a pezzi)
+  {
+    const bt = core('bottega'), { errorExcerpt } = core('surprise');
+    const KEY = ['aB3dE5fGhI7', 'jK9lMnO1pQ3', 'rS5tU7vW9xY', '1zA3bC5dE7f'].join('');          // 44 caratteri senza prefisso
+    const GH = 'gh' + 'p_' + 'Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0LmNbVc';                               // un token col prefisso noto
+    const p1 = bt.errorPattern('Error: request refused for key ' + KEY);
+    ok(/\[token\]/.test(p1) && !/aBNdENfG|aB3dE5/.test(p1), 'SEC-DATA-2: una chiave lunga non resta nello schema con le cifre cambiate in N — ' + p1);
+    const p2 = bt.errorPattern('Error: push refused ' + 'x'.repeat(62) + ' ' + GH + ' is not valid');
+    ok(p2.length <= 100 && !/ghp_|Zx/.test(p2), 'SEC-DATA-2: un token a cavallo del taglio dello schema non lascia il suo inizio — ' + p2.slice(-24));
+    const p3 = bt.errorPattern('Error: user mario.rossi@example.com not found');
+    ok(/\[email\]/.test(p3) && !/mario|example/.test(p3), 'SEC-DATA-2: un indirizzo e-mail non resta nello schema — ' + p3);
+    const ex = errorExcerpt('Error: deploy failed ' + 'y'.repeat(125) + ' ' + GH + ' rejected by the server\n');
+    ok(ex.length <= 160 && !/ghp_|Zx/.test(ex), 'SEC-DATA-2: un token a cavallo del taglio dell\'estratto non lascia il suo inizio — ' + ex.slice(-24));
+    ok(bt.errorPattern("TypeError: Cannot read properties of undefined (reading 'exp') at src/auth/refresh.ts:42:18") === 'TypeError: Cannot read properties of undefined (reading <…>) at <path>:N:N'
+      && errorExcerpt('FAIL\n    TypeError: boom is not a function\n      at x (src/a.js:1:2)') === 'TypeError: boom is not a function', 'SEC-DATA-2: gli errori senza segreti danno lo schema e l\'estratto di prima');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
