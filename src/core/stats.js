@@ -11,6 +11,12 @@ const { tr } = require('../i18n');
 const { toFieldName, fromFieldName, mapKeys } = require('./store/common');
 const MAX_NAME = 128, MAX_LIST = 200; // i limiti della guardia dello store (privacy.js)
 
+// SEC-FUZZ-1: i nomi di progetto, gli id di sessione e i tipi di agente vengono da fuori (cartelle, titoli, hook) e
+// fanno da chiave. Su un oggetto normale "constructor", "toString" o "__proto__" trovano Object.prototype: le mappe
+// per nome nascono senza prototipo e si leggono solo le chiavi proprie.
+const dict = (o) => Object.assign(Object.create(null), o || {});
+const own = (o, k) => (o != null && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+
 function dayKey(t) {
   const d = new Date(t);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -35,14 +41,14 @@ class Stats {
     this.state = state;
     this.store = store;
     this.log = log;
-    this.data = { days: {}, weeks: {}, last: {} };
+    this.data = { days: dict(), weeks: dict(), last: dict() };
     this.saved = new Map(); // _id -> il documento come è nello storico (JSON), per scrivere solo quelli cambiati
     this.load();
     this.dirty = false;
-    this.timer = setInterval(() => this.collect(), 10000);
+    this.timer = setInterval(() => this.collectSafe(), 10000);
     this.saveTimer = setInterval(() => this.save(), 30000);
     this.timer.unref && this.timer.unref(); this.saveTimer.unref && this.saveTimer.unref();
-    this.firstTimer = setTimeout(() => this.collect(), 3000);
+    this.firstTimer = setTimeout(() => this.collectSafe(), 3000);
     this.firstTimer.unref && this.firstTimer.unref();
   }
 
@@ -54,8 +60,8 @@ class Stats {
     try {
       for (const d of this.store.collection('daily').find({})) {
         // i nomi tornano com'erano (toFieldName li ha scritti con %2E, %24, %25)
-        if (d.kind === 'day' && d.day) this.data.days[d.day] = { projects: mapKeys(d.projects, fromFieldName), releases: d.releases || [], alerts: d.alerts || 0 };
-        else if (d.kind === 'week' && d.week) this.data.weeks[d.week] = mapKeys(d.types, fromFieldName);
+        if (d.kind === 'day' && d.day) this.data.days[d.day] = { projects: dict(mapKeys(d.projects, fromFieldName)), releases: d.releases || [], alerts: d.alerts || 0 };
+        else if (d.kind === 'week' && d.week) this.data.weeks[d.week] = dict(mapKeys(d.types, fromFieldName));
         else if (d.kind === 'last') this.data.last[d._id.slice(5)] = { ...lastMaps(d.last || {}, fromFieldName), t: d.t };
         else continue;
         this.saved.set(d._id, JSON.stringify(d));
@@ -66,7 +72,7 @@ class Stats {
   // di nuovo dallo storico, buttando quello che c'era in memoria: dopo l'import dei dati della 2.12, che arriva quando
   // le statistiche sono già partite. Quello che il primo giro aveva contato si riconta dal "last" importato
   reload() {
-    this.data = { days: {}, weeks: {}, last: {} };
+    this.data = { days: dict(), weeks: dict(), last: dict() };
     this.saved = new Map();
     this.load();
     this.dirty = false;
@@ -78,12 +84,12 @@ class Stats {
     const name = n => String(n).slice(0, MAX_NAME);
     const out = [];
     for (const [day, d] of Object.entries(this.data.days)) {
-      const projects = {};
+      const projects = dict();
       for (const [n, p] of Object.entries(d.projects || {})) projects[toFieldName(n, MAX_NAME)] = { ...p, sessions: cap(p.sessions) };
       out.push({ _id: 'day:' + day, t: new Date(day + 'T00:00:00').getTime() || 0, kind: 'day', day, projects, releases: cap(d.releases).map(r => ({ ...r, project: r.project === undefined ? undefined : name(r.project) })), alerts: d.alerts || 0 });
     }
     for (const [week, types] of Object.entries(this.data.weeks)) {
-      const t = {};
+      const t = dict();
       for (const [type, v] of Object.entries(types || {})) t[toFieldName(type, MAX_NAME)] = v;
       out.push({ _id: 'week:' + week, t: weekStart(week), kind: 'week', week, types: t });
     }
@@ -118,15 +124,20 @@ class Stats {
 
   day(t) {
     const k = dayKey(t);
-    return this.data.days[k] || (this.data.days[k] = { projects: {}, releases: [], alerts: 0 });
+    return own(this.data.days, k) || (this.data.days[k] = { projects: dict(), releases: [], alerts: 0 });
   }
   proj(day, name, wing) {
-    return day.projects[name] || (day.projects[name] = { cost: 0, tokens: 0, sessions: [], completed: 0, commits: 0, prs: 0, tests: 0, wing });
+    return own(day.projects, name) || (day.projects[name] = { cost: 0, tokens: 0, sessions: [], completed: 0, commits: 0, prs: 0, tests: 0, wing });
   }
   agentWeek(t, type) {
     const k = weekKey(t);
-    const w = this.data.weeks[k] || (this.data.weeks[k] = {});
-    return w[type] || (w[type] = { completed: 0, errors: 0, tools: 0, cost: 0 });
+    const w = own(this.data.weeks, k) || (this.data.weeks[k] = dict());
+    return own(w, type) || (w[type] = { completed: 0, errors: 0, tools: 0, cost: 0 });
+  }
+
+  // dai timer: un dato strano non deve mai fermare il motore (SEC-FUZZ-1)
+  collectSafe() {
+    try { this.collect(); } catch (e) { this.log('statistiche: giro saltato (' + (e && e.message || e) + ')'); }
   }
 
   // confronta lo stato attuale con l'ultimo visto e somma le differenze al giorno di oggi
@@ -136,7 +147,7 @@ class Stats {
     for (const s of st.sessions.values()) {
       if (s.demo) continue;
       const name = st.label(s) || s.project || '…';
-      const prev = this.data.last[s.id];
+      const prev = own(this.data.last, s.id);
       const cur = {
         t, cost: st.costOf(s), tok: s.tok.in + s.tok.out + s.tok.cr + s.tok.cw, completed: s.completed,
         cbt: { ...s.completedByType }, err: { ...s.errByType }, tools: { ...s.toolsByType },
@@ -156,10 +167,10 @@ class Stats {
       if (dc > 0.0001) { p.cost += dc; this.dirty = true; }
       if (dt > 0) { p.tokens += dt; this.dirty = true; }
       if (dd > 0) { p.completed += dd; this.dirty = true; }
-      for (const [type, n] of Object.entries(cur.cbt)) { const x = n - ((base.cbt || {})[type] || 0); if (x > 0) { this.agentWeek(t, type).completed += x; this.dirty = true; } }
-      for (const [type, n] of Object.entries(cur.err)) { const x = n - ((base.err || {})[type] || 0); if (x > 0) { this.agentWeek(t, type).errors += x; this.dirty = true; } }
-      for (const [type, n] of Object.entries(cur.tools)) { const x = n - ((base.tools || {})[type] || 0); if (x > 0) { this.agentWeek(t, type).tools += x; this.dirty = true; } }
-      for (const [type, c] of Object.entries(cur.costType)) { const x = c - ((base.costType || {})[type] || 0); if (x > 0.0001) { this.agentWeek(t, type).cost += x; this.dirty = true; } }
+      for (const [type, n] of Object.entries(cur.cbt)) { const x = n - (own(base.cbt, type) || 0); if (x > 0) { this.agentWeek(t, type).completed += x; this.dirty = true; } }
+      for (const [type, n] of Object.entries(cur.err)) { const x = n - (own(base.err, type) || 0); if (x > 0) { this.agentWeek(t, type).errors += x; this.dirty = true; } }
+      for (const [type, n] of Object.entries(cur.tools)) { const x = n - (own(base.tools, type) || 0); if (x > 0) { this.agentWeek(t, type).tools += x; this.dirty = true; } }
+      for (const [type, c] of Object.entries(cur.costType)) { const x = c - (own(base.costType, type) || 0); if (x > 0.0001) { this.agentWeek(t, type).cost += x; this.dirty = true; } }
       // rilasci nuovi
       const seenIdx = base.rel ? s.releases.findIndex(r => r.id === base.rel) : -1;
       const fresh = prev || dayKey(s.createdAt) === today ? s.releases.slice(seenIdx + 1) : [];
@@ -181,12 +192,12 @@ class Stats {
 
   // sposta la voce di una sessione da un nome progetto a un altro (solo se quella voce è solo sua)
   rename(d, sid, from, to) {
-    const o = d.projects[from];
-    if (!o || !o.sessions.includes(sid)) return;
+    const o = own(d.projects, from);
+    if (!o || !Array.isArray(o.sessions) || !o.sessions.includes(sid)) return;
     // voce condivisa con altre sessioni: i costi fatti finora non si possono dividere e restano lì, ma la sessione non si conta due volte
     if (o.sessions.length > 1) { o.sessions = o.sessions.filter(x => x !== sid); this.dirty = true; return; }
     delete d.projects[from];
-    const n = d.projects[to];
+    const n = own(d.projects, to);
     if (!n) d.projects[to] = o;
     else {
       n.cost += o.cost; n.tokens += o.tokens; n.completed += o.completed; n.commits += o.commits; n.prs += o.prs; n.tests += o.tests;
@@ -212,8 +223,8 @@ class Stats {
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
       const k = dayKey(d.getTime());
-      const day = this.data.days[k];
-      const projects = {};
+      const day = own(this.data.days, k);
+      const projects = dict();
       let total = 0, tokens = 0, completed = 0;
       if (day) for (const [name, p] of Object.entries(day.projects)) { projects[name] = p.cost; total += p.cost; tokens += p.tokens; completed += p.completed; }
       out.push({ day: k, total, tokens, completed, projects });
@@ -223,7 +234,7 @@ class Stats {
   }
 
   honors(t = Date.now()) {
-    let w = this.data.weeks[weekKey(t)] || {};
+    let w = own(this.data.weeks, weekKey(t)) || {};
     if (this.state.demo && !Object.keys(w).length) w = demoWeek(this.state);
     const rows = Object.entries(w).filter(([type]) => type && type !== 'Sottoagente').map(([type, v]) => ({ type, ...v, rate: v.tools ? v.errors / v.tools : 0 }));
     const pick = (f, cmp) => rows.filter(f).sort(cmp)[0] || null;
@@ -238,7 +249,7 @@ class Stats {
   }
 
   report(day = dayKey(Date.now())) {
-    const d = this.data.days[day] || { projects: {}, releases: [], alerts: 0 };
+    const d = own(this.data.days, day) || { projects: {}, releases: [], alerts: 0 };
     const projects = Object.entries(d.projects).map(([name, p]) => ({ name, ...p, sessions: p.sessions.length })).sort((a, b) => b.cost - a.cost);
     const tot = projects.reduce((t, p) => ({ cost: t.cost + p.cost, tokens: t.tokens + p.tokens, completed: t.completed + p.completed, sessions: t.sessions + p.sessions, commits: t.commits + p.commits, prs: t.prs + p.prs }), { cost: 0, tokens: 0, completed: 0, sessions: 0, commits: 0, prs: 0 });
     return { day, projects, totals: { ...tot, alerts: d.alerts }, releases: d.releases.slice(-50), honors: this.honors(new Date(day + 'T12:00:00').getTime()) };

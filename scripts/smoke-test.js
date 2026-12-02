@@ -173,6 +173,7 @@ process.on('exit', code => {
   await require('./unit-test').fearStoreTests(ok); // 2.14: le azioni rischiose nello storico
   await require('./unit-test').scarTests(ok); // 2.14: le cicatrici
   await require('./unit-concurrency').run(ok); // processi veri: due che scrivono, uno ucciso, due motori
+  await require('./security-test').run(ok); // 2.18: una prova per ogni voce corretta del registro di sicurezza
 
   console.log('motore');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-test-'));
