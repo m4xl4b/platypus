@@ -28,6 +28,17 @@ function loopbackUrl(v) {
   return u.origin;
 }
 
+// L'indirizzo può essere qualunque porta di questo computer: i testi vanno solo a un server che a /api/tags risponde
+// come Ollama (SEC-DATA-4), cioè un oggetto con l'elenco `models`, ogni voce con il suo nome. Restituisce l'elenco, o
+// null se la risposta non è quella di un Ollama. Si ricontrolla ogni VERIFY_MS prima di mandare altri testi: sulla
+// stessa porta, nel frattempo, può essersi messo un altro servizio.
+const VERIFY_MS = 30 * 1000;
+function tagModels(r) {
+  const j = r && r.status === 200 ? r.json : null;
+  if (!j || typeof j !== 'object' || Array.isArray(j) || !Array.isArray(j.models)) return null;
+  return j.models.every(m => m && typeof m === 'object' && typeof (m.name || m.model) === 'string') ? j.models : null;
+}
+
 // i modelli di embedding tra quelli presenti, i multilingue per primi
 const EMBED_NAME = /embed|bge|e5|gte|minilm|mpnet|paraphrase|arctic|granite-embedding|jina|nomic/i;
 const EMBED_FAMILY = /bert|xlm|roberta|nomic/i;
@@ -123,12 +134,25 @@ function create(settings = {}, { timeoutMs = 5000, loadMs = LOAD_MS, now = Date.
     return out;
   }
 
+  // prima di mandare testi: l'ultimo /api/tags da Ollama è più vecchio di VERIFY_MS? Si richiede. Se risponde un altro
+  // servizio Ollama non c'è più (e i testi non partono); se non risponde nessuno è un errore come gli altri
+  const notOllama = 'Ollama is not answering at ' + base + ' (/api/tags: not an Ollama answer)';
+  let verifiedAt = 0;
+  async function verify() {
+    if (now() - verifiedAt < VERIFY_MS) return;
+    const tags = await request(base, 'GET', '/api/tags', null, timeoutMs);
+    if (!tagModels(tags)) { fail('not-found', notOllama, ''); throw new Error(notOllama); }
+    verifiedAt = now();
+  }
+
   p.ready = async () => {
     if (!base) return fail('error', 'not a loopback address: ' + String(settings.ollamaUrl || ''), '');
     let tags;
     try { tags = await request(base, 'GET', '/api/tags', null, timeoutMs); } catch (e) { return fail('not-found', 'Ollama is not answering at ' + base + ' (' + e.message + ')', ''); }
-    if (tags.status !== 200 || !tags.json) return fail('not-found', 'Ollama at ' + base + ': /api/tags ' + tags.status, '');
-    const models = Array.isArray(tags.json.models) ? tags.json.models : [];
+    if (tags.status !== 200) return fail('not-found', 'Ollama at ' + base + ': /api/tags ' + tags.status, '');
+    const models = tagModels(tags);
+    if (!models) return fail('not-found', notOllama, '');
+    verifiedAt = now();
     const model = pickModel(models, settings.embedModel);
     if (!model) {
       const want = String(settings.embedModel || '').trim();
@@ -148,7 +172,9 @@ function create(settings = {}, { timeoutMs = 5000, loadMs = LOAD_MS, now = Date.
     if (!base) return fail('error', 'not a loopback address: ' + String(settings.ollamaUrl || ''), '');
     let tags;
     try { tags = await request(base, 'GET', '/api/tags', null, timeoutMs); } catch (e) { return fail('not-found', 'Ollama is not answering at ' + base + ' (' + e.message + ')', ''); }
-    const model = tags.status === 200 && tags.json ? pickModel(Array.isArray(tags.json.models) ? tags.json.models : [], settings.embedModel) : null;
+    const models = tagModels(tags);
+    if (tags.status === 200 && !models) return fail('not-found', notOllama, '');
+    const model = models ? pickModel(models, settings.embedModel) : null;
     const want = String(settings.embedModel || '').trim();
     if (!model) return fail('not-found', tags.status !== 200 ? 'Ollama at ' + base + ': /api/tags ' + tags.status : want ? 'model not found: ' + want : 'no embedding model', tags.status === 200 ? 'ollama pull ' + (want || SUGGESTED) : '');
     Object.assign(p, { model, id: 'ollama:' + model, state: 'ready', detail: '', hint: '' });
@@ -156,6 +182,7 @@ function create(settings = {}, { timeoutMs = 5000, loadMs = LOAD_MS, now = Date.
   };
   p.embed = async (texts, kind) => {
     if (p.state !== 'ready' || !p.dim) throw new Error('ollama: not ready');
+    await verify();
     const out = await embedRaw(texts, kind);
     if (out.some(v => v.length !== p.dim)) throw new Error('ollama: the model changed dimension');
     return out;
@@ -163,4 +190,4 @@ function create(settings = {}, { timeoutMs = 5000, loadMs = LOAD_MS, now = Date.
   return p;
 }
 
-module.exports = { create, loopbackUrl, pickModel, isEmbedModel, prefix, DEFAULT_URL, SUGGESTED, KEEP_ALIVE, LOAD_MS };
+module.exports = { create, loopbackUrl, pickModel, isEmbedModel, prefix, DEFAULT_URL, SUGGESTED, KEEP_ALIVE, LOAD_MS, VERIFY_MS };

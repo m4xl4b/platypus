@@ -897,6 +897,68 @@ async function data(ok) {
     emb.stop(); h.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-DATA-4: i testi vanno solo a un server che a /api/tags risponde come Ollama, non a un altro servizio del computer
+  {
+    const http = require('http');
+    const ollama = core('embed', 'ollama');
+    const { fakeOllama } = require('./unit-embed');
+    // un servizio qualunque sulla 47907: risponde 200 con un JSON a tutto e segna quello che riceve. Con `like` si
+    // comporta da Ollama (per provare lo scambio: l'Ollama vero si ferma e la porta la prende un altro)
+    const got = [];
+    let answer = { status: 'ok' }, like = false;
+    const srv = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => {
+        got.push({ method: req.method, url: req.url, body });
+        let out = answer;
+        if (like && req.url === '/api/tags') out = { models: [{ name: 'nomic-embed-text:latest', details: { family: 'nomic-bert' } }] };
+        else if (like && req.url === '/api/embed') out = { embeddings: (JSON.parse(body).input || []).map(() => [0.5, 0.5, 0.5, 0.5]) };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(out));
+      });
+    });
+    await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(47907, '127.0.0.1', resolve); });
+    const URL_X = 'http://127.0.0.1:47907';
+    const real = await fakeOllama();
+    try {
+      // 1) non è Ollama: niente testi, e nessun invito a scaricare un modello lì dentro
+      const seen = [];
+      for (const a of [{ status: 'ok' }, [], { models: 'tanti' }, { models: [5, null, 'x'] }, 'ciao']) {
+        answer = a;
+        const p = ollama.create({ ollamaUrl: URL_X }, { timeoutMs: 2000 });
+        const r1 = await p.ready(), s1 = { state: p.state, detail: p.detail, hint: p.hint };
+        const r2 = await p.check();
+        seen.push(r1 === false && r2 === false && s1.state === 'not-found' && s1.hint === '' && p.hint === '' && /is not answering/.test(s1.detail) && /is not answering/.test(p.detail));
+      }
+      const posts = got.filter(g => g.method !== 'GET').length;
+      ok(seen.every(Boolean) && posts === 0 && got.length === 10, `SEC-DATA-4: un servizio che non risponde come Ollama non è Ollama (nessun testo mandato: ${posts}; nessun «ollama pull»: ${seen.every(Boolean)})`);
+      // 2) Ollama (finto) va come prima
+      const pr = ollama.create({ ollamaUrl: real.url }, { timeoutMs: 2000 });
+      const fine = await pr.ready() && (await pr.embed(['un testo'], 'passage')).length === 1;
+      ok(fine && real.log.filter(l => l.url === '/api/tags').length === 1, 'SEC-DATA-4: con un Ollama vero (finto) niente cambia, e /api/tags non si richiede a ogni testo');
+      // 3) lo scambio: pronto con un Ollama, poi sulla stessa porta risponde un altro servizio. Prima di mandare altri
+      //    testi si ricontrolla /api/tags (dopo VERIFY_MS): il testo non parte
+      like = true; got.length = 0;
+      let clock = 1000000;
+      const p = ollama.create({ ollamaUrl: URL_X }, { timeoutMs: 2000, now: () => clock });
+      const ready = await p.ready();
+      await p.embed(['testo di prima'], 'passage');
+      like = false; answer = { status: 'ok' };
+      clock += ollama.VERIFY_MS + 1;
+      let err = '';
+      try { await p.embed(['TESTO-RISERVATO-DATA4'], 'passage'); } catch (e) { err = String(e.message); }
+      const leaked = got.some(g => g.body.includes('TESTO-RISERVATO-DATA4'));
+      let again = '';
+      try { await p.embed(['TESTO-RISERVATO-DATA4'], 'passage'); } catch (e) { again = String(e.message); }
+      ok(ready && err && again && !leaked && !got.some(g => g.body.includes('TESTO-RISERVATO-DATA4')) && p.state === 'not-found',
+        `SEC-DATA-4: se sulla porta di Ollama poi risponde un altro servizio, i testi non gli arrivano (${leaked ? 'arrivato' : 'non arrivato'}; ${err || 'nessun errore'})`);
+    } finally {
+      await real.close();
+      srv.closeAllConnections && srv.closeAllConnections();
+      await new Promise(r => srv.close(() => r()));
+    }
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
