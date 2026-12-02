@@ -15,7 +15,7 @@ const { tr, trn } = require('../i18n');
 const grounding = require('./grounding');
 const surprise = require('./surprise');
 const { isTestCommand } = require('./releases');
-const { clean, cleanInfo, safeKey, errorClass, MAX_KEY } = require('./sanitize');
+const { clean, cleanInfo, safeKey, errorClass, mdCode, plainName, MAX_KEY } = require('./sanitize');
 const { digestOf } = require('./claudemd');
 
 const HALF_LIFE = 30 * 86400000;   // il peso si dimezza ogni 30 giorni senza nuovi casi
@@ -506,26 +506,34 @@ const MAX_CLAUDEMD = 8;
 // Quello che esce da qui arriva a un agente: ogni valore passa da val() e ogni riga da clean() (2.18, SEC-PI-2).
 // Le lezioni con una chiave non sicura si saltano e si contano: quelle salvate prima della correzione restano nel Libro
 // dell'ufficio, ma non escono. { lines, hidden: caratteri nascosti tolti, skipped: lezioni lasciate fuori }
+// Ogni valore è un blocco di codice Markdown che non si chiude da dentro (mdCode): nei testi i segnaposto non hanno
+// accenti gravi intorno, li mette val() (2.18, SEC-MD-1). Un valore vuoto non dà una riga
 const MAX_VALUE = 160, MAX_LINE = 400;
-const val = x => clean(x, MAX_VALUE);
+const val = x => mdCode(x, MAX_VALUE);
 function lessonReport(lessons, max = MAX_CLAUDEMD) {
   const pick = lessons.filter(l => l && !l.ignored && (l.pinned || l.level === 'lesson'))
     .sort((x, y) => (y.pinned - x.pinned) || ((y.kind === 'scar') - (x.kind === 'scar')) || (y.weight - x.weight)); // le cicatrici prima
   const line = l => {
+    const key = val(l.key);
+    if (!key) return '';
     switch (l.kind) {
-      case 'flaky-command': return tr('Il comando `{cmd}` è instabile: rilancialo una volta prima di indagare.', { cmd: val(l.key) });
-      case 'slow-step': return tr('`{cmd}` è lento: lancialo in background o con un limite di tempo.', { cmd: val(l.key) });
-      case 'loop-trap': return tr('Con `{cmd}` si gira in tondo: se fallisce, cambia qualcosa prima di rilanciarlo.', { cmd: val(l.key) });
-      case 'fragile-file': return tr('`{file}` è fragile: dopo averlo modificato lancia i test.', { file: val(l.key) });
-      case 'stale-trap': return tr('`{file}` lo modificano più agenti insieme: rileggilo prima di cambiarlo.', { file: val(l.key) });
-      case 'ghost-path': return tr('`{file}` non esiste (forse è stato spostato o rinominato): non cercarlo.', { file: val(l.key) });
+      case 'flaky-command': return tr('Il comando {cmd} è instabile: rilancialo una volta prima di indagare.', { cmd: key });
+      case 'slow-step': return tr('{cmd} è lento: lancialo in background o con un limite di tempo.', { cmd: key });
+      case 'loop-trap': return tr('Con {cmd} si gira in tondo: se fallisce, cambia qualcosa prima di rilanciarlo.', { cmd: key });
+      case 'fragile-file': return tr('{file} è fragile: dopo averlo modificato lancia i test.', { file: key });
+      case 'stale-trap': return tr('{file} lo modificano più agenti insieme: rileggilo prima di cambiarlo.', { file: key });
+      case 'ghost-path': return tr('{file} non esiste (forse è stato spostato o rinominato): non cercarlo.', { file: key });
       // dell'errore solo la classe, mai il testo della riga: quello viene dall'output di uno strumento
       case 'known-fix': {
-        const [pat, file] = fixParts(l.key), cls = errorClass(pat);
+        const [pat, f] = fixParts(l.key), cls = val(errorClass(pat)), file = val(f);
         if (!file) return '';
-        return cls ? tr('L\'errore «{pat}» di solito si sistema in `{file}`.', { pat: cls, file: val(file) }) : tr('Un errore già visto di solito si sistema in `{file}`.', { file: val(file) });
+        return cls ? tr('L\'errore {pat} di solito si sistema in {file}.', { pat: cls, file }) : tr('Un errore già visto di solito si sistema in {file}.', { file });
       }
-      case 'scar': { const s = scarParts(l); return s.where ? tr('Qui `{cmd}` ha già distrutto del lavoro su `{file}`. Prima di rifarlo: {advice}.', { cmd: val(s.shape), file: val(s.where), advice: s.advice }) : tr('Qui `{cmd}` ha già distrutto del lavoro. Prima di rifarlo: {advice}.', { cmd: val(s.shape), advice: s.advice }); }
+      case 'scar': {
+        const s = scarParts(l), cmd = val(s.shape), file = val(s.where);
+        if (!cmd) return '';
+        return file ? tr('Qui {cmd} ha già distrutto del lavoro su {file}. Prima di rifarlo: {advice}.', { cmd, file, advice: s.advice }) : tr('Qui {cmd} ha già distrutto del lavoro. Prima di rifarlo: {advice}.', { cmd, advice: s.advice });
+      }
       default: return val(l.title || l.key);
     }
   };
@@ -534,8 +542,9 @@ function lessonReport(lessons, max = MAX_CLAUDEMD) {
   for (const l of pick) {
     if (!safeKey(l.key)) { skipped++; hidden += cleanInfo(l.key, MAX_KEY).removed; continue; }
     if (lines.length >= max) continue;
-    const t = clean(line(l), MAX_LINE);
-    if (t && !lines.includes(t)) lines.push(t); // due correzioni note con la stessa classe e lo stesso file: una riga sola
+    // una riga troppo lunga non si taglia (il taglio aprirebbe un blocco di codice): si lascia fuori
+    const t = clean(line(l), MAX_LINE * 4);
+    if (t && t.length <= MAX_LINE && !lines.includes(t)) lines.push(t); // due correzioni note con la stessa classe e lo stesso file: una riga sola
   }
   return { lines, hidden, skipped };
 }
@@ -543,7 +552,8 @@ function lessonLines(lessons, max = MAX_CLAUDEMD) { return lessonReport(lessons,
 // la sezione con la sua impronta (chi scrive deve scrivere proprio questo testo, vedi claudemd.upsertSection) e con
 // quello che la pulizia ha tolto, da dire nell'anteprima
 function sectionReport(lessons, name) {
-  const r = lessonReport(lessons), n = cleanInfo(name, 80);
+  // il nome del progetto sta nel titolo, fuori da un blocco di codice: tiene solo lettere, cifre, spazi, punti e trattini
+  const r = lessonReport(lessons), n = { text: plainName(name, 80) || '?', removed: cleanInfo(name, 80).removed };
   const hidden = r.hidden + n.removed;
   if (!r.lines.length) return { markdown: '', sha256: '', hidden, skipped: r.skipped };
   const markdown = [
