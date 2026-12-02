@@ -998,6 +998,102 @@ async function page(ok) {
       `SEC-XSS-2: le copie di esc() nella pagina sono le ${WANT.length} note, una per file, e nessun file protegge l'HTML in un altro modo (${copies.length} trovate${stray.length ? '; da guardare: ' + stray.join(', ') : ''})`);
     ok(copies.length > 0 && !bad.length, 'SEC-XSS-2: ogni copia di esc() protegge & < > " e anche l\'apice (&#39;)' + (bad.length ? ' · no: ' + bad.join(' | ') : ''));
   }
+
+  // ---- SEC-XSS-4: i tasti Y / E / N non rispondono a una richiesta che nessuno ha avuto il tempo di leggere
+  // Il pezzo vero di renderer/guide.js (da «Y / E / N» alla fine dell'ascolto dei tasti) gira in un vm, con un ufficio
+  // finto e un orologio finto: i tasti arrivano dall'ascoltatore vero, come nella pagina.
+  {
+    const src = fs.readFileSync(path.join(RDIR, 'guide.js'), 'utf8');
+    const from = src.indexOf('  // Y / E / N: rispondono'), to = src.indexOf('}, true);', from);
+    const office = () => {
+      const o = { now: 10000, list: [], sight: new Set(), viewSid: 's1', focusId: null, answers: [], jumps: [], toasts: [], key: null, mark: null };
+      const box = {
+        performance: { now: () => o.now },
+        pending: () => o.list.slice(),
+        inSight: p => o.sight.has(p.ap.id),
+        jump: async p => { o.jumps.push(p.ap.id); o.sight.add(p.ap.id); return true; }, // il salto finto arriva subito
+        toast: (m, good) => { o.toasts.push(m); },
+        tr: s => s,
+        answerApproval: (ap, d) => { o.answers.push(ap.id + ':' + d); o.list = o.list.filter(p => p.ap !== ap); },
+        tour: null, hookDlg: null,
+        document: { querySelectorAll: () => [] },
+        $: () => ({ hidden: true }),
+        window: { addEventListener: (type, fn) => { if (type === 'keydown') o.key = fn; } },
+      };
+      Object.defineProperty(box, 'viewSid', { get: () => o.viewSid });
+      Object.defineProperty(box, 'focusId', { get: () => o.focusId });
+      o.mark = vm.runInNewContext(src.slice(from, to) + '}, true);\ntypeof permMark === "function" ? permMark : null;', box, { filename: 'guide.js (tasti dei permessi)' });
+      o.req = (id, extra = {}) => ({ ap: { id, always: true, ...extra }, sid: 's1', aid: id });
+      // quello che fa la pagina a ogni stato nuovo e ogni secondo (strip): guarda le richieste in attesa
+      o.tick = () => { if (o.mark) o.mark(box.pending()); };
+      o.wait = async ms => { o.now += ms; await new Promise(r => setImmediate(r)); };
+      o.press = (key, extra = {}) => {
+        const e = { key, repeat: false, target: {}, stopped: false, preventDefault() { e.stopped = true; }, stopImmediatePropagation() {}, ...extra };
+        o.key(e);
+        return e;
+      };
+      return o;
+    };
+    let run = true;
+    try { office(); } catch (e) { run = false; ok(false, 'SEC-XSS-4: i tasti dei permessi si estraggono da renderer/guide.js (' + e.message + ')'); }
+    if (run && from > 0 && to > from) {
+      // (a) un tasto tenuto premuto non risponde; un tasto solo, su una richiesta in vista da un po', risponde subito
+      {
+        const o = office();
+        o.list = [o.req('A')]; o.sight.add('A'); o.tick(); await o.wait(2000); o.tick();
+        const held = [o.press('y', { repeat: true }), o.press('y', { repeat: true }), o.press('n', { repeat: true })];
+        ok(!o.answers.length && held.every(e => e.stopped), 'SEC-XSS-4: un tasto tenuto premuto (keydown ripetuto) non risponde a niente, e non arriva nemmeno all\'ufficio dietro' + (o.answers.length ? ' · ha risposto: ' + o.answers.join() : ''));
+        o.press('y');
+        ok(o.answers.join() === 'A:allow', 'SEC-XSS-4: una richiesta in vista da più della pausa riceve la risposta al primo tasto, come prima (' + (o.answers.join() || 'nessuna risposta') + ')');
+      }
+      // (b) fuori vista: il primo tasto porta lì; il secondo, subito dopo, non risponde; passata la pausa sì
+      {
+        const o = office();
+        o.list = [o.req('A')]; o.tick(); await o.wait(2000); o.tick();
+        o.press('y'); await o.wait(0);
+        const jumped = o.jumps.join() === 'A' && !o.answers.length;
+        await o.wait(100); o.press('y');
+        const early = o.answers.slice();
+        await o.wait(100); o.tick(); o.press('y'); // anche se nel frattempo la pagina ha riguardato le richieste
+        const early2 = o.answers.slice();
+        await o.wait(600); o.tick(); o.press('y');
+        ok(jumped && !early.length && !early2.length && o.answers.join() === 'A:allow',
+          `SEC-XSS-4: il primo tasto porta alla richiesta fuori vista, il secondo entro la pausa non risponde, dopo la pausa sì (salti: ${o.jumps.join() || '-'}; entro la pausa: ${early.concat(early2).join() || 'niente'}; dopo: ${o.answers.join() || 'niente'})`);
+      }
+      // (c) una richiesta arrivata un attimo prima del tasto non riceve la risposta
+      {
+        const o = office(); // l'unica in vista sparisce e ne arriva un'altra: la pagina non ha ancora fatto in tempo a guardare
+        o.list = [o.req('A')]; o.sight.add('A'); o.tick(); await o.wait(2000); o.tick();
+        o.list = [o.req('B')]; o.sight.add('B'); await o.wait(30);
+        o.press('y');
+        const early = o.answers.slice();
+        await o.wait(600); o.press('y');
+        const o2 = office(); // arriva mentre se ne guarda un'altra, e la pagina l'ha già vista (guideHud): la pausa vale lo stesso
+        o2.list = [o2.req('A')]; o2.sight.add('A'); o2.focusId = 'A'; o2.tick(); await o2.wait(2000); o2.tick();
+        o2.list = [o2.req('B'), ...o2.list]; o2.sight.add('B'); o2.tick(); await o2.wait(30);
+        o2.press('n');
+        const early2 = o2.answers.slice();
+        await o2.wait(600); o2.tick(); o2.press('n');
+        ok(!early.length && o.answers.join() === 'B:allow' && !early2.length && o2.answers.join() === 'A:deny',
+          `SEC-XSS-4: un tasto premuto appena arriva una richiesta nuova non risponde a nessuna; dopo la pausa risponde a quella scelta (subito: ${early.concat(early2).join() || 'niente'}; dopo: ${o.answers.concat(o2.answers).join() || 'niente'})`);
+      }
+      // (d) quello che non deve cambiare: scegliere un altro fumetto e rispondere subito, SEMPRE, il tasto libero senza richieste
+      {
+        const o = office();
+        o.list = [o.req('A'), o.req('B', { always: false })]; o.sight.add('A'); o.sight.add('B'); o.focusId = 'A'; o.tick(); await o.wait(2000); o.tick();
+        o.focusId = 'B'; o.press('e'); // SEMPRE non c'è per B: lo dice, non risponde
+        const noAlways = !o.answers.length && o.toasts.length === 1;
+        o.press('n');
+        const second = o.answers.join() === 'B:deny';
+        o.tick(); await o.wait(600); o.press('e');
+        const free = o.press('y');
+        ok(noAlways && second && o.answers.join() === 'B:deny,A:always' && !free.stopped,
+          'SEC-XSS-4: scegliere un altro fumetto in vista e rispondere subito funziona come prima, E passa da answerApproval (che chiede conferma), senza richieste il tasto resta libero (' + (o.answers.join() || 'niente') + ')');
+      }
+      ok(/function strip\(\) \{\s*const list = pending\(\);\s*permMark\(list\);/.test(src) && /pr\.level >= 3 && !window\.confirm\(/.test(fs.readFileSync(path.join(RDIR, 'game.js'), 'utf8')),
+        'SEC-XSS-4: la pagina guarda le richieste a ogni stato nuovo e ogni secondo (strip chiama permMark), e SEMPRE su un\'azione irreversibile chiede ancora conferma');
+    } else if (run) ok(false, 'SEC-XSS-4: in renderer/guide.js non trovo più il pezzo dei tasti Y / E / N');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

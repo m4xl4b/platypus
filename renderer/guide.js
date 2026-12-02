@@ -437,6 +437,7 @@
   let stripEl = null, stripSig = '';
   function strip() {
     const list = pending();
+    permMark(list);
     const hidden = tour || mini() ? [] : list.filter(p => !inSight(p));
     if (!hidden.length) { if (stripEl && !stripEl.hidden) { stripEl.hidden = true; stripSig = ''; } return list; }
     if (!stripEl) {
@@ -475,12 +476,23 @@
   }
   // Y / E / N: rispondono alla richiesta del fumetto selezionato, o all'unica in attesa. Mai a una che non si vede:
   // il primo tasto porta lì, il secondo risponde. SEMPRE su un'azione irreversibile chiede conferma (answerApproval).
-  function permKey(k) {
+  // SEC-XSS-4: un tasto tenuto premuto non risponde; e dopo che le richieste in attesa o quelle in vista sono cambiate
+  // (ne arriva una, ci si è appena saltati, il piano è scorso) per un attimo non si risponde: il tempo di leggere.
+  const PERM_PAUSE = 400;
+  let permSig = '', permAt = 0;
+  function permMark(list) {
+    const sig = list.map(p => p.ap.id + (inSight(p) ? '+' : '-')).join();
+    if (sig !== permSig) { permSig = sig; permAt = performance.now(); }
+  }
+  function permKey(k, repeat) {
     const list = pending();
+    permMark(list);
     if (!list.length) return false;
+    if (repeat) return true;
     const p = list.find(x => x.sid === viewSid && x.aid === focusId) || (list.length === 1 ? list[0] : null);
     if (!p) { toast(tr('Ci sono {n} richieste in attesa: clicca il fumetto a cui vuoi rispondere, poi Y, E o N.', { n: list.length }), false); return true; }
     if (!inSight(p)) { jump(p); toast(tr('Eccolo: leggi che cosa chiede, poi premi di nuovo Y, E o N.')); return true; }
+    if (performance.now() - permAt < PERM_PAUSE) { toast(tr('Eccolo: leggi che cosa chiede, poi premi di nuovo Y, E o N.')); return true; }
     if (k === 'e' && !p.ap.always) { toast(tr('Per questa richiesta SEMPRE non c\'è: Y per sì, N per no.'), false); return true; }
     answerApproval(p.ap, k === 'y' ? 'allow' : k === 'e' ? 'always' : 'deny');
     return true;
@@ -525,7 +537,7 @@
     if (k === 'y' || k === 'e' || k === 'n') {
       // con un pannello aperto sopra l'ufficio i fumetti non si vedono: niente risposte alla cieca
       const over = (window.worldMapOpen && worldMapOpen()) || (window.teamsOpen && teamsOpen()) || (window.bottegaOpen && bottegaOpen()) || !$('#settings').hidden || !$('#help').hidden || !$('#search').hidden;
-      if (!over && permKey(k)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (!over && permKey(k, e.repeat)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }
   }, true);
 
