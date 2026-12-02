@@ -826,7 +826,15 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // gli hook (SEC-HOOK-1): la chiave che devono presentare, e il loro percorso
   const hookSec = secret.hookInfo(secretDir);
   const isHookPath = p => p === hooks.MARK || p.startsWith(hooks.MARK + '/') || p === hooks.LEGACY || p.startsWith(hooks.LEGACY + '/');
+  // SEC-XSS-1: le intestazioni di ogni risposta, messe prima di tutto il resto (anche di un 400 o di un 403): il browser
+  // non indovina il tipo e, se qualcuno apre una risposta come pagina, non esegue e non carica niente. Le pagine
+  // dell'ufficio mettono al suo posto la loro politica (CSP), in fondo
+  const safeHeaders = res => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  };
   const onRequest = (req, res) => {
+    safeHeaders(res);
     let url;
     try { url = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400); return res.end(); } // es. "GET http://[ HTTP/1.1"
     // accetta solo richieste locali dirette (anche contro il DNS rebinding)

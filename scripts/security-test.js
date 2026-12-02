@@ -1177,6 +1177,29 @@ async function api(ok) {
         for (const id of [...engine.state.approvals.keys()]) { try { await call('/api/approve', 'POST', { id, decision: 'deny' }); } catch {} }
         await Promise.all(held);
       }
+      // ---- SEC-XSS-1: ogni risposta dice al browser di non indovinare il tipo e di non eseguire niente che non sia
+      // dell'ufficio; le pagine tengono la loro politica, più larga quanto serve
+      {
+        const plainCall = (p, hdr = {}) => new Promise(resolve => {
+          const req = http.request({ host: '127.0.0.1', port, path: p, agent: false, headers: hdr }, res => { res.resume(); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers })); });
+          req.on('error', () => resolve({ status: 0, headers: {} }));
+          req.end();
+        });
+        const rs = {
+          json: await call('/api/state'), i18n: await call('/i18n.js'), missing: await call('/non-esiste.txt'), noSession: await plainCall('/api/state'),
+          badHost: await plainCall('/', { Host: 'altro.example' }), badOrigin: await plainCall('/', { Origin: 'http://localhost:3000' }),
+          hook401: await call('/platypus-hook', 'POST', {}), post: await call('/api/session', 'POST', {}), script: await call('/models.js'), html: await call('/'),
+        };
+        const strict = h => h['x-content-type-options'] === 'nosniff' && /default-src 'none'/.test(h['content-security-policy'] || '') && /frame-ancestors 'none'/.test(h['content-security-policy'] || '');
+        const bad = Object.entries(rs).filter(([k, r]) => k !== 'html' && !strict(r.headers)).map(([k, r]) => k + ' ' + r.status);
+        const stream = await call('/events?s=' + sess);
+        stream.close();
+        ok(rs.json.status === 200 && rs.i18n.status === 200 && rs.missing.status === 404 && rs.noSession.status === 401 && rs.badHost.status === 403 && rs.badOrigin.status === 403 && rs.hook401.status === 401 && !bad.length && stream.headers['x-content-type-options'] === 'nosniff',
+          'SEC-XSS-1: JSON, /i18n.js, script, 404, 401, 403 e stream hanno tutti nosniff e una politica che non esegue niente' + (bad.length ? ' (mancano su: ' + bad.join(', ') + ')' : ''));
+        const csp = rs.html.headers['content-security-policy'] || '';
+        ok(rs.html.status === 200 && rs.html.headers['x-content-type-options'] === 'nosniff' && /default-src 'self'/.test(csp) && /script-src 'self'/.test(csp) && !/default-src 'none'/.test(csp) && rs.html.headers['x-frame-options'] === 'DENY',
+          'SEC-XSS-1: la pagina dell\'ufficio tiene la sua politica (solo roba sua), una sola volta');
+      }
       // (le altre voci si aggiungono qui sotto)
     } catch (e) {
       ok(false, 'SEC-HTTP-4 e le altre prove sulle rotte si sono fermate: ' + (e && e.stack || e));
