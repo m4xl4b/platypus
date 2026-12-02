@@ -145,6 +145,61 @@ async function engine(ok) {
       && excerpt('  due   spazi\n e una riga  ') === 'due spazi e una riga' && excerpt('x'.repeat(500)) === 'x'.repeat(199) + '…' && excerpt(' '.repeat(5000) + 'in fondo') === 'in fondo',
       'SEC-FUZZ-3: con il limite i segreti si tolgono come prima e gli estratti non cambiano');
   }
+  // SEC-FUZZ-4: un sottoagente il cui tipo ha il nome di una proprietà di Object non rompe i conti per tipo dello
+  // stato, e le statistiche si salvano ancora (per tutti i progetti)
+  {
+    const { OfficeState } = core('state');
+    const { Stats } = core('stats');
+    const { History } = core('history');
+    const { TranscriptWatcher } = core('sources');
+    const TYPES = ['constructor', 'toString', 'valueOf', 'hasOwnProperty', '__proto__'];
+    const dir = tmpDir('fuzz4');
+    const ts = new Date().toISOString();
+    const jsonl = lines => lines.map(l => JSON.stringify(l)).join('\n') + '\n';
+    const mk = (name, sid, type) => {
+      const cwd = path.join(dir, 'work', name);
+      const pdir = path.join(dir, 'projects', 'C--work-' + name);
+      fs.mkdirSync(cwd, { recursive: true }); fs.mkdirSync(pdir, { recursive: true });
+      fs.writeFileSync(path.join(pdir, sid + '.jsonl'), jsonl([
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: 'ciao' } },
+        { type: 'assistant', uuid: 'a1', message: { id: 'm1', role: 'assistant', model: 'claude-x', content: type ? [{ type: 'tool_use', id: 'tu1', name: 'Agent', input: { subagent_type: type, description: 'x', prompt: 'y' } }] : [{ type: 'text', text: 'ciao' }], usage: { input_tokens: 10, output_tokens: 5 } } },
+      ].map(o => ({ sessionId: sid, cwd, timestamp: ts, ...o }))));
+      if (!type) return;
+      const sub = path.join(pdir, sid, 'subagents');
+      fs.mkdirSync(sub, { recursive: true });
+      fs.writeFileSync(path.join(sub, 'agent-a1.meta.json'), JSON.stringify({ agentType: type, toolUseId: 'tu1', description: 'x' }));
+      fs.writeFileSync(path.join(sub, 'agent-a1.jsonl'), jsonl([
+        { type: 'assistant', message: { id: 'm3', role: 'assistant', content: [{ type: 'tool_use', id: 'tu2', name: 'Bash', input: { command: 'ls' } }], usage: { input_tokens: 100, output_tokens: 100 } } },
+        { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', is_error: true, content: 'ls: errore' }] } },
+      ].map(o => ({ sessionId: sid, isSidechain: true, agentId: 'a1', timestamp: ts, ...o }))));
+    };
+    mk('progetto-onesto', 'aaaaaaaa-0000-0000-0000-000000000001', null);
+    TYPES.forEach((t, i) => mk('repo-' + i, 'bbbbbbbb-0000-0000-0000-00000000000' + i, t));
+    const st = new OfficeState({});
+    new TranscriptWatcher(st, { base: dir }).scan(true);
+    const num = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k) && typeof o[k] === 'number' && Number.isFinite(o[k]);
+    const bad = [];
+    TYPES.forEach((t, i) => {
+      const s = st.sessions.get('bbbbbbbb-0000-0000-0000-00000000000' + i);
+      const a = s && s.subs.get('a1');
+      if (a) st.finishSub(s, a); // anche il conto degli agenti che hanno finito
+      const snap = s && st.sessionSnapshot(s);
+      if (!s || !a || !num(s.wByType, t) || !num(s.toolsByType, t) || !num(s.errByType, t) || !num(s.completedByType, t) || !num(snap.costByType, t) || !num(JSON.parse(JSON.stringify(snap)).costByType, t)) bad.push(t);
+    });
+    ok(!bad.length && ({}).constructor === Object, 'SEC-FUZZ-4: i conti per tipo dello stato sono numeri anche per i tipi "constructor", "toString", "__proto__"…' + (bad.length ? ' (rotti: ' + bad.join(', ') + ')' : ''));
+    const h = new History({ dir: path.join(dir, 'dati'), backend: 'memory', log: () => {} });
+    const logs = [];
+    const stats = new Stats(st, { store: h.store, log: m => logs.push(m) });
+    stats.stop();
+    let threw = '';
+    try { stats.collect(); stats.save(); } catch (e) { threw = String(e && e.message || e); }
+    const days = h.store.collection('daily').find({});
+    const saved = JSON.stringify(days);
+    ok(!threw && !logs.length && days.length > 0 && saved.includes('progetto-onesto') && !/native code|NaN/.test(saved),
+      `SEC-FUZZ-4: con quelle sessioni in memoria le statistiche si salvano (documenti: ${days.length}${threw ? '; ' + threw : ''}${logs.length ? '; registro: ' + logs.join(' | ').slice(0, 160) : ''})`);
+    h.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

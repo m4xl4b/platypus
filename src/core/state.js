@@ -148,6 +148,10 @@ function kindOf(ep) {
 // token "pesati" come equivalenti di input: l'output costa ~5x, la cache letta ~0,1x, scritta ~1,25x
 function weight(t) { return t.in + 5 * t.out + 0.1 * t.cr + 1.25 * t.cw; }
 function emptyTok() { return { in: 0, out: 0, cr: 0, cw: 0 }; }
+// Un conto per nome (il tipo di un sottoagente): il nome viene da fuori (transcript, hook, meta.json), quindi l'oggetto
+// non ha prototipo. Con {} un tipo chiamato "constructor" o "toString" troverebbe la funzione di Object al posto del
+// numero, e "__proto__" non sarebbe una chiave (SEC-FUZZ-4; come dict() in stats.js per SEC-FUZZ-1).
+function byName() { return Object.create(null); }
 
 function newAgent(id, kind, t) {
   return {
@@ -261,11 +265,11 @@ class OfficeState extends EventEmitter {
         pendingTools: new Map(), // toolUseId -> {name, input, agentId}
         spawns: new Map(),       // toolUseId (Agent/Task) -> {type, description, prompt, parent}
         completed: 0,
-        completedByType: {},
+        completedByType: byName(),
         hist: [],                // ultimi 60 minuti: {m, a, b, w, d}
         histCur: null,
         tok: emptyTok(),         // tutti i token letti (capo + sottoagenti)
-        wByType: {},             // token pesati per tipo di sottoagente (anche di chi ha finito)
+        wByType: byName(),             // token pesati per tipo di sottoagente (anche di chi ha finito)
         seenMsg: new Set(),      // id dei messaggi già contati (ogni messaggio occupa più righe)
         costState: null,         // ultimo costo scritto da Claude Code
         rate: 0,                 // $ per token pesato, ricavato da costState
@@ -286,8 +290,8 @@ class OfficeState extends EventEmitter {
         party: null,             // ultima cosa da festeggiare
         testsRed: false,
         lastTestParty: 0,
-        errByType: {},
-        toolsByType: {},
+        errByType: byName(),
+        toolsByType: byName(),
         _announced: false,
       };
       const old = this.retired.get(id);
@@ -1201,7 +1205,7 @@ class OfficeState extends EventEmitter {
   sessionSnapshot(s) {
     const t = this.now();
     const rate = this.rateOf(s);
-    const costByType = {};
+    const costByType = byName();
     for (const [k, w] of Object.entries(s.wByType)) costByType[k] = w * rate;
     return {
       id: s.id,
@@ -1342,7 +1346,7 @@ function supervise(m, s, t) {
   const active = [...s.subs.values()].filter(a => !a.finished && !a.parentId);
   if (active.length && m.status === 'thinking' && t - m.lastActivity > 2500) {
     m.status = 'supervising';
-    const types = {};
+    const types = byName();
     for (const a of active) types[a.type] = (types[a.type] || 0) + 1;
     m.action = tr('Coordina {who}', { who: Object.entries(types).slice(0, 3).map(([k, n]) => (n > 1 ? n + ' ' : '') + (k === 'Sottoagente' ? tr('Sottoagente') : k).toUpperCase()).join(', ') });
   }
