@@ -71,7 +71,10 @@ const T = {
   sameCmd: (s) => { const b = core('bottega.js'); b.cmdCore && b.cmdCore(s); b.sameCmd(s, s + 'x'); },
 };
 const t = process.argv[3] && process.argv[4];
-if (!t) {  // parent: spawn each case with a hard timeout
+// required by scripts/fuzz/ci.js (the short run in CI): only the generators and the functions
+if (require.main !== module) {
+  module.exports = { GEN, T, tmp };
+} else if (!t) {  // parent: spawn each case with a hard timeout
   const { spawnSync } = require('child_process');
   const names = Object.keys(T), res = [];
   for (const tn of names) for (const g of Object.keys(GEN)) {

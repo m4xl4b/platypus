@@ -153,3 +153,61 @@ jobs:
           path: perf-out/
           retention-days: 30
           if-no-files-found: warn
+
+  # Security checks of the 2.18 review (docs/plans/2.18-security-review.md, S5; SECURITY.md). Linux only, nothing waits
+  # for this job. It fails on: a known high or critical advisory in what Platypus ships (npm, cargo), a secret in the
+  # history, a hidden Unicode character in a tracked text file, or a crash or a slow regular expression found by one
+  # minute of fuzzing. The build tools (tools/build) and the optional ONNX provider are audited too, but only reported.
+  security:
+    name: Security · audits, secrets, hidden characters, fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # the whole history: the secret scan reads every commit
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Hidden characters in tracked text files (SEC-MD-4)
+        run: node scripts/hidden-chars.js
+      - name: npm audit · the app (Electron)
+        run: npm audit --audit-level=high
+      # reported only (SEC-SUPPLY-6): sharp and tar under @huggingface/transformers have open advisories with no fix
+      # in the versions it accepts; Platypus never gives them an image or an archive. Make it gating once they are fixed
+      - name: npm audit · the optional ONNX provider (reported)
+        working-directory: optional/embed-onnx
+        continue-on-error: true
+        run: npm audit --audit-level=high
+      - name: npm audit · the Tauri shell's CLI
+        working-directory: shells/tauri
+        run: npm audit --audit-level=high
+      - name: npm audit · the release build tools (reported, never shipped)
+        working-directory: tools/build
+        continue-on-error: true
+        run: npm audit --audit-level=high
+      - name: cargo audit · the Tauri shell's crates
+        shell: bash
+        run: |
+          cargo install cargo-audit --version 0.22.2 --locked
+          # RustSec gives no severity threshold: any known vulnerability fails; warnings (unmaintained crates) do not
+          # ignored, both below high and waiting for an update of the crates under Tauri (SEC-SUPPLY-7 in the register):
+          #   RUSTSEC-2026-0594 cookie (private cookies, not used) · RUSTSEC-2026-0592 url (nested blob: URLs)
+          cargo audit --file shells/tauri/src-tauri/Cargo.lock --ignore RUSTSEC-2026-0594 --ignore RUSTSEC-2026-0592
+      # reported only until its first run on GitHub has been read (the allowlist in .gitleaks.toml was written
+      # without running the tool): then drop continue-on-error
+      - name: Secret scan of the history (gitleaks, checked by SHA-256)
+        shell: bash
+        continue-on-error: true
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --config .gitleaks.toml .
+      - name: One minute of fuzzing (transcript reader and regular expressions)
+        run: node scripts/fuzz/ci.js 60

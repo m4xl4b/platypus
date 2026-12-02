@@ -1,0 +1,19 @@
+# Secret scan of the history in CI (2.18 security review, S5). The default gitleaks rules, minus the places where
+# Platypus keeps fake secrets on purpose: the tests and fuzz inputs of its own secret scrubber, the scrubber's rules,
+# and the review notes that quote them (SEC-SUPPLY-4: no real secret was found in the history).
+title = "Platypus"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and rules of the secret scrubber; review role files and notes that quote them"
+paths = [
+  '''^scripts/.*\.js$''',
+  '''^scripts/fixtures/''',
+  '''^src/core/store/privacy\.js$''',
+  '''^src/core/risk\.js$''',
+  '''^\.claude/agents/''',
+  '''^docs/security/''',
+  '''^docs/plans/''',
+]
