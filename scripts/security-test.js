@@ -839,6 +839,29 @@ async function data(ok) {
     ok(asRoot.join() === R('Ubuntu') + '\\root\\.claude' && odd.length === 0 && off.length === 0 && calls.length === n0,
       'SEC-DATA-6: /root solo se è l\'utente predefinito; una HOME strana non si segue; PLATYPUS_NO_WSL=1 non chiama wsl.exe');
   }
+  // SEC-DATA-1: un segreto scritto come parola del comando (vault login <token>) non resta nella forma del comando
+  {
+    const { cmdShape } = core('search');
+    const { History } = core('history');
+    const SECRETS = { 'vault login hvs.CAESIJx7Kq2mPz9TfWb4Ld8Ry': 'vault login', 'npm login a1b2c3d4e5f60718293a4b5c6d7e8f90': 'npm login', 'gh auth 0123456789abcdef0123456789abcdef01234567 poi': 'gh auth',
+      'tool sk-ant-abcdefghijklmnop12': 'tool', 'mail mario.rossi@example.org subito': 'mail', 'curl token:hunter2 x': 'curl', 'run Bearer abcdefgh x': 'run Bearer' };
+    const bad = Object.entries(SECRETS).filter(([c, w]) => cmdShape(c) !== w).map(([c]) => cmdShape(c));
+    // le forme di tutti i giorni restano quelle (altre sono fissate in unit-store.js)
+    const SAME = ['npm run test:e2e', 'git commit', 'docker compose up', 'python3 manage.py migrate', 'x86_64-w64-mingw32-gcc main.c', 'npm run build:production-win', 'node scripts/x.js'];
+    const WANT = ['npm run test:e2e', 'git commit', 'docker compose up', 'python3 manage.py migrate', 'x86_64-w64-mingw32-gcc main.c', 'npm run build:production-win', 'node'];
+    const changed = SAME.filter((c, i) => cmdShape(c) !== WANT[i]);
+    ok(!bad.length && !changed.length, 'SEC-DATA-1: una parola che sembra un segreto ferma la forma del comando, le forme normali non cambiano' + (bad.length || changed.length ? ' → ' + JSON.stringify(bad.concat(changed)) : ''));
+    // fino allo storico: il passo salvato non ha il segreto
+    const dir = tmpDir('data1');
+    const h = new History({ dir: path.join(dir, 'dati'), backend: 'memory', log: () => {} });
+    const TOKEN = 'hvs.CAESIJx7Kq2mPz9TfWb4Ld8Ry';
+    h.recordStep({ id: 'sess-data1-0001', cwd: path.join(dir, 'proj') }, { id: 'main' }, { id: 'toolu_d1', t: Date.now(), tool: 'Bash', act: 'run', target: 'cmd:vault', sig: 'run:vault login ' + TOKEN, err: false, dur: 1, phase: '' });
+    h.flush();
+    const docs = h.store.collection('steps').find({});
+    ok(docs.length === 1 && docs[0].cmd === 'vault login' && !JSON.stringify(docs).includes(TOKEN), 'SEC-DATA-1: nel passo salvato resta «vault login», non il segreto → ' + (docs[0] && docs[0].cmd));
+    h.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
