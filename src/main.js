@@ -18,7 +18,7 @@ const { startCore } = require('./core');
 const autostart = require('./autostart');
 const { fitBounds, keepAsked } = require('./bounds');
 const { createMini } = require('./mini');
-const { isOwnUrl, isExternalUrl } = require('./urls');
+const { isOwnUrl, isExternalUrl, fromOffice } = require('./urls');
 const { tr, trn } = require('./i18n');
 
 // PLATYPUS_DATA_DIR (prove, loop in parallelo): anche i dati di Electron stanno lì, in electron/. Va fatto prima del
@@ -117,11 +117,14 @@ function createWindow() {
     return { action: 'deny' };
   });
   // la finestra resta sulle pagine dell'ufficio: un'altra pagina avrebbe a disposizione l'API del preload
-  win.webContents.on('will-navigate', (e, url) => {
+  // anche quando ci arriva per un reindirizzamento del server (SEC-SHELL-2)
+  const stay = (e, url) => {
     if (isOwnUrl(url, core.port)) return;
     e.preventDefault();
     if (isExternalUrl(url)) shell.openExternal(url);
-  });
+  };
+  win.webContents.on('will-navigate', stay);
+  win.webContents.on('will-redirect', stay);
 }
 
 function showWindow() {
@@ -330,21 +333,20 @@ function ensureStartMenuShortcut() {
 }
 
 // ---------------------------------------------------------------- IPC dalla pagina
-ipcMain.on('office:minimize', () => win && win.minimize());
-ipcMain.handle('office:toggleMaximize', () => toggleMaximize());
-ipcMain.handle('office:isMaximized', () => !!(win && win.isMaximized()));
-ipcMain.on('office:close', () => { quitting = true; app.quit(); });
-ipcMain.handle('office:togglePin', () => setPin(!pinState()));
-ipcMain.handle('office:getPin', () => pinState());
-ipcMain.on('office:setWidget', (_e, on) => setWidget(!!on));
-ipcMain.handle('office:getPower', () => powerState());
-// una sessione nuova per la pagina (SEC-HTTP-1), solo se a chiederla è una pagina dell'ufficio nella nostra finestra
-ipcMain.handle('office:session', e => {
-  const frame = e.senderFrame;
-  if (!core || !win || e.sender !== win.webContents || !frame || !isOwnUrl(frame.url, core.port)) return '';
-  return core.newSession();
-});
-ipcMain.on('office:counts', (_e, c) => {
+// ogni comando vale solo se arriva dalla pagina dell'ufficio nella nostra finestra (SEC-SHELL-2)
+const onOffice = (name, fn) => ipcMain.on(name, (e, ...a) => { if (core && fromOffice(e, win, core.port)) fn(e, ...a); });
+const handleOffice = (name, fn, no) => ipcMain.handle(name, (e, ...a) => (core && fromOffice(e, win, core.port) ? fn(e, ...a) : no));
+onOffice('office:minimize', () => win && win.minimize());
+handleOffice('office:toggleMaximize', () => toggleMaximize());
+handleOffice('office:isMaximized', () => !!(win && win.isMaximized()), false);
+onOffice('office:close', () => { quitting = true; app.quit(); });
+handleOffice('office:togglePin', () => setPin(!pinState()));
+handleOffice('office:getPin', () => pinState(), false);
+onOffice('office:setWidget', (_e, on) => setWidget(!!on));
+handleOffice('office:getPower', () => powerState(), null);
+// una sessione nuova per la pagina (SEC-HTTP-1)
+handleOffice('office:session', () => core.newSession(), '');
+onOffice('office:counts', (_e, c) => {
   const prevWaiting = counts.waiting;
   const changed = JSON.stringify(c) !== JSON.stringify(counts);
   counts = { ...counts, ...c };

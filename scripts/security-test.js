@@ -827,7 +827,7 @@ async function api(ok) {
           'SEC-HTTP-1, pagina: senza sessione e senza un guscio che la dia (una scheda del browser) la pagina dice che l\'ufficio è chiuso a chiave, una volta sola; una sessione che non è di 48 cifre esadecimali non si usa');
       }
       const T = ['shells', 'tauri', 'src-tauri'];
-      const electron = /ipcMain\.handle\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, core\.port\)/.test(read('src', 'main.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(officeUrl(u.pathname + u.search))');
+      const electron = /handleOffice\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, port\)/.test(read('src', 'urls.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(officeUrl(u.pathname + u.search))');
       const rs = read(...T, 'src', 'engine.rs'), office = read(...T, 'src', 'office.rs');
       const tauri = rs.includes('format!("engine:{n}")') && rs.includes('format!("client:{nonce}")') && rs.includes('X-Platypus-Session: {session}') && !rs.includes('GET /api/state') &&
         /session: function \(\) \{\{ return call\('office_session'\)/.test(office) && ['build.rs', 'src/main.rs', 'src/office.rs'].every(f => read(...T, ...f.split('/')).includes('office_session')) && !/format!\("\{\}\/(report)?", shell\.origin\(\)\)/.test(read(...T, 'src', 'tray.rs'));
@@ -1052,6 +1052,23 @@ async function data(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function shells(ok) {
   console.log('sicurezza · gusci');
+  const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+  // SEC-SHELL-2: in Electron la finestra resta sulle pagine dell'ufficio anche dopo un reindirizzamento, e i comandi del
+  // guscio valgono solo se arrivano dalla pagina dell'ufficio nella nostra finestra (Tauri: capacità solo per le sue pagine)
+  {
+    const { fromOffice } = require(path.join(ROOT, 'src', 'urls'));
+    const wc = {}, win = { webContents: wc };
+    const ev = (sender, url) => ({ sender, senderFrame: url === null ? null : { url } });
+    ok(fromOffice(ev(wc, 'http://127.0.0.1:47800/'), win, 47800) && !fromOffice(ev({}, 'http://127.0.0.1:47800/'), win, 47800)
+      && !fromOffice(ev(wc, 'https://example.com/'), win, 47800) && !fromOffice(ev(wc, 'http://127.0.0.1:47801/'), win, 47800)
+      && !fromOffice(ev(wc, null), win, 47800) && !fromOffice(ev(wc, 'http://127.0.0.1:47800/'), null, 47800),
+      'SEC-SHELL-2: un comando vale solo dalla pagina dell\'ufficio nella nostra finestra (non da un\'altra finestra, da un\'altra pagina o da un\'altra porta)');
+    const main = read('src', 'main.js');
+    const raw = [...main.matchAll(/ipcMain\.(on|handle)\('([^']+)'/g)].map(m => m[2]);
+    const guarded = [...main.matchAll(/(onOffice|handleOffice)\('(office:\w+)'/g)].map(m => m[2]);
+    ok(!raw.length && guarded.length >= 10 && /win\.webContents\.on\('will-redirect', stay\)/.test(main) && /win\.webContents\.on\('will-navigate', stay\)/.test(main),
+      'SEC-SHELL-2: in Electron ogni gestore IPC passa dal controllo del mittente (' + guarded.length + '), e will-redirect ha la stessa regola di will-navigate' + (raw.length ? ' (senza controllo: ' + raw.join(', ') + ')' : ''));
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
