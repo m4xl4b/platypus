@@ -141,6 +141,24 @@ pub fn rebuild(app: &AppHandle) {
     }
 }
 
+/// The folder of the "Open the Claude Code folder" item comes from the engine's event stream (SEC-SHELL-1): it goes
+/// to the system opener only if it is a local, absolute folder that exists. Never a file (the opener would start it),
+/// never a network or device path (`\\server\share`, `//server/share`, `\\?\...`): those are refused from the text
+/// alone, before anything touches the disk or the network.
+fn folder_to_open(base: &str) -> Option<String> {
+    let b = base.trim();
+    let mut first = b.chars();
+    let sep = |c: Option<char>| matches!(c, Some('\\') | Some('/'));
+    if b.is_empty() || b.contains('\0') || (sep(first.next()) && sep(first.next())) {
+        return None;
+    }
+    let p = std::path::Path::new(b);
+    if !p.is_absolute() || !p.is_dir() {
+        return None;
+    }
+    Some(b.to_string())
+}
+
 /// One event of /api/shell/events.
 pub fn on_event(app: &AppHandle, ev: &str, data: Value) {
     let shell = app.state::<Shell>();
@@ -271,8 +289,8 @@ pub fn on_menu(app: &AppHandle, id: &str) {
         }
         "folder" => {
             let base = shell.menu.lock().unwrap().base.clone();
-            if !base.is_empty() {
-                let _ = app.opener().open_path(base, None::<&str>);
+            if let Some(dir) = folder_to_open(&base) {
+                let _ = app.opener().open_path(dir, None::<&str>);
             }
         }
         "login" => {
@@ -383,7 +401,25 @@ pub fn snapshot_menu(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::icon;
+    use super::{folder_to_open, icon};
+
+    #[test]
+    fn folder_to_open_refuses_files_and_network_paths() {
+        let dir = std::env::temp_dir().join(format!("platypus-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("run.cmd");
+        std::fs::write(&file, "rem").unwrap();
+        let d = dir.to_string_lossy().to_string();
+        assert_eq!(folder_to_open(&d), Some(d.clone()));
+        // a file would be started by the opener; a folder that is not there is not opened either
+        assert_eq!(folder_to_open(&file.to_string_lossy()), None);
+        assert_eq!(folder_to_open(&dir.join("missing").to_string_lossy()), None);
+        // network and device paths are refused from the text (nothing is contacted), relative ones too
+        for bad in ["", "  ", "\\\\server\\share", "//server/share", "\\/server/share", "/\\server\\share", "\\\\?\\C:\\Windows", "\\\\.\\C:\\Windows", "\\\\wsl$\\Ubuntu\\home", "calc.exe", "..", "https://example.invalid/"] {
+            assert_eq!(folder_to_open(bad), None, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn px(img: &tauri::image::Image<'_>, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * img.width() + x) * 4) as usize;

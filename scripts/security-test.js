@@ -1267,6 +1267,18 @@ async function shells(ok) {
     const rs = read('shells', 'tauri', 'src-tauri', 'src', 'main.rs') + read('shells', 'tauri', 'src-tauri', 'src', 'office.rs');
     ok(!/serde_json::Value[^\n]*bounds/.test(rs), 'SEC-SHELL-5: Tauri legge la posizione con tipi fissi, non da un JSON qualunque');
   }
+
+  // SEC-SHELL-1 (seconda metà): la cartella che il guscio Tauri apre dal menu arriva dallo stream del motore. Si apre
+  // solo se è una cartella locale che esiste (le prove del controllo sono in tray.rs, cargo test); in Electron la
+  // cartella è quella del motore nello stesso processo e non passa da nessuno stream
+  {
+    const tray = read('shells', 'tauri', 'src-tauri', 'src', 'tray.rs'), main = read('src', 'main.js');
+    const opens = tray.match(/open_path\(([^,]+),/g) || [];
+    ok(opens.length === 1 && /if let Some\(dir\) = folder_to_open\(&base\)/.test(tray) && /open_path\(dir,/.test(tray) && /fn folder_to_open_refuses_files_and_network_paths/.test(tray),
+      'SEC-SHELL-1: il guscio Tauri apre la cartella ricevuta dal motore solo dopo il controllo (cartella locale che esiste), e il controllo ha la sua prova');
+    ok(/shell\.openPath\(core\.base\)/.test(main) && (main.match(/shell\.openPath\(/g) || []).length === 1,
+      'SEC-SHELL-1: in Electron la cartella aperta dal menu è quella del motore nello stesso processo, non un testo ricevuto');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
