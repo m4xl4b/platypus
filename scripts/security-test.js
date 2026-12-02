@@ -1144,6 +1144,39 @@ async function api(ok) {
         const tauri = opens.length === 2 && opens.every(l => /open_url\(shell\.browser_url\(/.test(l)) && /pub fn browser_url\(/.test(office) && /"\/api\/ticket"/.test(office) && /\{path\}#t=\{t\}/.test(office) && (office.match(/office_url\(/g) || []).length === 2;
         ok(electron && web && tauri, 'SEC-HTTP-1: quello che i gusci e npm run web danno al sistema per aprire il browser porta un biglietto, non la sessione (Electron ' + electron + ', npm run web ' + web + ', Tauri ' + tauri + ')');
       }
+      // ---- SEC-HTTP-4: un tetto agli stream aperti (pagina e gusci) e ai permessi in attesa
+      {
+        const lim = engine.limits || {};
+        const fill = async (p, n) => { const a = []; for (let i = 0; i < n; i++) a.push(await call(p)); return a; };
+        const page = await fill('/events?s=' + sess, lim.streams || 32);
+        const pageOver = await call('/events?s=' + sess);
+        page.pop().close(); await sleep(150);
+        const pageAgain = await call('/events?s=' + sess);
+        page.push(pageAgain);
+        ok(lim.streams >= 8 && lim.streams <= 64 && page.every(r => r.status === 200) && pageOver.status === 503 && pageAgain.status === 200,
+          'SEC-HTTP-4: gli stream della pagina hanno un tetto (' + lim.streams + '): quello in più riceve 503, e quando uno si chiude il posto torna libero (' + pageOver.status + ', ' + pageAgain.status + ')');
+        const sh = await fill('/api/shell/events?s=' + sess, lim.shellStreams || 8);
+        const shOver = await call('/api/shell/events?s=' + sess);
+        ok(lim.shellStreams >= 2 && lim.shellStreams <= 16 && sh.every(r => r.status === 200) && shOver.status === 503,
+          'SEC-HTTP-4: anche gli stream dei gusci hanno un tetto (' + lim.shellStreams + '; quello in più: ' + shOver.status + ')');
+        for (const r of sh) r.close();
+        shOver.close();
+        // i permessi: l'ufficio è aperto, quindi restano in attesa; oltre il tetto decide il terminale (204 subito)
+        const perm = i => secret.postHook(port, '/platypus-hook/permission', JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'http4-' + i, cwd: tmp, tool_name: 'Bash', tool_input: { command: 'echo ' + i } }), tmp, { timeout: 8000 }).catch(e => ({ status: 0, body: e.message }));
+        const n = lim.approvals || 50;
+        const held = [];
+        for (let i = 0; i < n; i++) held.push(perm(i));
+        for (let i = 0; i < 100 && engine.state.approvals.size < n; i++) await sleep(50);
+        const full = engine.state.approvals.size;
+        const extra = await Promise.race([perm('in-piu'), sleep(3000).then(() => ({ status: 'in attesa' }))]);
+        ok(lim.approvals >= 10 && lim.approvals <= 200 && full === n && extra.status === 204 && engine.state.approvals.size === n,
+          'SEC-HTTP-4: i permessi in attesa hanno un tetto (' + lim.approvals + '): quello in più non resta appeso, decide il terminale (in attesa ' + full + ', quello in più: ' + extra.status + ')');
+        for (const r of page) r.close();
+        pageOver.close();
+        // chiuso l'ufficio le richieste appese si chiudono con lui (qui: fermando le connessioni delle prove)
+        for (const id of [...engine.state.approvals.keys()]) { try { await call('/api/approve', 'POST', { id, decision: 'deny' }); } catch {} }
+        await Promise.all(held);
+      }
       // (le altre voci si aggiungono qui sotto)
     } catch (e) {
       ok(false, 'SEC-HTTP-4 e le altre prove sulle rotte si sono fermate: ' + (e && e.stack || e));

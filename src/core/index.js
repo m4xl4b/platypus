@@ -196,6 +196,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
   state.approvals = approvals;
   const HOLD_SKIP = new Set(['AskUserQuestion']);
+  // SEC-HTTP-4: un tetto a quello che resta aperto. Stream della pagina (finestre dell'ufficio, mini, schede del browser),
+  // stream dei gusci, permessi tenuti in attesa: molto più di quanto serve, ma non senza fine
+  const LIMITS = { streams: 32, shellStreams: 8, approvals: 50 };
   function holdPermission(j, req, res) {
     const wait = Math.max(5, Math.min(600, Number(state.settings.approveWaitSec) || 120));
     const id = crypto.randomBytes(6).toString('hex');
@@ -585,7 +588,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         try { state.applyHook(j); } catch {}
         const hold = j.hook_event_name === 'PermissionRequest' && state.settings.approveFromOffice !== false &&
           clients.size > 0 && j.session_id && !HOLD_SKIP.has(j.tool_name) && !replay;
-        if (!hold) { res.writeHead(204); return res.end(); }
+        // oltre il tetto dei permessi in attesa (SEC-HTTP-4) decide il terminale, come con l'ufficio chiuso
+        if (!hold || approvals.size >= LIMITS.approvals) { res.writeHead(204); return res.end(); }
         return holdPermission(j, req, res);
       }
       case '/api/session': { // l'unica /api/* in POST che non vuole una sessione: la dà
@@ -857,6 +861,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       req.on('data', c => { body += c; if (body.length > 2e6) req.destroy(); });
       req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: tr('Qualcosa è andato storto nel motore di Platypus: {error}', { error: e.message }) })); });
       return;
+    }
+    // troppi stream aperti (SEC-HTTP-4): il prossimo aspetta che se ne chiuda uno
+    if ((url.pathname === '/events' && clients.size >= LIMITS.streams) || (url.pathname === '/api/shell/events' && notifier.shells.size >= LIMITS.shellStreams)) {
+      return json(res, 503, { error: 'streams' });
     }
     if (url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -1149,7 +1157,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),
