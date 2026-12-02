@@ -188,7 +188,9 @@ class History {
   // 2026-11-19): platypus.db.bak-* (prima delle migrazioni), platypus.db.broken-* (database messi da parte) e
   // legacy-*/ (la copia dei file della 2.12). E il progetto esce anche dai file della 2.12 al loro posto (deciso da Max lo
   // stesso giorno): bottega/<chiave>.json, feedback/<chiave>[.1].jsonl e le sue voci in stats.json. Chi chiede conferma lo dice.
-  forgetProject(key, { state = null, bottega = null, stats = null } = {}) {
+  // embedder: la cache dei vettori del significato (embed/). Tiene solo hash e vettori, non divisi per progetto: si svuota
+  // tutta (SEC-DATA-5). Svuotarla aspetta le scritture in corso: chi risponde dopo aspetta this.forgetting.
+  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null } = {}) {
     if (typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key)) return null;
     const keys = this.keys.allKeys(key);
     const k = new Set(keys);
@@ -215,6 +217,8 @@ class History {
     try { removed.size = this.store.compact(); } catch (e) { this.log('store: ' + e.message); }
     removed.backups = this.deleteBackups();
     removed.legacy = this.forgetLegacy(keys, { sessions, names });
+    removed.embedCache = !!embedder;
+    this.forgetting = embedder ? Promise.resolve().then(() => embedder.clearCache()).catch(e => this.log('store: la cache dei vettori non si è svuotata (' + (e && e.message || e) + ')')) : Promise.resolve();
     this.log(`store: progetto dimenticato (${removed.documents} documenti, ${removed.stats} voci delle statistiche)`);
     return removed;
   }

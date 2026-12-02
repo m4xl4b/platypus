@@ -862,6 +862,41 @@ async function data(ok) {
     h.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-DATA-5: «Dimentica questo progetto» svuota anche la cache dei vettori, e la conferma dice della sessione aperta
+  {
+    const { History } = core('history');
+    const { Embedder, DiskCache } = core('embed');
+    const dir = tmpDir('data5');
+    const cacheDir = path.join(dir, 'dati', 'embed-cache');
+    const h = new History({ dir: path.join(dir, 'dati'), backend: 'memory', log: () => {} });
+    // solo TF-IDF: nessuna fonte viene cercata, nessuna richiesta parte
+    const emb = new Embedder({ settings: { embedEngine: 'tfidf' }, dir: cacheDir });
+    // la cache di una fonte finta: due vettori su disco (hash e numeri, come quelli veri) e uno in memoria
+    const src = 'fake:prova';
+    const disk = new DiskCache(cacheDir, src);
+    await disk.open(4);
+    await disk.put([['a'.repeat(40), new Float32Array([1, 0, 0, 0])], ['b'.repeat(40), new Float32Array([0, 1, 0, 0])]]);
+    emb.mem.set(src + '|' + 'a'.repeat(40), new Float32Array([1, 0, 0, 0]));
+    const bins = () => { try { return fs.readdirSync(cacheDir).filter(f => f.endsWith('.bin')); } catch { return []; } };
+    const before = bins().length;
+    const cwd = path.join(dir, 'proj');
+    h.recordStep({ id: 'sess-data5-0001', cwd }, { id: 'main' }, { id: 'toolu_d5', t: Date.now(), tool: 'Read', act: 'read', target: 'src/a.js', sig: 'Read', err: false, dur: 1, phase: '' });
+    h.flush();
+    const r = h.forgetProject(h.keys.keyNow(cwd), { embedder: emb });
+    await h.forgetting;
+    ok(before === 1 && r && r.documents >= 1 && r.embedCache === true && bins().length === 0 && emb.mem.size === 0,
+      `SEC-DATA-5: dimenticare un progetto svuota la cache dei vettori, che non è divisa per progetto (file prima: ${before}, dopo: ${bins().length}; in memoria: ${emb.mem.size})`);
+    const idx = fs.readFileSync(path.join(ROOT, 'src', 'core', 'index.js'), 'utf8');
+    ok(/history\.forgetProject\(key, \{[^}]*\bembedder\b[^}]*\}\)/.test(idx) && /await history\.forgetting/.test(idx), 'SEC-DATA-5: il motore passa la cache a «Dimentica» e risponde quando è vuota');
+    // la conferma: lo stesso testo nelle opzioni e nel Libro (storeForgetConfirm), con la sua traduzione
+    const ui = fs.readFileSync(path.join(ROOT, 'renderer', 'store-ui.js'), 'utf8');
+    const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'i18n', 'locales', 'en', 'store.json'), 'utf8'));
+    const body = (ui.match(/function forgetConfirm\([\s\S]*?\n  \}/) || [''])[0];
+    const key = Object.keys(en).find(k => /sessione/.test(k) && /ancora aperta/.test(k) && body.includes("tr('" + k.replace(/'/g, "\\'") + "'"));
+    ok(!!key && /still open/.test(en[key]), 'SEC-DATA-5: la conferma dice che una sessione ancora aperta riporta il progetto nello storico' + (key ? ' → ' + en[key] : ''));
+    emb.stop(); h.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

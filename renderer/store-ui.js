@@ -27,6 +27,7 @@
     const b = (info && info.backups) || [];
     return tr('Dimenticare il progetto «{name}»? Tolgo dallo storico tutto quello che lo riguarda (lezioni, passi, sessioni, messaggi, statistiche), anche dai file della 2.12.', { name }) + '\n\n' +
       (b.length ? tr('Cancello anche le copie di sicurezza, che contengono tutti i progetti: {list}.', { list: b.join(', ') }) + '\n\n' : '') +
+      tr('Se una sessione di questo progetto è ancora aperta, il progetto torna nello storico appena lavora di nuovo: chiudila prima.') + '\n\n' +
       tr('Non si può annullare.');
   }
 

@@ -37,6 +37,7 @@
   "Leggo lo stato dello storico…": "Reading the state of the history…",
   "Dimenticare il progetto «{name}»? Tolgo dallo storico tutto quello che lo riguarda (lezioni, passi, sessioni, messaggi, statistiche), anche dai file della 2.12.": "Forget the project “{name}”? I remove everything about it from the history (lessons, steps, sessions, messages, statistics), and from the 2.12 files too.",
   "Cancello anche le copie di sicurezza, che contengono tutti i progetti: {list}.": "I also delete the backups, which hold every project: {list}.",
+  "Se una sessione di questo progetto è ancora aperta, il progetto torna nello storico appena lavora di nuovo: chiudila prima.": "If a session of this project is still open, the project comes back into the history as soon as it works again: close it first.",
   "Non si può annullare.": "This cannot be undone.",
   "Non riesco a leggere lo stato dello storico.": "I cannot read the state of the history.",
   "Database: {file}, {size} su disco ({used} in uso).": "Database: {file}, {size} on disk ({used} in use).",

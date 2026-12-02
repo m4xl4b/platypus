@@ -646,7 +646,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           }
           if (!key) return json(res, 404, { ok: false });
           if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai senza conferma
-          return json(res, 200, { ok: true, ...forgetProject(key) });
+          const removed = forgetProject(key);
+          await history.forgetting; // la cache dei vettori è vuota quando si risponde (SEC-DATA-5)
+          return json(res, 200, { ok: true, ...removed });
         }
         return json(res, 400, { ok: false, reason: 'action' });
       }
@@ -1050,7 +1052,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
-  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats }); }
+  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder }); }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
