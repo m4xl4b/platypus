@@ -209,7 +209,12 @@ async function runLang(lang, states, o, shots) {
       try {
         if (st.wait) await sleep(st.wait);
         if (st.before) await st.before(ctx);
-        if (st.js) await evalJs(cdp, st.js);
+        if (st.js) {
+          const v = await evalJs(cdp, st.js);
+          // la pagina ha preparato un hook finto (tour-states.js, permJs): al motore lo manda il giro, su TLS e con la chiave
+          // degli hook della cartella dei dati di prova (SEC-HOOK-1), come farebbe il comando installato
+          if (typeof v === 'string' && v.startsWith('{"session_id"')) await require(path.join(ROOT, 'src', 'core', 'secret')).postHook(o.port, '/platypus-hook', v, dataDir);
+        }
         if (st.until) await waitJs(cdp, st.until, st.timeout || 15000, st.name);
         await sleep(st.settle ?? 1200);
       } catch (e) { err = e.message; }

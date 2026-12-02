@@ -49,7 +49,13 @@ function sseFirst(port) {
     req.setTimeout(5000, () => { req.destroy(); resolve({}); });
   });
 }
+// SEC-HOOK-1: gli hook arrivano solo su TLS e con la chiave degli hook della cartella dei dati di quel motore: le
+// richieste a /platypus-hook* passano da postHook (secret.js), come le manda curl dal comando installato
+const HOOKDIRS = new Map();
 function get(port, p, method = 'GET', body, extraHeaders = {}) {
+  if (method === 'POST' && p.startsWith('/platypus-hook') && HOOKDIRS.has(port)) {
+    return require(path.join(ROOT, 'src', 'core', 'secret')).postHook(port, p, body, HOOKDIRS.get(port)).catch(e => ({ status: 0, body: e.message }));
+  }
   return new Promise(resolve => {
     const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...withSession(port), ...extraHeaders } }, res => {
       let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
@@ -215,6 +221,7 @@ process.on('exit', code => {
   const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
   await core.ready;
   SESSIONS.set(port, core.newSession());
+  HOOKDIRS.set(port, tmp);
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
@@ -764,7 +771,7 @@ process.on('exit', code => {
   // gli hook di feedback dal pannello delle opzioni: prima le righe da vedere, poi si scrive solo con la conferma
   const fbSet = path.join(base, 'settings.json');
   const fbPrev = JSON.parse((await get(port, '/api/feedback/hooks')).body);
-  ok(fbPrev.ok && fbPrev.installed === false && fbPrev.path === fbSet && /"type": "http"/.test(fbPrev.text) && fbPrev.text.includes(`http://127.0.0.1:${port}/platypus-hook/feedback`), 'hook di feedback: anteprima delle righe, con la porta del server');
+  ok(fbPrev.ok && fbPrev.installed === false && fbPrev.path === fbSet && /"type": "command"/.test(fbPrev.text) && fbPrev.text.includes(`https://127.0.0.1:${port}/platypus-hook/feedback`) && /--pinnedpubkey/.test(fbPrev.text), 'hook di feedback: anteprima delle righe, con la porta del server e l\'impronta della chiave (SEC-HOOK-1)');
   const fbNo = await get(port, '/api/feedback/hooks', 'POST', JSON.stringify({ action: 'install' }));
   ok(fbNo.status === 400 && !fs.existsSync(fbSet), 'hook di feedback: senza conferma non si scrive niente → ' + fbNo.status);
   const fbYes = JSON.parse((await get(port, '/api/feedback/hooks', 'POST', JSON.stringify({ action: 'install', confirm: true }))).body);
@@ -941,12 +948,14 @@ process.on('exit', code => {
   let cur = readS();
   ok(hooks.feedbackStatus({ base }) && hooks.status({ base }) && fi.events === 6 && countFb(cur) === 6 && cur.model === 'opus' && !hooks.feedbackOutdated({ base }), `hook di feedback installati a parte: ${countFb(cur)} eventi`);
   ok(others(cur) === before, 'gli hook che osservano e quelli dell\'utente restano identici');
-  ok(cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'http' && h.timeout === 3 && !h.async)) && cur.hooks.PostToolUseFailure.some(g => g.matcher === hooks.FEEDBACK_TOOLS && g.hooks.some(isFb)) && cur.hooks.PreToolUse.some(g => g.matcher === hooks.FEAR_TOOLS && /mcp__/.test(g.matcher) && g.hooks.some(isFb)), 'hook di feedback: http, sincroni, sui soli eventi previsti (dalla 2.14 anche PreToolUse, per la paura, con gli strumenti MCP)');
+  ok(cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /--pinnedpubkey/.test(h.command) && h.timeout === 3 && !h.async)) && cur.hooks.PostToolUseFailure.some(g => g.matcher === hooks.FEEDBACK_TOOLS && g.hooks.some(isFb)) && cur.hooks.PreToolUse.some(g => g.matcher === hooks.FEAR_TOOLS && /mcp__/.test(g.matcher) && g.hooks.some(isFb)), 'hook di feedback: comandi curl con l\'impronta della chiave (SEC-HOOK-1), sincroni, sui soli eventi previsti (dalla 2.14 anche PreToolUse, per la paura, con gli strumenti MCP)');
   hooks.installFeedback({ port: 47800, base });
   ok(countFb(readS()) === 6, 'installarli due volte non li raddoppia');
-  hooks.installFeedback({ port: 47800, base, curl: true });
+  // quelli "http" scritti prima della 2.18 si riconoscono ancora e vengono sostituiti, non raddoppiati
+  { const s0 = readS(); for (const gs of Object.values(s0.hooks)) for (const g of gs) g.hooks = g.hooks.map(h => (isFb(h) ? { type: 'http', url: 'http://127.0.0.1:47800/platypus-hook/feedback', timeout: 3 } : h)); fs.writeFileSync(path.join(base, 'settings.json'), JSON.stringify(s0, null, 2)); }
+  hooks.installFeedback({ port: 47800, base });
   cur = readS();
-  ok(countFb(cur) === 6 && cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /curl/.test(h.command) && isFb(h))), 'con curl: comandi al posto degli hook http, sempre sei');
+  ok(countFb(cur) === 6 && cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /curl/.test(h.command) && isFb(h))), 'sopra i vecchi hook http: comandi curl al loro posto, sempre sei');
   hooks.install({ port: 47800, base }); // reinstallare (o aggiornare) quelli che osservano non tocca quelli di feedback, nemmeno se sono comandi curl
   ok(countFb(readS()) === 6 && !hooks.outdated({ base }), 'reinstallare gli hook che osservano lascia quelli di feedback');
   hooks.uninstall({ base });

@@ -1,14 +1,17 @@
 'use strict';
 // Hook payload fuzzer (2.18 security review): posts out-of-format payloads to the hook endpoints of a LOCAL TEST instance
 // and checks after each one that the instance still answers.
-//   PLATYPUS_PORT=47900 node scripts/fuzz/hookfuzz.js [/platypus-hook ...]
+//   PLATYPUS_PORT=47900 PLATYPUS_DATA_DIR=<the instance's data folder> node scripts/fuzz/hookfuzz.js [/platypus-hook ...]
+// The hooks go over TLS with the hook key of that data folder (SEC-HOOK-1), like the installed curl command.
 // Never point it at the Platypus you use: it fills that instance with fake sessions. Port 47800 is refused.
 const PORT = Number(process.env.PLATYPUS_PORT) || 47900;
 if (PORT === 47800) { console.error('hookfuzz: refusing the default port 47800; start a test instance on another port'); process.exit(2); }
 const http = require('http');
+const { postHook } = require('../../src/core/secret');
 const post = (p, body, ms = 15000) => new Promise(res => {
   const t0 = Date.now();
   const b = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  if (p.startsWith('/platypus-hook')) return postHook(PORT, p, b, undefined, { timeout: ms }).then(r => res({ s: r.status, ms: Date.now() - t0, n: r.body.length }), e => res({ s: 'ERR ' + e.message, ms: Date.now() - t0 }));
   const r = http.request({ host: '127.0.0.1', port: PORT, path: p, method: 'POST', headers: { Host: '127.0.0.1:' + PORT, 'Content-Type': 'application/json', 'Content-Length': b.length }, timeout: ms }, rs => {
     let n = 0; rs.on('data', c => n += c.length); rs.on('end', () => res({ s: rs.statusCode, ms: Date.now() - t0, n }));
   });

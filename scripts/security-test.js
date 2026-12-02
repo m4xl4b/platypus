@@ -657,8 +657,8 @@ async function api(ok) {
         `SEC-HTTP-1: con la sessione /api/state risponde e i due stream partono (${st.status} ${ev.status} ${evH.status} ${sh.status})`);
       // pagine e file statici restano aperti (la pagina deve potersi caricare per leggere la sessione dal suo indirizzo),
       // e gli hook di Claude Code hanno la loro protezione (SEC-HOOK-1)
-      const pg = await call(port, '/'), js = await call(port, '/session.js'), hk = await call(port, '/platypus-hook', 'POST', JSON.stringify({ hook_event_name: 'Notification', session_id: 'sec-http1-x' }));
-      ok(pg.status === 200 && js.status === 200 && hk.status === 204, `SEC-HTTP-1: la pagina, i suoi file e gli hook non chiedono la sessione (${pg.status} ${js.status} ${hk.status})`);
+      const pg = await call(port, '/'), js = await call(port, '/session.js'), hk = await secret.postHook(port, '/platypus-hook', JSON.stringify({ hook_event_name: 'Notification', session_id: 'sec-http1-x' }), tmp).catch(e => ({ status: 0, body: e.message }));
+      ok(pg.status === 200 && js.status === 200 && hk.status === 204, `SEC-HTTP-1: la pagina, i suoi file e gli hook (che hanno la loro chiave) non chiedono la sessione (${pg.status} ${js.status} ${hk.status})`);
       // Host e Origin si controllano ancora, e prima: una pagina web non scopre nemmeno se la sessione è giusta
       const o1 = await call(port, '/api/state', 'GET', undefined, { ...S, Origin: 'http://evil.example' }), o2 = await call(port, '/api/state', 'GET', undefined, { ...S, Host: 'evil.example' });
       const o3 = await call(port, '/api/hello?n=' + '0'.repeat(32), 'GET', undefined, { Origin: 'http://evil.example' }), o4 = await call(port, '/api/session', 'POST', '{}', { Origin: 'null' });
@@ -673,11 +673,8 @@ async function api(ok) {
         // chi attacca prova ad aprirsi uno stream suo, come nella prova del 2026-11-30
         const own = await call(port, '/events');
         let answer = null;
-        const hook = http.request({ host: '127.0.0.1', port, path: '/platypus-hook/permission', method: 'POST', headers: { 'Content-Type': 'application/json' } }, res => {
-          let d = ''; res.on('data', c => { d += c; }); res.on('end', () => { answer = { status: res.statusCode, body: d }; });
-        });
-        hook.on('error', () => { answer = { status: 0, body: '' }; });
-        hook.end(JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'sec-http1-perm', cwd: tmp, tool_name: 'Bash', tool_input: { command: 'echo prova' } }));
+        secret.postHook(port, '/platypus-hook/permission', JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'sec-http1-perm', cwd: tmp, tool_name: 'Bash', tool_input: { command: 'echo prova' } }), tmp)
+          .then(r => { answer = r; }, () => { answer = { status: 0, body: '' }; });
         let id = '';
         for (let i = 0; i < 40 && !id && !answer; i++) {
           await sleep(50);
@@ -836,6 +833,195 @@ async function api(ok) {
       ok(false, 'SEC-HTTP-1: le prove si sono fermate: ' + (e && e.stack || e));
     } finally {
       try { engine.stop(); } catch {}
+      await sleep(300);
+      try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    }
+  }
+
+  // SEC-HOOK-1: gli hook parlano solo con il motore di questa installazione. Il comando scritto in settings.json usa
+  // TLS e controlla la chiave pubblica del motore prima di mandare qualcosa; il motore accetta un hook solo su TLS e
+  // con la chiave degli hook, che curl legge da un file. Chi occupa la porta a Platypus chiuso non riceve niente.
+  {
+    const http = require('http'), https = require('https'), net = require('net'), crypto = require('crypto');
+    const { spawnSync, spawn } = require('child_process');
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const { startCore } = core('index.js');
+    const hooks = core('hooks.js');
+    let secret = {};
+    try { secret = core('secret.js'); } catch {}
+    const tmp = tmpDir('hook1');
+    const base = path.join(tmp, 'claude'), setFile = path.join(base, 'settings.json');
+    fs.mkdirSync(path.join(base, 'projects'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'it' }));
+    const want = Number(process.env.PLATYPUS_TEST_PORT);
+    const start = () => startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+    const readS = () => JSON.parse(fs.readFileSync(setFile, 'utf8'));
+    const cmds = s => Object.values(s.hooks || {}).flatMap(gs => gs.flatMap(g => g.hooks || [])).map(h => h.command || h.url || '');
+    const ours = s => cmds(s).filter(c => c.includes('/platypus-hook'));
+    // una richiesta a mano: plain o TLS, con le intestazioni date. Lo stato torna anche per le risposte senza corpo
+    const raw = (port, p, body, { tls = false, headers = {} } = {}) => new Promise(resolve => {
+      const req = (tls ? https : http).request({ host: '127.0.0.1', port, path: p, method: 'POST', agent: false, rejectUnauthorized: false, headers: { 'Content-Type': 'application/json', ...headers } }, res => {
+        let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
+      });
+      req.on('error', e => resolve({ status: 0, body: e.message }));
+      req.setTimeout(5000, () => { req.destroy(); resolve({ status: 0, body: 'timeout' }); });
+      req.end(body);
+    });
+    const info = typeof secret.hookInfo === 'function' ? secret.hookInfo(tmp) : { key: '', pin: '', header: '' };
+    const token = typeof secret.loadToken === 'function' ? secret.loadToken(tmp) : '';
+    let engine = null;
+    try {
+      // ---- i segreti: accanto alle opzioni, solo per il proprietario, e il file per curl dice la chiave
+      const mode = f => (process.platform === 'win32' ? 0 : fs.statSync(path.join(tmp, f)).mode & 0o077);
+      const files = ['hook-key', 'hook-header', 'tls-key.pem'].every(f => fs.existsSync(path.join(tmp, f)) && mode(f) === 0);
+      ok(files && /^[0-9a-f]{64}$/.test(info.key) && fs.readFileSync(path.join(tmp, 'hook-header'), 'utf8') === `X-Platypus-Hook: ${info.key}\n` && /^[A-Za-z0-9+/]{43}=$/.test(info.pin) && !/\\/.test(info.header) &&
+        secret.hookInfo(tmp).pin === info.pin && secret.pinOf(fs.readFileSync(path.join(tmp, 'tls-key.pem'), 'utf8')) === info.pin,
+        'SEC-HOOK-1: la chiave degli hook, il file che curl legge e la chiave TLS stanno nella cartella dei dati, leggibili solo dal proprietario; l\'impronta è quella della chiave TLS');
+
+      // ---- i comandi scritti in un settings.json finto: impronta e file, mai la chiave né il gettone
+      fs.writeFileSync(setFile, JSON.stringify({ model: 'opus', hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mio' }] }] } }, null, 2));
+      hooks.install({ port: 47999, base, dir: tmp });
+      hooks.installFeedback({ port: 47999, base, dir: tmp });
+      let s = readS();
+      const all = ours(s), text = fs.readFileSync(setFile, 'utf8');
+      const shape = c => c.includes(`--pinnedpubkey "sha256//${info.pin}"`) && c.includes(`-H "@${info.header}"`) && /https:\/\/127\.0\.0\.1:47999\/platypus-hook(\/permission|\/feedback)?$/.test(c) && /(^| )-k /.test(c) && !/http:\/\//.test(c);
+      ok(all.length === 18 && all.every(shape) && !!info.key && !text.includes(info.key) && !!token && !text.includes(token) && s.model === 'opus' && cmds(s).includes('echo mio') &&
+        !text.includes('"type": "http"') && all.filter(c => c.endsWith('/feedback')).length === 6 && all.filter(c => c.endsWith('/permission')).length === 1,
+        `SEC-HOOK-1: i ${all.length} comandi scritti in settings.json usano https con l'impronta della chiave e il file della chiave; né la chiave né il gettone sono nel file, e quello che c'era resta`);
+      const prev = hooks.feedbackPreview({ port: 47999, base, dir: tmp });
+      ok(prev.text.includes(`sha256//${info.pin}`) && !prev.text.includes(info.key) && !/"type": "http"/.test(prev.text), 'SEC-HOOK-1: l\'anteprima degli hook di feedback mostra le righe che si scrivono davvero (comandi con l\'impronta)');
+      hooks.installFeedback({ port: 47999, base, dir: tmp });
+      ok(ours(readS()).filter(c => c.endsWith('/feedback')).length === 6, 'SEC-HOOK-1: installare due volte gli hook di feedback non li raddoppia');
+      ok(hooks.status({ base }) && !hooks.outdated({ base, port: 47999, dir: tmp }) && !hooks.feedbackStale({ base, port: 47999, dir: tmp }), 'SEC-HOOK-1: appena installati non sono da aggiornare');
+      // un nome di cartella che in un comando diventerebbe altro non si scrive
+      let refused = '';
+      try { hooks.hookCommand(47999, false, { pin: info.pin, header: 'C:/Users/a$(calc)/hook-header' }); } catch (e) { refused = e.message; }
+      let refused2 = '';
+      try { hooks.hookCommand(47999, false, { pin: info.pin, header: 'C:/Users/a"b/%X%/hook-header' }); } catch (e) { refused2 = e.message; }
+      ok(!!refused && !!refused2 && hooks.hookCommand(47999, false, { pin: info.pin, header: "C:/Users/Mario Rossi & figli/o'brien/hook-header" }).includes(`"@C:/Users/Mario Rossi & figli/o'brien/hook-header"`),
+        'SEC-HOOK-1: una cartella dei dati con «$», «"», «%» o un accento grave nel nome non finisce in un comando; spazi, «&» e apostrofi sì, tra virgolette');
+
+      // ---- da aggiornare: i vecchi comandi in chiaro, un'altra impronta; non quelli di un'altra porta (un altro Platypus)
+      const old = (port, p = '', sync) => ({ type: 'command', command: `curl -s -m ${sync ? 600 : 2} -X POST -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:${port}/platypus-hook${p}`, ...(sync ? { timeout: 610 } : { async: true, timeout: 5 }) });
+      const oldSet = port => ({ model: 'opus', hooks: {
+        PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mio' }] }, { matcher: '*', hooks: [old(port)] }, { matcher: 'Bash|Read', hooks: [{ type: 'http', url: `http://127.0.0.1:${port}/platypus-hook/feedback`, timeout: 3 }] }],
+        Stop: [{ hooks: [old(port)] }, { hooks: [{ type: 'http', url: `http://127.0.0.1:${port}/platypus-hook/feedback`, timeout: 3 }] }],
+        PermissionRequest: [{ matcher: '*', hooks: [old(port, '/permission', true)] }],
+      } });
+      fs.writeFileSync(setFile, JSON.stringify(oldSet(47999), null, 2));
+      const staleOld = hooks.outdated({ base, port: 47999, dir: tmp }), staleFb = hooks.feedbackStale({ base, port: 47999, dir: tmp });
+      const otherPort = hooks.outdated({ base, port: 47998, dir: tmp }) || hooks.feedbackStale({ base, port: 47998, dir: tmp });
+      hooks.install({ port: 47999, base, dir: tmp });
+      fs.writeFileSync(setFile, fs.readFileSync(setFile, 'utf8').split(info.pin).join(crypto.randomBytes(32).toString('base64')));
+      const stalePin = hooks.outdated({ base, port: 47999, dir: tmp });
+      ok(staleOld && staleFb && !otherPort && stalePin, `SEC-HOOK-1: sono da aggiornare gli hook in chiaro e quelli con un'altra impronta, per la porta di questo motore; quelli di un'altra porta non sono suoi (${staleOld} ${staleFb} ${!otherPort} ${stalePin})`);
+
+      // ---- all'avvio il motore riscrive i suoi hook vecchi, una volta, con una copia di sicurezza; il resto non lo tocca.
+      // Quelli di feedback solo se c'erano già, e solo per gli eventi che avevano
+      fs.rmSync(setFile + '.platypus-backup', { force: true });
+      engine = start();
+      await engine.ready;
+      const port = engine.server.address().port;
+      engine.stop(); await sleep(400);
+      fs.writeFileSync(setFile, JSON.stringify(oldSet(port), null, 2));
+      const before = fs.readFileSync(setFile, 'utf8');
+      engine = start();
+      await engine.ready;
+      s = readS();
+      const after = fs.readFileSync(setFile, 'utf8');
+      const fbNow = ours(s).filter(c => c.endsWith('/feedback'));
+      const shapeP = c => c.includes(`sha256//${info.pin}"`) && c.includes(`https://127.0.0.1:${port}/platypus-hook`);
+      ok(ours(s).every(shapeP) && ours(s).length === 12 + 2 && fbNow.length === 2 && !!(s.hooks.PostToolUse.find(g => (g.hooks[0].command || '').endsWith('/feedback')) || {}).matcher && !s.hooks.PreToolUse.some(g => g.hooks.some(h => (h.command || '').endsWith('/feedback'))) &&
+        cmds(s).includes('echo mio') && s.model === 'opus' && !after.includes('http://127.0.0.1') && fs.existsSync(setFile + '.platypus-backup') && fs.readFileSync(setFile + '.platypus-backup', 'utf8') === before,
+        `SEC-HOOK-1: all'avvio gli hook vecchi di questa porta si riscrivono con TLS e impronta (${ours(s).length} comandi; feedback solo sui 2 eventi che c'erano), con una copia di sicurezza, e gli hook dell'utente restano`);
+      engine.stop(); await sleep(400);
+      // senza hook nostri non si installa niente; quelli di un'altra porta restano com'erano; e al secondo avvio non si riscrive
+      const stamp = fs.readFileSync(setFile, 'utf8');
+      const m1 = fs.statSync(setFile).mtimeMs;
+      await sleep(30);
+      engine = start(); await engine.ready; engine.stop(); await sleep(400);
+      const sameTwice = fs.readFileSync(setFile, 'utf8') === stamp && fs.statSync(setFile).mtimeMs === m1;
+      const mine = JSON.stringify({ model: 'opus', hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mio' }] }] } }, null, 2);
+      fs.writeFileSync(setFile, mine);
+      engine = start(); await engine.ready; engine.stop(); await sleep(400);
+      const untouched = fs.readFileSync(setFile, 'utf8') === mine;
+      // un altro Platypus (un'altra porta) con gli hook già nuovi: non sono di questo motore
+      hooks.install({ port: 47998, base, dir: tmp });
+      const foreign = fs.readFileSync(setFile, 'utf8');
+      engine = start(); await engine.ready;
+      ok(sameTwice && untouched && fs.readFileSync(setFile, 'utf8') === foreign, `SEC-HOOK-1: al secondo avvio non si riscrive niente; senza hook nostri non se ne installano; quelli di un'altra porta restano com'erano (${sameTwice} ${untouched})`);
+
+      // ---- il motore: un hook in chiaro, o su TLS senza la chiave giusta, è rifiutato e non cambia lo stato
+      const ev = sid => JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: tmp, prompt: 'ciao' });
+      const H = k => ({ 'X-Platypus-Hook': k });
+      const plain = await raw(port, '/platypus-hook', ev('hook1-plain')), plainKey = await raw(port, '/platypus-hook', ev('hook1-plain-key'), { headers: H(info.key) });
+      const noKey = await raw(port, '/platypus-hook', ev('hook1-nokey'), { tls: true }), badKey = await raw(port, '/platypus-hook', ev('hook1-badkey'), { tls: true, headers: H(crypto.randomBytes(32).toString('hex')) });
+      const tokenAsKey = await raw(port, '/platypus-hook', ev('hook1-token'), { tls: true, headers: H(token) });
+      const others = [await raw(port, '/platypus-hook/permission', ev('hook1-perm')), await raw(port, '/platypus-hook/feedback', ev('hook1-fb')), await raw(port, '/agent-office-hook', ev('hook1-legacy')), await raw(port, '/platypus-hook/feedback', ev('hook1-fb2'), { tls: true })];
+      const good = await raw(port, '/platypus-hook', ev('hook1-good'), { tls: true, headers: H(info.key) });
+      const seen = [...engine.state.sessions.keys()].filter(k => k.startsWith('hook1-'));
+      ok([plain, plainKey, noKey, badKey, tokenAsKey, ...others].every(r => r.status === 401 && r.body === '') && good.status === 204 && seen.join() === 'hook1-good',
+        `SEC-HOOK-1: in chiaro (anche con la chiave), su TLS senza chiave, con una chiave sbagliata o con il gettone → 401 senza testo e niente nello stato; su TLS con la chiave → ${good.status} (${[plain, plainKey, noKey, badKey, tokenAsKey, ...others].map(r => r.status).join(' ')}; sessioni: ${seen.join() || '-'})`);
+      // l'API e la pagina restano dove erano, in chiaro, sulla stessa porta
+      const pg = await new Promise(r => http.get({ host: '127.0.0.1', port, path: '/' }, x => { x.resume(); r(x.statusCode); }).on('error', () => r(0)));
+      ok(pg === 200 && engine.server.address().port === port, 'SEC-HOOK-1: la stessa porta serve la pagina in chiaro e gli hook su TLS');
+
+      // ---- curl vero (se c'è): contro un finto motore che occupa la porta, con un'altra chiave, non manda niente (uscita 90)
+      const curl = process.platform === 'win32' ? 'curl.exe' : 'curl';
+      const hasCurl = spawnSync(curl, ['--version'], { encoding: 'utf8' }).status === 0;
+      if (!hasCurl) ok(true, 'SEC-HOOK-1: curl non c\'è su questo computer: le prove con il comando vero si saltano');
+      else {
+        const run = (cmd, input, ms = 15000) => new Promise(resolve => {
+          const c = spawn(cmd, { shell: true, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+          let out = '', err = '';
+          c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { err += d; });
+          const t = setTimeout(() => { try { c.kill(); } catch {} }, ms);
+          c.on('exit', code => { clearTimeout(t); resolve({ code, out, err }); });
+          c.on('error', e => { clearTimeout(t); resolve({ code: -1, out, err: e.message }); });
+          c.stdin.on('error', () => {});
+          c.stdin.end(input);
+        });
+        const payload = JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: 'hook1-curl', cwd: tmp, tool_name: 'Bash', tool_input: { command: 'echo segreto-del-prompt' } });
+        // contro il motore vero: l'ufficio è aperto, la richiesta resta in attesa e la risposta dell'utente torna a curl
+        const sess = engine.newSession();
+        let officeSt = 0;
+        const office = http.get({ host: '127.0.0.1', port, path: '/events?s=' + sess, agent: false }, x => { officeSt = x.statusCode; x.resume(); });
+        office.on('error', e => { officeSt = e.message; });
+        await sleep(300);
+        const pending = run(hooks.hookCommand(port, true, info), payload);
+        let id = '';
+        for (let i = 0; i < 100 && !id; i++) { await sleep(50); id = [...engine.state.approvals.keys()][0] || ''; }
+        const said = await new Promise(resolve => { const rq = http.request({ host: '127.0.0.1', port, path: '/api/approve', method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Platypus-Session': sess } }, x => { x.resume(); resolve(x.statusCode); }); rq.on('error', () => resolve(0)); rq.end(JSON.stringify({ id, decision: 'deny' })); });
+        const back = await pending;
+        const asyncOne = await run(hooks.hookCommand(port, false, info), ev('hook1-curl-async'));
+        office.destroy();
+        ok(!!id && said === 200 && back.code === 0 && /"behavior":"deny"/.test(back.out) && asyncOne.code === 0 && asyncOne.out === '' && engine.state.sessions.has('hook1-curl-async'),
+          `SEC-HOOK-1: lo stesso comando, davanti al motore vero, consegna l'hook e riporta la risposta data dall'ufficio (uscita ${back.code}${back.err ? ', ' + back.err.trim().slice(0, 80) : ''}; ufficio ${officeSt}; in attesa: ${!!id}, risposta ${said}, asincrono: uscita ${asyncOne.code} «${asyncOne.out.slice(0, 40)}»)`);
+        // il finto motore: TLS con una chiave sua, risponde «consenti» a tutto e tiene quello che riceve
+        const fakeKey = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
+        const fdir = tmpDir('hook1-finto');
+        fs.writeFileSync(path.join(fdir, 'tls-key.pem'), fakeKey);
+        const got = [];
+        const allow = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
+        const answer = (req, res) => { let d = ''; req.on('data', c => { d += c; }); req.on('end', () => { got.push({ url: req.url, body: d, key: req.headers['x-platypus-hook'] || '' }); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(allow); }); };
+        const fTls = https.createServer(secret.tlsOptions(fdir), answer), fPlain = http.createServer(answer);
+        fTls.on('tlsClientError', () => {});
+        const fake = net.createServer(sock => { sock.on('error', () => {}); sock.once('readable', () => { const b = sock.read(1); if (!b) return sock.destroy(); sock.unshift(b); (b[0] === 0x16 ? fTls : fPlain).emit('connection', sock); }); });
+        // prende la porta del motore, appena fermato: è il caso vero (Platypus chiuso, un altro programma sulla sua porta)
+        engine.stop(); engine = null; await sleep(400);
+        await new Promise(r => fake.listen(port, '127.0.0.1', r));
+        const fport = fake.address().port;
+        const toFake = await run(hooks.hookCommand(fport, true, info), payload);
+        const toFakeAsync = await run(hooks.hookCommand(fport, false, info), payload);
+        fake.close(); fTls.close(); fPlain.close();
+        fs.rmSync(fdir, { recursive: true, force: true });
+        ok(toFake.code === 90 && toFake.out === '' && toFakeAsync.code === 90 && got.length === 0,
+          `SEC-HOOK-1: il comando vero dell'hook, davanti a chi occupa la porta con un'altra chiave, esce con 90, non stampa nessuna risposta e non manda né il contenuto né la chiave (uscita ${toFake.code}, ricevuto: ${got.length})`);
+      }
+    } catch (e) {
+      ok(false, 'SEC-HOOK-1: le prove si sono fermate: ' + (e && e.stack || e));
+    } finally {
+      try { if (engine) engine.stop(); } catch {}
       await sleep(300);
       try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
     }

@@ -3,7 +3,8 @@
 //   GET  /                   la pagina dell'ufficio
 //   GET  /events             stream SSE dello stato (evento "replay" per il seminterrato)
 //   GET  /api/shell/events   stream SSE per le shell: solo contatori e notifiche (notify.js)
-//   POST /platypus-hook      eventi dagli hook di Claude Code (anche il vecchio /agent-office-hook)
+//   POST /platypus-hook      eventi dagli hook di Claude Code (anche il vecchio /agent-office-hook). Gli hook arrivano
+//                            solo su TLS e con la chiave degli hook (SEC-HOOK-1, secret.js); la stessa porta serve tutto
 //   POST /platypus-hook/feedback  hook sincrono: quello che Platypus dice all'agente (o 204), sempre entro un tempo massimo
 //   GET  /api/feedback/hooks  gli hook di feedback: installati o no, e le righe che l'installazione scriverebbe
 //   POST /api/feedback/hooks  {action: install|uninstall, confirm: true}  li scrive o li toglie da settings.json
@@ -32,6 +33,8 @@
 
 const { dataDir } = require('../paths');
 const http = require('http');
+const https = require('https');
+const net = require('net');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -611,7 +614,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (j.action !== 'install' && j.action !== 'uninstall') return json(res, 400, { ok: false, reason: 'action' });
         if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' });
         try {
-          const r = j.action === 'install' ? hooks.installFeedback({ port, base, curl: j.curl === true }) : hooks.uninstallFeedback({ base });
+          const r = j.action === 'install' ? hooks.installFeedback({ port, base, dir: secretDir }) : hooks.uninstallFeedback({ base });
           hooksCache.t = 0;
           state.touch();
           return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...r });
@@ -784,7 +787,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   const ownOrigin = o => { const m = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)$/.exec(o); return !!m && Number(m[1]) === server.address().port; };
-  const server = http.createServer((req, res) => {
+  // gli hook (SEC-HOOK-1): la chiave che devono presentare, e il loro percorso
+  const hookSec = secret.hookInfo(secretDir);
+  const isHookPath = p => p === hooks.MARK || p.startsWith(hooks.MARK + '/') || p === hooks.LEGACY || p.startsWith(hooks.LEGACY + '/');
+  const onRequest = (req, res) => {
     let url;
     try { url = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400); return res.end(); } // es. "GET http://[ HTTP/1.1"
     // accetta solo richieste locali dirette (anche contro il DNS rebinding)
@@ -794,6 +800,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     // e non deve poter cambiare le opzioni, scrivere il CLAUDE.md o aprire terminali. Senza Origin: hook (curl) e programmi locali.
     if (req.headers.origin && !ownOrigin(req.headers.origin)) {
       res.writeHead(403); return res.end();
+    }
+    // Un hook vale solo se arriva su TLS (curl ha già controllato che la chiave pubblica sia la nostra) e porta la chiave
+    // degli hook. Altrimenti niente: nessun testo in risposta (per Claude Code è come un ufficio chiuso) e lo stato non cambia.
+    // Gli hook scritti dalle versioni precedenti, in chiaro, finiscono qui finché il motore non li riscrive (all'avvio).
+    if (isHookPath(url.pathname) && !(req.socket.encrypted && secret.sameHex(String(req.headers['x-platypus-hook'] || ''), hookSec.key))) {
+      req.resume(); res.writeHead(401); return res.end();
     }
     // il saluto (secret.js): non vuole una sessione, serve a chiederla
     if (url.pathname === '/api/hello' && req.method === 'GET') {
@@ -845,7 +857,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/api/bottega/claudemd') { const p = claudeMdPlan(Object.fromEntries(url.searchParams)); return p ? json(res, 200, { ok: true, ...p }) : json(res, 404, { ok: false }); }
     // gli hook di feedback: se ci sono, e le righe esatte che l'installazione scriverebbe (da mostrare prima della conferma)
     if (url.pathname === '/api/feedback/hooks') {
-      try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, curl: url.searchParams.get('curl') === '1' }) }); }
+      try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, dir: secretDir }) }); }
       catch (e) { return json(res, 200, { ok: false, reason: tr('Non riesco a leggere le impostazioni di Claude Code: {error}', { error: e.message }) }); }
     }
     // il registro dei messaggi agli agenti di un progetto (scheda FEEDBACK del Libro), dal più recente
@@ -989,6 +1001,28 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       res.writeHead(200, headers);
       res.end(data);
     });
+  };
+  // Una porta sola, due protocolli: la pagina e l'API in chiaro come sempre (solo 127.0.0.1), gli hook su TLS. Il primo
+  // byte di una connessione dice quale: 0x16 apre TLS, tutto il resto è HTTP. Le due metà non ascoltano da sole:
+  // ricevono le connessioni da qui.
+  const plain = http.createServer(onRequest);
+  const secure = https.createServer(secret.tlsOptions(secretDir), onRequest);
+  secure.on('tlsClientError', () => {}); // una stretta di mano lasciata a metà (un'altra impronta) non è un errore del motore
+  const socks = new Set(); // le connessioni aperte: alla chiusura del motore non devono restare servite da un motore fermo
+  const server = net.createServer(sock => {
+    sock.on('error', () => {});
+    socks.add(sock);
+    sock.once('close', () => socks.delete(sock));
+    // chi si collega e non manda niente non resta appeso per sempre
+    const idle = setTimeout(() => sock.destroy(), 60000);
+    sock.once('close', () => clearTimeout(idle));
+    sock.once('readable', () => {
+      clearTimeout(idle);
+      const first = sock.read(1);
+      if (!first) return sock.destroy();
+      sock.unshift(first);
+      (first[0] === 0x16 ? secure : plain).emit('connection', sock);
+    });
   });
 
   let historyReady = Promise.resolve(null);
@@ -1012,7 +1046,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       try { scanCowork(); } catch {}
       scanExtraClaude().catch(() => {});
       // hook di una versione precedente (senza approvazione dall'ufficio): aggiornali
-      try { if (hooks.status({ base }) && hooks.outdated({ base })) hooks.install({ port, base }); } catch {}
+      // (anche quelli scritti in chiaro per questa porta, o con un'altra impronta: SEC-HOOK-1)
+      try { if (hooks.status({ base }) && hooks.outdated({ base, port, dir: secretDir })) hooks.install({ port, base, dir: secretDir }); } catch {}
+      // quelli di feedback si riscrivono solo se c'erano già, e solo per gli eventi che avevano: mai installati da soli
+      try { if (hooks.feedbackStale({ base, port, dir: secretDir })) hooks.installFeedback({ port, base, dir: secretDir, keep: true }); } catch {}
       // i dati della 2.12 entrano nello storico la prima volta, senza far aspettare l'ufficio
       historyReady = history.start().then(r => {
         // la prima volta i dati della 2.12 arrivano dopo che statistiche e Libri sono partiti: si rileggono
@@ -1049,6 +1086,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     history.stop(); // per ultimo: statistiche, Libro e registro hanno appena salvato
     for (const c of clients) try { c.end(); } catch {}
     server.close();
+    try { plain.closeIdleConnections(); secure.closeIdleConnections(); } catch {}
+    // quello che resta (una risposta appena scritta deve fare in tempo a partire) si chiude subito dopo
+    const late = setTimeout(() => { for (const s of socks) s.destroy(); }, 250);
+    late.unref && late.unref();
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
@@ -1075,10 +1116,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, base: base || claudeDir(), hooks: {
-    install: () => hooks.install({ port, base }),
+    install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),
-    installFeedback: opts => hooks.installFeedback({ port, base, ...opts }),
+    installFeedback: opts => hooks.installFeedback({ port, base, dir: secretDir, ...opts }),
     uninstallFeedback: () => hooks.uninstallFeedback({ base }),
     feedbackStatus: () => hooks.feedbackStatus({ base }),
   } };

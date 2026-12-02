@@ -1,8 +1,7 @@
 'use strict';
-// node src/hooks-cli.js install | uninstall | status [--feedback [--curl]]
+// node src/hooks-cli.js install | uninstall | status [--feedback]
 //   senza opzioni: gli hook che osservano (asincroni, non rallentano Claude Code)
 //   --feedback:    gli hook di feedback (sincroni: dicono qualcosa all'agente), che si installano e si tolgono a parte
-//   --curl:        con --feedback, comandi curl al posto degli hook http (per le versioni di Claude Code che non li hanno)
 const hooks = require('./core/hooks');
 const { DEFAULT_PORT } = require('./core');
 const i18n = require('./i18n');
@@ -12,10 +11,10 @@ try { i18n.setLang(i18n.resolveLang(JSON.parse(require('fs').readFileSync(requir
 catch { i18n.setLang(i18n.resolveLang('auto')); }
 const args = process.argv.slice(2);
 const cmd = args.find(a => !a.startsWith('--')) || 'status';
-const fb = args.includes('--feedback'), curl = args.includes('--curl');
+const fb = args.includes('--feedback');
 try {
   if (cmd === 'install' && fb) {
-    const r = hooks.installFeedback({ port: DEFAULT_PORT, curl });
+    const r = hooks.installFeedback({ port: DEFAULT_PORT });
     console.log(tr('Hook di feedback installati in {path} ({n} eventi).', { path: r.path, n: r.events }) + (r.backup ? '\n' + tr('Copia di sicurezza: {path}', { path: r.backup }) : ''));
     console.log(tr('Da soli non dicono niente: ogni funzione si accende dalle opzioni dell\'ufficio.'));
   } else if (cmd === 'uninstall' && fb) {

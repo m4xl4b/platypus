@@ -182,5 +182,6 @@
   "Qualcosa è andato storto nel motore di Platypus: {error}": "Something went wrong in the Platypus engine: {error}",
   "Non riesco a leggere le impostazioni di Claude Code: {error}": "I could not read the Claude Code settings: {error}",
   "Per cercare serve almeno un file, un comando o un errore.": "To search, give at least a file, a command or an error.",
-  "Non riesco a cercare nello storico: {error}": "I could not search the history: {error}"
+  "Non riesco a cercare nello storico: {error}": "I could not search the history: {error}",
+  "La cartella dei dati di Platypus ha un nome che non si può scrivere nel comando di un hook: {path}": "The Platypus data folder has a name that cannot be written in a hook command: {path}"
 }
