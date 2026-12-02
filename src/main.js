@@ -112,7 +112,7 @@ function createWindow() {
   // eventuali link esterni nel browser (solo http/https), mai dentro l'app
   // (una pagina dell'ufficio, come il report, ci va con una sessione sua: senza resterebbe chiusa a chiave, SEC-HTTP-1)
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isOwnUrl(url, core.port)) { const u = new URL(url); shell.openExternal(officeUrl(u.pathname + u.search)); }
+    if (isOwnUrl(url, core.port)) { const u = new URL(url); shell.openExternal(browserUrl(u.pathname + u.search)); }
     else if (isExternalUrl(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
@@ -211,7 +211,9 @@ function sendPower(battery) { if (win && !win.isDestroyed()) win.webContents.sen
 // ---------------------------------------------------------------- report giornaliero
 // un indirizzo dell'ufficio con una sessione nuova (SEC-HTTP-1): per la finestra e per le pagine aperte nel browser
 function officeUrl(p) { return `http://127.0.0.1:${core.port}${p}#s=${core.newSession()}`; }
-function openReport() { shell.openExternal(officeUrl('/report')); }
+// per il browser: l'indirizzo passa dal sistema, quindi porta un biglietto che vale una volta, non la sessione (SEC-HTTP-1)
+function browserUrl(p) { return `http://127.0.0.1:${core.port}${p}#t=${core.newTicket()}`; }
+function openReport() { shell.openExternal(browserUrl('/report')); }
 // ---------------------------------------------------------------- hook di Claude Code
 function installHooks() {
   try {
@@ -271,7 +273,7 @@ function buildTrayMenu() {
       ? { label: tr('Scollega da Claude Code (rimuovi hook)'), click: uninstallHooks }
       : { label: tr('Collega a Claude Code (installa hook)…'), click: installHooks },
     { label: tr('Report di oggi'), click: openReport },
-    { label: tr('Apri nel browser'), click: () => shell.openExternal(officeUrl('/')) },
+    { label: tr('Apri nel browser'), click: () => shell.openExternal(browserUrl('/')) },
     { label: tr('Apri la cartella di Claude Code'), click: () => shell.openPath(core.base) },
     { type: 'separator' },
     { label: tr('Avvia all\'accesso al computer'), type: 'checkbox', checked: login, click: m => { autostart.setEnabled(app, m.checked); buildTrayMenu(); } },

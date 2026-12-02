@@ -176,11 +176,24 @@ impl Shell {
     pub fn origin(&self) -> String {
         format!("http://127.0.0.1:{}", self.port())
     }
-    /// An address of the office with a new session (SEC-HTTP-1), like `officeUrl` in src/main.js: for the window
-    /// and for the pages opened in the browser. Without a session the page says it is locked.
+    /// An address of the office with a new session (SEC-HTTP-1), like `officeUrl` in src/main.js: for the window.
+    /// Without a session the page says it is locked.
     pub fn office_url(&self, path: &str) -> String {
         match crate::engine::new_session(self.port()) {
             Some(s) => format!("{}{path}#s={s}", self.origin()),
+            None => format!("{}{path}", self.origin()),
+        }
+    }
+    /// An address of the office for the browser, like `browserUrl` in src/main.js. It goes through the system opener,
+    /// where other users may read it (process arguments on Linux and macOS): it carries a ticket that is valid once
+    /// and for 30 seconds, which the page trades for its session, never the session itself.
+    pub fn browser_url(&self, path: &str) -> String {
+        let ticket = crate::engine::post(self.port(), "/api/ticket", "{}")
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("ticket").and_then(|t| t.as_str()).map(str::to_string))
+            .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_hexdigit()));
+        match ticket {
+            Some(t) => format!("{}{path}#t={t}", self.origin()),
             None => format!("{}{path}", self.origin()),
         }
     }

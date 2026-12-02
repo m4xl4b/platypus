@@ -282,10 +282,10 @@ pub fn on_menu(app: &AppHandle, id: &str) {
         }
         "hooks" => hooks(app),
         "report" => {
-            let _ = app.opener().open_url(shell.office_url("/report"), None::<&str>);
+            let _ = app.opener().open_url(shell.browser_url("/report"), None::<&str>);
         }
         "browser" => {
-            let _ = app.opener().open_url(shell.office_url("/"), None::<&str>);
+            let _ = app.opener().open_url(shell.browser_url("/"), None::<&str>);
         }
         "folder" => {
             let base = shell.menu.lock().unwrap().base.clone();

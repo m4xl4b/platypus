@@ -1,6 +1,8 @@
 // La sessione della pagina (SEC-HTTP-1): senza, l'API del motore risponde 401. Chi apre la pagina (la finestra di
-// Electron o di Tauri, "Apri nel browser", npm run web) la mette nell'indirizzo dopo "#": qui la si legge, la si tiene
-// per questa scheda e la si toglie dalla barra. Vale finché il motore resta acceso.
+// Electron o di Tauri) la mette nell'indirizzo dopo "#": qui la si legge, la si tiene per questa scheda e la si toglie
+// dalla barra. Vale finché il motore resta acceso. Chi apre la pagina nel browser ("Apri nel browser", npm run web)
+// passa per il sistema, dove l'indirizzo si può leggere: lì c'è un biglietto (#t=) che vale una volta, e la pagina lo
+// cambia con la sessione prima di ogni altra richiesta.
 //   apiFetch(url, opts)   come fetch, con la sessione; se il motore la rifiuta se ne chiede una nuova al guscio
 //   apiEvents(path, wire) lo stream degli eventi: wire(es) attacca gli ascoltatori a ogni EventSource che si apre
 // In una scheda del browser aperta a mano (o rimasta da un avvio precedente) non c'è nessuno a cui chiederla: la
@@ -10,11 +12,16 @@
   const KEY = 'platypus.session', OK = /^[0-9a-f]{48}$/;
   let sid = '';
   const keep = s => { sid = s; try { sessionStorage.setItem(KEY, s); } catch {} };
+  let starting = null; // il biglietto si sta cambiando con una sessione: le richieste aspettano
   {
-    const m = /^#(?:.*&)?s=([0-9a-f]{48})(?:&|$)/.exec(location.hash);
+    const m = /^#(?:.*&)?s=([0-9a-f]{48})(?:&|$)/.exec(location.hash), t = /^#(?:.*&)?t=([0-9a-f]{48})(?:&|$)/.exec(location.hash);
+    if (m || t) { try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
     if (m) {
       keep(m[1]);
-      try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+    } else if (t) {
+      starting = fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: t[1] }) })
+        .then(r => (r.status === 200 ? r.json() : null)).then(j => { if (j && OK.test(String(j.session))) keep(String(j.session)); }, () => {})
+        .then(() => { starting = null; });
     } else {
       try { const s = sessionStorage.getItem(KEY) || ''; if (OK.test(s)) sid = s; } catch {}
     }
@@ -52,6 +59,7 @@
     return o;
   };
   window.apiFetch = async function apiFetch(url, opts) {
+    if (starting) await starting;
     let r = await fetch(url, withSession(opts));
     if (r.status !== 401) return r;
     if (await renew()) { r = await fetch(url, withSession(opts)); if (r.status !== 401) return r; }
@@ -71,6 +79,6 @@
         window.apiFetch('/api/settings').then(() => true, e => !(e && e.message === 'session')).then(again => { if (again) setTimeout(open, 1500); });
       });
     };
-    open();
+    if (starting) starting.then(open); else open();
   };
 })();

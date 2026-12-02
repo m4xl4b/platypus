@@ -799,7 +799,7 @@ async function api(ok) {
         const vm = require('vm');
         const src = read('renderer', 'session.js');
         const A = 'a'.repeat(48), B = 'b'.repeat(48);
-        const page = ({ hash = '', stored = '', shell = null, answer }) => {
+        const page = ({ hash = '', stored = '', shell = null, answer, trade = null }) => {
           const store = new Map(stored ? [['platypus.session', stored]] : []);
           const calls = [], added = [];
           const el = () => ({ id: '', textContent: '', children: [], setAttribute() {}, append(...c) { this.children.push(...c); }, appendChild(c) { this.children.push(c); added.push(c); } });
@@ -808,7 +808,11 @@ async function api(ok) {
             history: { replaceState: (a, b, u) => { ctx.replaced = u; } },
             sessionStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
             document: { body: el(), getElementById: id => added.find(e => e.id === id) || null, createElement: el },
-            fetch: async (url, opts) => { const s = opts.headers['X-Platypus-Session']; calls.push(s); return { status: answer(s, calls.length), sent: opts }; },
+            fetch: async (url, opts) => {
+              if (url === '/api/session') { const tk = JSON.parse(opts.body).ticket; calls.push('biglietto:' + tk + ':' + (opts.headers['X-Platypus-Session'] || '')); const session = trade(tk); return { status: session ? 200 : 401, json: async () => (session ? { session } : { error: 'session' }) }; }
+              const s = opts.headers['X-Platypus-Session']; calls.push(s); return { status: answer(s, calls.length), sent: opts };
+            },
+            EventSource: function (u) { calls.push('stream:' + u); this.readyState = 1; this.addEventListener = () => {}; },
             tr: s => 'T:' + s, setTimeout,
           };
           ctx.window = ctx;
@@ -834,9 +838,23 @@ async function api(ok) {
         ok(e2 === 'session' && e2b === 'session' && p2.added.length === 1 && notice.id === 'locked' && notice.children.length === 2 && notice.children.every(c => /^T:.{10,}/.test(c.textContent)) &&
           e4 === 'session' && p4.calls.length === 1 && p4.calls[0] === '' && p4.added.length === 1 && !p4.store.size,
           'SEC-HTTP-1, pagina: senza sessione e senza un guscio che la dia (una scheda del browser) la pagina dice che l\'ufficio è chiuso a chiave, una volta sola; una sessione che non è di 48 cifre esadecimali non si usa');
+        // il biglietto nell'indirizzo (#t=): la pagina lo toglie dalla barra e lo cambia con una sessione prima di ogni altra
+        // richiesta; lo stream aspetta; un biglietto già usato da un altro lascia la pagina chiusa a chiave, e si vede
+        const T = 'c'.repeat(48);
+        const p5 = page({ hash: '#t=' + T, answer: s => (s === A ? 200 : 401), trade: tk => (tk === T ? A : '') });
+        p5.ctx.apiEvents('/events', () => {});
+        const r5 = await p5.ctx.apiFetch('/api/state');
+        await new Promise(r => setTimeout(r, 20));
+        const p6 = page({ hash: '#t=' + T, answer: s => (s === A ? 200 : 401), trade: () => '' });
+        let e6 = '';
+        try { await p6.ctx.apiFetch('/api/state'); } catch (e) { e6 = e.message; }
+        ok(r5.status === 200 && [['biglietto:' + T + ':', A, 'stream:/events?s=' + A].join(), ['biglietto:' + T + ':', 'stream:/events?s=' + A, A].join()].includes(p5.calls.join()),
+          'SEC-HTTP-1, pagina: il biglietto dell\'indirizzo si cambia con una sessione prima di ogni altra richiesta e prima dello stream (' + p5.calls.map(c => c.slice(0, 22)).join(' · ') + ')');
+        ok(p5.ctx.replaced === '/report?day=2026-12-01' && p5.store.get('platypus.session') === A && ![...p5.store.values()].includes(T) && e6 === 'session' && p6.added.length === 1 && p6.added[0].id === 'locked' && !p6.store.size,
+          'SEC-HTTP-1, pagina: il biglietto sparisce dalla barra e non si conserva; se non vale più (già usato) la pagina dice che l\'ufficio è chiuso a chiave');
       }
       const T = ['shells', 'tauri', 'src-tauri'];
-      const electron = /handleOffice\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, port\)/.test(read('src', 'urls.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(officeUrl(u.pathname + u.search))');
+      const electron = /handleOffice\('office:session'/.test(read('src', 'main.js')) && /isOwnUrl\(frame\.url, port\)/.test(read('src', 'urls.js')) && /session: \(\) => ipcRenderer\.invoke\('office:session'\)/.test(read('src', 'preload.js')) && !/127\.0\.0\.1:\$\{core\.port\}\/(report)?`/.test(read('src', 'main.js')) && read('src', 'main.js').includes('shell.openExternal(browserUrl(u.pathname + u.search))');
       const rs = read(...T, 'src', 'engine.rs'), office = read(...T, 'src', 'office.rs');
       const tauri = rs.includes('format!("engine:{port}:{n}")') && rs.includes('format!("client:{port}:{nonce}")') && rs.includes('X-Platypus-Session: {session}') && !rs.includes('GET /api/state') &&
         /session: function \(\) \{\{ return call\('office_session'\)/.test(office) && ['build.rs', 'src/main.rs', 'src/office.rs'].every(f => read(...T, ...f.split('/')).includes('office_session')) && !/format!\("\{\}\/(report)?", shell\.origin\(\)\)/.test(read(...T, 'src', 'tray.rs'));
@@ -1087,6 +1105,44 @@ async function api(ok) {
         const usable = direct ? (await call('/api/state', 'GET', undefined, { 'X-Platypus-Session': direct })).status : 0;
         ok(viaRelay === 'rifiutato' && usable === 200 && h1.proof === secret.hmac(token, 'engine:' + port + ':' + n) && h1.proof !== secret.hmac(token, 'engine:' + n) && st.join() === '401,401,200',
           'SEC-HTTP-1: il saluto vale per una porta sola: attraverso un inoltro su un\'altra porta la sessione non si apre (' + viaRelay + '), direttamente sì (' + usable + '); prove senza porta o con un\'altra porta: ' + st.join(' '));
+      }
+      // ---- SEC-HTTP-1 (il biglietto): l'indirizzo dato al sistema per aprire il browser non porta la sessione (su Linux
+      // e macOS gli altri utenti leggono gli argomenti dei processi) ma un biglietto che vale una volta, per 30 secondi;
+      // la pagina lo cambia con una sessione appena si apre
+      {
+        const none = { 'X-Platypus-Session': '' };
+        const J = r => { try { return JSON.parse(r.body); } catch { return {}; } };
+        const mk = typeof engine.newTicket === 'function' ? () => engine.newTicket() : () => '';
+        const t1 = mk(), t2 = mk(), t3 = mk();
+        const first = await call('/api/session', 'POST', { ticket: t1 }, none);
+        const again = await call('/api/session', 'POST', { ticket: t1 }, none);
+        const works = (await call('/api/state', 'GET', undefined, { 'X-Platypus-Session': J(first).session || 'x' })).status;
+        const asSession = (await call('/api/state', 'GET', undefined, { 'X-Platypus-Session': t2 })).status;
+        const inAddress = (await call('/api/state?s=' + t2 + '&t=' + t2, 'GET', undefined, none)).status;
+        const junk = [];
+        for (const ticket of ['', 'x', t2.toUpperCase(), t2.slice(0, 47), [t2], { a: 1 }, null, 'constructor', '__proto__']) junk.push((await call('/api/session', 'POST', { ticket }, none)).status);
+        const realNow = Date.now;
+        let late = { status: 0 };
+        try { Date.now = () => realNow() + 31000; late = await call('/api/session', 'POST', { ticket: t3 }, none); } finally { Date.now = realNow; }
+        const lateAgain = await call('/api/session', 'POST', { ticket: t3 }, none);
+        // il guscio Tauri sta in un altro processo: il biglietto lo chiede con la sua sessione
+        const askNo = await call('/api/ticket', 'POST', {}, none);
+        const ask = J(await call('/api/ticket', 'POST', {}));
+        const traded = await call('/api/session', 'POST', { ticket: ask.ticket || '' }, none);
+        ok(/^[0-9a-f]{48}$/.test(t1) && t1 !== t2 && first.status === 200 && /^[0-9a-f]{48}$/.test(J(first).session || '') && J(first).session !== t1 && works === 200 && again.status === 401 &&
+          asSession === 401 && inAddress === 401 && junk.every(s => s === 401) && late.status === 401 && lateAgain.status === 401,
+          'SEC-HTTP-1: un biglietto dà una sessione una volta sola (' + first.status + ' poi ' + again.status + '), non è una sessione (' + asSession + ' ' + inAddress + '), scade dopo 30 secondi (' + late.status + ' ' + lateAgain.status + '); biglietti inventati: ' + junk.join(' '));
+        ok(askNo.status === 401 && /^[0-9a-f]{48}$/.test(ask.ticket || '') && traded.status === 200,
+          'SEC-HTTP-1: un biglietto si chiede solo con una sessione (POST /api/ticket: senza ' + askNo.status + '), e quello ricevuto si cambia con una sessione (' + traded.status + ')');
+        // i due gusci e npm run web: al sistema va l'indirizzo con il biglietto, mai quello con la sessione
+        const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+        const main = read('src', 'main.js'), alone = read('src', 'standalone.js'), tray = read('shells', 'tauri', 'src-tauri', 'src', 'tray.rs'), office = read('shells', 'tauri', 'src-tauri', 'src', 'office.rs');
+        const ext = main.split('\n').filter(l => /shell\.openExternal\(/.test(l) && !/shell\.openExternal\(url\)/.test(l));
+        const electron = ext.length >= 3 && ext.every(l => /shell\.openExternal\(browserUrl\(/.test(l)) && /function browserUrl\(p\) \{ return `http:\/\/127\.0\.0\.1:\$\{core\.port\}\$\{p\}#t=\$\{core\.newTicket\(\)\}`; \}/.test(main) && (main.match(/officeUrl\(/g) || []).length === 2 && /win\.loadURL\(officeUrl\('\/'\)\)/.test(main);
+        const web = /'#t=' \+ core\.newTicket\(\)/.test(alone) && !/#s=/.test(alone) && !/newSession/.test(alone);
+        const opens = tray.split('\n').filter(l => /open_url\(shell\./.test(l));
+        const tauri = opens.length === 2 && opens.every(l => /open_url\(shell\.browser_url\(/.test(l)) && /pub fn browser_url\(/.test(office) && /"\/api\/ticket"/.test(office) && /\{path\}#t=\{t\}/.test(office) && (office.match(/office_url\(/g) || []).length === 2;
+        ok(electron && web && tauri, 'SEC-HTTP-1: quello che i gusci e npm run web danno al sistema per aprire il browser porta un biglietto, non la sessione (Electron ' + electron + ', npm run web ' + web + ', Tauri ' + tauri + ')');
       }
       // (le altre voci si aggiungono qui sotto)
     } catch (e) {

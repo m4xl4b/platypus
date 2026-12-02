@@ -29,6 +29,8 @@
 //   GET  /api/grounding      {sid, aid, replay}  mappa contro territorio: ricordi scaduti, modifiche alla cieca, percorsi inventati, affermazioni, sorprese
 //   GET  /api/hello          {n}  il saluto: la prova che questo è il Platypus dell'utente, e un numero per chiedere la sessione
 //   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
+//                            {ticket}  oppure per chi porta un biglietto: vale una volta, per 30 secondi
+//   POST /api/ticket         un biglietto da mettere nell'indirizzo che si dà al sistema per aprire il browser
 // Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
@@ -587,9 +589,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         return holdPermission(j, req, res);
       }
       case '/api/session': { // l'unica /api/* in POST che non vuole una sessione: la dà
-        const session = redeemHello(j);
+        const session = j && typeof j.ticket === 'string' ? redeemTicket(j.ticket) : redeemHello(j);
         return session ? json(res, 200, { session }) : json(res, 401, { error: 'session' });
       }
+      case '/api/ticket': // per un guscio in un altro processo (Tauri): ha già una sessione, sta per aprire il browser
+        return json(res, 200, { ticket: newTicket() });
       case '/api/approve': {
         if (j.demo) { // demo: nessun hook da sbloccare, aggiorniamo solo l'ufficio
           const ds = state.sessions.get(j.sid);
@@ -785,6 +789,27 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     hellos.delete(j.nonce); // anche se la prova è sbagliata: un numero, un tentativo
     if (Date.now() > until || !secret.sameHex(j.proof, secret.hmac(token, 'client:' + listenPort() + ':' + j.nonce))) return '';
     return newSession();
+  }
+  // ---- biglietti: l'indirizzo che si dà al sistema per aprire il browser ("Apri nel browser", il report, npm run web)
+  // finisce tra gli argomenti di un processo, che su Linux e macOS gli altri utenti possono leggere. Lì non va la
+  // sessione, che vale finché il motore resta acceso, ma un biglietto: vale una volta sola e per 30 secondi, e la pagina
+  // lo cambia con una sessione appena si apre (renderer/session.js). Chi lo legge dopo trova un biglietto già usato;
+  // se arriva prima, la scheda dell'utente resta chiusa a chiave, e si vede.
+  const MAX_TICKETS = 64, TICKET_MS = 30000;
+  const tickets = new Map(); // biglietto -> quando scade
+  function newTicket() {
+    const now = Date.now();
+    for (const [k, until] of tickets) if (until < now) tickets.delete(k);
+    while (tickets.size >= MAX_TICKETS) tickets.delete(tickets.keys().next().value); // li crea solo chi ha già una sessione
+    const t = crypto.randomBytes(24).toString('hex');
+    tickets.set(t, now + TICKET_MS);
+    return t;
+  }
+  function redeemTicket(t) {
+    const until = tickets.get(t);
+    if (!until) return '';
+    tickets.delete(t);
+    return Date.now() > until ? '' : newSession();
   }
   // la sessione di una richiesta: nell'intestazione; nell'indirizzo solo per i due stream (EventSource non ha intestazioni)
   function hasSession(req, url, stream) {
@@ -1124,7 +1149,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, base: base || claudeDir(), hooks: {
+  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),
