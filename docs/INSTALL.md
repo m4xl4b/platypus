@@ -193,7 +193,7 @@ One exception: when you use *Forget this project* in 2.13, the project is also r
 
 ## Special cases
 
-- **WSL**: on Windows the office also follows Claude Code inside *running* WSL distributions. Hooks inside WSL can't reach Windows' `127.0.0.1` unless WSL mirrored networking is on; without it, the office works from the transcripts. You can also run Platypus inside WSL (`./start.sh`, with WSLg).
+- **WSL**: on Windows the office also follows Claude Code inside *running* WSL distributions: for each one it reads the `.claude` folder of the distribution's default user only. The option "WSL: also follow the other Linux users, root included" (off by default) reads every user's folder. Hooks inside WSL can't reach Windows' `127.0.0.1` unless WSL mirrored networking is on; without it, the office works from the transcripts. You can also run Platypus inside WSL (`./start.sh`, with WSLg).
 - **More `.claude` folders**: OPT → *Other Claude Code folders*, or the `PLATYPUS_CLAUDE_DIRS` variable (separated by `;`).
 - **Cowork**: desktop-app Cowork sessions are found in the Claude app folder (on Windows `%APPDATA%\Claude\local-agent-mode-sessions`; the card shows the title chosen in the app, and sessions archived in the app are not followed). Cloud Cowork sessions (from phone or web) leave no files on your computer and can't be shown.
 - **Corporate proxy**: `npm config set proxy …` / `https-proxy …`, or `ELECTRON_MIRROR=<internal mirror> npm ci`. Browser mode downloads nothing.

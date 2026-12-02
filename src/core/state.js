@@ -92,6 +92,7 @@ const DEFAULT_SETTINGS = {
   bottegaLearn: true,   // il Libro della bottega impara dalle sessioni (dal vivo e dall'archivio)
   coworkDirs: '',       // cartelle extra dove cercare le sessioni Cowork (separate da ;)
   claudeDirs: '',       // altre cartelle di configurazione di Claude Code (es. dentro WSL), separate da ;
+  wslAllUsers: false,   // WSL: segui tutti gli utenti Linux, root compreso (di base solo quello predefinito; SEC-DATA-6)
   lang: 'auto',         // lingua: auto (quella del sistema), it, en
   energySaving: 'auto', // risparmio energetico dell'ufficio: auto (striscia mini o a batteria), on, off (2.16, docs/plans/2.16-energy-contract.md)
   // significato con gli embedding (vedi embed/): auto | ollama | onnx | tfidf; Ollama solo su loopback.

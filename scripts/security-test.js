@@ -213,6 +213,39 @@ async function data(ok) {
       'SEC-DATA-3: una cartella di rete già salvata non viene cercata');
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-DATA-6: in WSL si legge solo l'utente predefinito di ogni distribuzione, se l'opzione non dice altro
+  {
+    const wsl = core('wsl');
+    const { DEFAULT_SETTINGS } = core('state');
+    // un wsl.exe finto: due distribuzioni accese; la seconda non dice la sua HOME
+    const calls = [];
+    const exec = async args => {
+      calls.push(args.join(' '));
+      if (args[0] === '-l') return Buffer.from('Ubuntu\r\nDebian\r\n', 'utf16le');
+      if (args[1] === 'Ubuntu') return Buffer.from('/home/max\n', 'utf8');
+      return null;
+    };
+    const R = d => '\\\\wsl.localhost\\' + d;
+    const tree = new Set([R('Ubuntu'), R('Debian'),
+      R('Ubuntu') + '\\home\\max\\.claude\\projects', R('Ubuntu') + '\\home\\altra\\.claude\\projects', R('Ubuntu') + '\\root\\.claude\\projects',
+      R('Debian') + '\\home\\tizio\\.claude\\projects', R('Debian') + '\\root\\.claude\\projects']);
+    const exists = p => tree.has(p);
+    const readdir = p => { const out = [...tree].filter(x => x.startsWith(p + '\\')).map(x => x.slice(p.length + 1).split('\\')[0]); if (!out.length) throw new Error('ENOENT'); return [...new Set(out)]; };
+    const opts = { exec, exists, readdir, platform: 'win32', env: {} };
+    const def = await wsl.wslClaudeDirs({ ...opts });
+    const all = await wsl.wslClaudeDirs({ ...opts, allUsers: true });
+    ok(DEFAULT_SETTINGS.wslAllUsers === false && def.length === 1 && def[0] === R('Ubuntu') + '\\home\\max\\.claude',
+      'SEC-DATA-6: di base solo l\'utente predefinito (niente root, niente altri utenti, niente se wsl.exe non risponde) → ' + def.join(', '));
+    ok(all.length === 5 && all.includes(R('Ubuntu') + '\\root\\.claude') && all.includes(R('Debian') + '\\home\\tizio\\.claude'), 'SEC-DATA-6: con l\'opzione accesa si leggono tutti gli utenti, come prima');
+    // root come utente predefinito: allora sì /root; una HOME strana: niente
+    const asRoot = await wsl.wslClaudeDirs({ ...opts, exec: async a => (a[0] === '-l' ? Buffer.from('Ubuntu\r\n', 'utf16le') : Buffer.from('/root\n')) });
+    const odd = [];
+    for (const h of ['/home/../root', 'C:\\Users\\x', '/home/a b', '', '/home/$(x)', '\\\\host\\share']) odd.push(...await wsl.wslClaudeDirs({ ...opts, exec: async a => (a[0] === '-l' ? Buffer.from('Ubuntu\r\n', 'utf16le') : Buffer.from(h + '\n')) }));
+    const n0 = calls.length;
+    const off = await wsl.wslClaudeDirs({ ...opts, env: { PLATYPUS_NO_WSL: '1' } });
+    ok(asRoot.join() === R('Ubuntu') + '\\root\\.claude' && odd.length === 0 && off.length === 0 && calls.length === n0,
+      'SEC-DATA-6: /root solo se è l\'utente predefinito; una HOME strana non si segue; PLATYPUS_NO_WSL=1 non chiama wsl.exe');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

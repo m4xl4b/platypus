@@ -3681,12 +3681,13 @@ const SETTINGS_CHECKS = [
   ['elderEnabled', tr('Il Nonno racconta le lezioni del Libro della bottega')],
   ['fearEnabled', tr('Paura: l\'ufficio mostra le azioni rischiose, e il Nonno arriva quando manca la prudenza')],
   ['bottegaLearn', tr('Il Libro della bottega impara dalle sessioni (dal vivo e dall\'archivio)')],
+  ['wslAllUsers', tr('WSL: segui anche gli altri utenti Linux, root compreso')],
 ];
 const SETTINGS_TEXTS = [
   ['pestName', tr('Nome del collega fastidioso'), 40, tr('Il nome del collega fastidioso')],
   ['hrName', tr('Nome della responsabile HR'), 40, tr('Il nome della responsabile delle risorse umane')],
   ['weatherCity', tr('Città per il meteo'), 40, tr('Serve per ombrelli, sciarpe e pioggia alle finestre. Vuoto = niente meteo.')],
-  ['claudeDirs', tr('Altre cartelle di Claude Code'), 600, tr('Altre installazioni di Claude Code da seguire, per esempio dentro WSL o un altro utente (cartelle .claude, separate da ;). Le distribuzioni WSL accese si trovano da sole.')],
+  ['claudeDirs', tr('Altre cartelle di Claude Code'), 600, tr('Altre installazioni di Claude Code da seguire, per esempio dentro WSL o un altro utente (cartelle .claude, separate da ;). Le distribuzioni WSL accese si trovano da sole: di ognuna si segue l\'utente predefinito.')],
   ['coworkDirs', tr('Cartelle Cowork extra'), 600, tr('Se le sessioni Cowork non compaiono, indica qui la cartella (anche più di una, separate da ;).')],
 ];
 // le opzioni divise per argomento, dalle più importanti; una voce che manca qui finisce in fondo (ALTRO)
@@ -3697,7 +3698,7 @@ const SETTINGS_GROUPS = [
   [tr('LIBRO DELLA BOTTEGA'), ['bottegaLearn', 'elderEnabled']],
   [tr('PAURA E CICATRICI'), ['fearEnabled']],
   [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'energySaving', 'outfits', 'weatherCity']],
-  [tr('LINGUA E CARTELLE'), ['lang', 'claudeDirs', 'coworkDirs']],
+  [tr('LINGUA E CARTELLE'), ['lang', 'claudeDirs', 'wslAllUsers', 'coworkDirs']],
 ];
 function settingRow(k, st) {
   const f = SETTINGS_FIELDS.find(x => x[0] === k), c = SETTINGS_CHECKS.find(x => x[0] === k), tx = SETTINGS_TEXTS.find(x => x[0] === k);

@@ -51,6 +51,7 @@ const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const osint = require('./osint');
 const { watchableDir } = require('./localpath');
+const wsl = require('./wsl');
 const { Stats } = require('./stats');
 const { History } = require('./history');
 const { runRetention } = require('./retention');
@@ -164,23 +165,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // ---- altre installazioni di Claude Code sullo stesso computer: cartelle indicate nelle opzioni
   // o in PLATYPUS_CLAUDE_DIRS, e su Windows le distribuzioni WSL accese (\\wsl.localhost\<distro>\home\<utente>\.claude)
   const extraWatchers = new Map();
-  async function wslClaudeDirs() {
-    // PLATYPUS_NO_WSL=1: le prove isolate (casa temporanea, harness di prestazioni) non leggono le sessioni vere in WSL
-    if (process.platform !== 'win32' || process.env.PLATYPUS_NO_WSL === '1') return [];
-    const out = await new Promise(res => require('child_process').execFile('wsl.exe', ['-l', '--running', '-q'], { timeout: 5000, windowsHide: true, encoding: 'buffer' },
-      (err, buf) => res(err ? '' : Buffer.from(buf).toString('utf16le').replace(/\0/g, ''))));
-    const dirs = [];
-    for (const d of out.split(/\r?\n/).map(x => x.trim()).filter(Boolean)) {
-      for (const root of [`\\\\wsl.localhost\\${d}`, `\\\\wsl$\\${d}`]) {
-        try {
-          for (const u of fs.readdirSync(path.join(root, 'home'))) { const c = path.join(root, 'home', u, '.claude'); if (fs.existsSync(path.join(c, 'projects'))) dirs.push(c); }
-          const r = path.join(root, 'root', '.claude'); if (fs.existsSync(path.join(r, 'projects'))) dirs.push(r);
-          break;
-        } catch {}
-      }
-    }
-    return dirs;
-  }
+  // (src/core/wsl.js; SEC-DATA-6: di base solo l'utente predefinito di ogni distribuzione; PLATYPUS_NO_WSL=1 le salta tutte)
+  const wslClaudeDirs = () => wsl.wslClaudeDirs({ allUsers: !!state.settings.wslAllUsers });
   async function scanExtraClaude() {
     const list = String(state.settings.claudeDirs || '') + ';' + (process.env.PLATYPUS_CLAUDE_DIRS || '');
     // SEC-DATA-3: anche i valori salvati da una versione precedente o messi nell'ambiente: mai una cartella di rete

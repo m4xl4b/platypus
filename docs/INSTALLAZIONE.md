@@ -243,7 +243,7 @@ Un'eccezione: quando nella 2.13 usi *Dimentica questo progetto*, il progetto vie
 
 ### WSL (Claude Code dentro Linux su Windows)
 
-Se lanci Claude Code dentro WSL, i suoi transcript stanno nella distribuzione Linux, non in `%USERPROFILE%\.claude`. Platypus per Windows segue da solo le distribuzioni WSL **accese** (`\\wsl.localhost\<distribuzione>\home\<utente>\.claude`). Gli hook installati dentro WSL però non raggiungono `127.0.0.1` di Windows, a meno di attivare la [rete in modalità mirrored](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking). Senza, l'ufficio funziona leggendo i transcript.
+Se lanci Claude Code dentro WSL, i suoi transcript stanno nella distribuzione Linux, non in `%USERPROFILE%\.claude`. Platypus per Windows segue da solo le distribuzioni WSL **accese** (`\\wsl.localhost\<distribuzione>\home\<utente>\.claude`): di ognuna legge solo la cartella dell'utente predefinito. L'opzione «WSL: segui anche gli altri utenti Linux, root compreso» (spenta di base) legge le cartelle di tutti gli utenti. Gli hook installati dentro WSL però non raggiungono `127.0.0.1` di Windows, a meno di attivare la [rete in modalità mirrored](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking). Senza, l'ufficio funziona leggendo i transcript.
 
 In alternativa puoi avviare Platypus direttamente dentro WSL (`./start.sh`): con WSLg la finestra compare su Windows.
 
