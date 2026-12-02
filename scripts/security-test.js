@@ -170,6 +170,28 @@ async function api(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function data(ok) {
   console.log('sicurezza · dati');
+  // SEC-HTTP-2: l'esportazione dello storico non riscrive file che ci sono già, e non va in rete
+  {
+    const { History } = core('history');
+    const osint = core('osint');
+    const dir = tmpDir('http2');
+    const h = new History({ dir: path.join(dir, 'dati'), backend: 'memory', log: () => {} });
+    const out = path.join(dir, 'fuori');
+    const first = h.exportAll(out);
+    const victim = path.join(out, first.files[0].file);
+    fs.writeFileSync(victim, 'un file che c\'era già\n');
+    let second = '';
+    try { h.exportAll(out); } catch (e) { second = String(e.message); }
+    let direct = '';
+    try { h.store.export(first.files[0].collection, out); } catch (e) { direct = String(e.code || e.message); }
+    ok(first.files.length > 0 && second && /EEXIST/.test(direct) && fs.readFileSync(victim, 'utf8') === 'un file che c\'era già\n',
+      'SEC-HTTP-2: una seconda esportazione nella stessa cartella è rifiutata e i file che c\'erano restano come sono');
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'core', 'index.js'), 'utf8');
+    ok(['\\\\192.0.2.1\\share\\x', '//192.0.2.1/share', '\\\\?\\C:\\x'].every(p => !osint.localPath(p)) && osint.localPath(out) && /j\.action === 'export'[\s\S]{0,400}osint\.localPath\(dir\)/.test(src),
+      'SEC-HTTP-2: una cartella di rete non è una cartella di esportazione');
+    h.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

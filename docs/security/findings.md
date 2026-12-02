@@ -168,7 +168,7 @@ No finding of S3 stopped applying, apart from SEC-XSS-3 (fixed).
 | Description | The export takes an absolute folder from the request and writes fixed-name history files there, overwriting existing ones; UNC paths are accepted. |
 | Proof | Ran: export to a temp folder succeeded; a protected system folder failed only on permissions. |
 | Proposed fix | Export only under the user's Downloads or the data folder (or a folder picked in the shell's dialog); refuse UNC; never overwrite. Effort S. |
-| Treatment / owner / status | fix · loop · confirmed |
+| Treatment / owner / status | fix · loop · **fixed** 2026-12-02: the export refuses network paths and never overwrites an existing file (`wx`). The folder is still the one the user types in the options: the limit to Downloads was not applied, because the per-install token (SEC-HTTP-1) closes the path of the other local user. Test: `scripts/security-test.js` (SEC-HTTP-2) |
 
 #### SEC-SHELL-1 · Tauri attaches to any program answering on the port, and opens a path it sends
 

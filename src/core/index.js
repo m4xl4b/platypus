@@ -632,6 +632,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (j.action === 'export') {
           const dir = typeof j.dir === 'string' && j.dir.trim() ? j.dir.trim().slice(0, 500) : '';
           if (dir && !path.isAbsolute(dir)) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella di esportazione.') });
+          // SEC-HTTP-2: mai in rete (\\host\share: basterebbe provarla per contattare quel computer)
+          if (dir && !osint.localPath(dir)) return json(res, 400, { ok: false, reason: tr('La cartella di esportazione deve stare su questo computer, non in rete.') });
           try { return json(res, 200, { ok: true, ...history.exportAll(dir || undefined) }); }
           catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a esportare lo storico: {error}', { error: e.message }) }); }
         }

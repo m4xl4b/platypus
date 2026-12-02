@@ -8,6 +8,8 @@
   "questo Node.js non ha SQLite: serve la 22.13 o più recente": "this Node.js has no SQLite: 22.13 or newer is needed",
   "Clic per chiudere": "Click to close",
   "Serve un percorso completo per la cartella di esportazione.": "The export folder needs a full path.",
+  "La cartella di esportazione deve stare su questo computer, non in rete.": "The export folder must be on this computer, not on the network.",
+  "in quella cartella c'è già un'esportazione: scegline un'altra, o lascia il campo vuoto": "that folder already holds an export: choose another one, or leave the field empty",
   "Non sono riuscito a esportare lo storico: {error}": "I could not export the history: {error}",
   "Il Libro della demo è finto e non sta nello storico.": "The demo Book is fake and is not in the history.",
   "Toglie dallo storico tutto quello che riguarda questo progetto. Chiede conferma.": "Removes everything about this project from the history. Asks first.",

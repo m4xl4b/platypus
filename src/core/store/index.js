@@ -182,7 +182,7 @@ class Store {
     this.flush();
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${name}.jsonl`);
-    const fd = fs.openSync(file, 'w', 0o600);
+    const fd = fs.openSync(file, 'wx', 0o600); // "wx": mai sopra un file che c'è già (SEC-HTTP-2)
     let count = 0, last = null;
     try {
       for (;;) {

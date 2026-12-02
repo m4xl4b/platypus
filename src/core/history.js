@@ -17,6 +17,7 @@ const { declareCollections } = require('./store/collections');
 const { ProjectKeys } = require('./store/project-key');
 const { importLegacy } = require('./store/legacy');
 const { retentionFromSettings } = require('./retention');
+const { tr } = require('../i18n');
 
 // le copie di sicurezza accanto a platypus.db: prima delle migrazioni, database messi da parte (con -wal e -shm), file della 2.12
 const BACKUP_RE = /^(platypus\.db\.(bak-\d+|broken-[\d-]+)(-wal|-shm)?|legacy-\d{8})$/;
@@ -268,8 +269,10 @@ class History {
       target = base;
       for (let i = 2; fs.existsSync(target); i++) target = `${base}-${i}`;
     }
-    const files = [];
-    for (const c of this.store.info().collections) files.push(this.store.export(c.name, target));
+    const files = [], names = this.store.info().collections.map(c => c.name);
+    // SEC-HTTP-2: un'esportazione non riscrive mai file che ci sono già (lo store li apre comunque con "wx")
+    if (names.some(n => fs.existsSync(path.join(target, n + '.jsonl')))) throw new Error(tr('in quella cartella c\'è già un\'esportazione: scegline un\'altra, o lascia il campo vuoto'));
+    for (const n of names) files.push(this.store.export(n, target));
     return { dir: target, files: files.map(f => ({ collection: f.collection, count: f.count, file: path.basename(f.file) })) };
   }
 
