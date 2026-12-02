@@ -31,10 +31,16 @@ function winMatch(cwd) {
   const name = path.basename(String(cwd).replace(/[\\/]+$/, ''));
   return name ? { name: name.toLowerCase(), path: String(cwd).toLowerCase() } : null;
 }
-const psq = s => "'" + String(s).replace(/'/g, "''") + "'";
+// SEC-CMD-1: il nome e il percorso del progetto non entrano nel testo dello script. PowerShell chiude una stringa
+// tra apici anche con gli apici tipografici (U+2018, U+2019, U+201A, U+201B), che in un nome di cartella sono leciti:
+// i due valori passano nell'ambiente del processo e lo script li legge da lì, come dati.
+const FOCUS_NAME = 'PLATYPUS_FOCUS_NAME', FOCUS_PATH = 'PLATYPUS_FOCUS_PATH';
+function focusEnv(match) {
+  return { ...process.env, [FOCUS_NAME]: match ? match.name : '', [FOCUS_PATH]: match ? match.path : '' };
+}
 
 // risale dal processo di Claude Code fino alla prima finestra visibile (terminale, IDE o app)
-function focusScriptWin(pid, names, match) {
+function focusScriptWin(pid, names) {
   return `
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type @"
@@ -70,8 +76,8 @@ function Focus($h) {
   [AOW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AOW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
   [AOW]::SetForegroundWindow($h) | Out-Null
 }
-$PROJ = ${match ? psq(match.name) : "''"}
-$PROJPATH = ${match ? psq(match.path) : "''"}
+$PROJ = [string]$env:PLATYPUS_FOCUS_NAME
+$PROJPATH = [string]$env:PLATYPUS_FOCUS_PATH
 $TAB = [char]9
 # quanto il titolo di una finestra assomiglia al progetto della sessione (0 = per niente)
 function Score($title) {
@@ -128,9 +134,9 @@ Write-Output "NOTFOUND"
 `;
 }
 
-function run(cmd, args, timeoutMs = 8000) {
+function run(cmd, args, timeoutMs = 8000, env) {
   return new Promise(resolve => {
-    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => resolve({ err, out: String(stdout || '').trim() }));
+    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, ...(env ? { env } : {}) }, (err, stdout) => resolve({ err, out: String(stdout || '').trim() }));
   });
 }
 
@@ -149,7 +155,7 @@ function cmdArgs(prog, dir) {
 async function focusSession({ pid, kind, cwd }) {
   if (process.platform === 'win32') {
     const names = WIN_NAMES[kind] || WIN_NAMES.unknown;
-    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncoded(focusScriptWin(pid, names, winMatch(cwd)))]);
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncoded(focusScriptWin(pid, names))], 8000, focusEnv(winMatch(cwd)));
     if (r.out.startsWith('OK:')) return { ok: true, how: 'window', app: r.out.slice(3) };
     // l'IDE si può sempre richiamare sulla cartella del progetto
     const ide = kind === 'ide' ? cmdArgs('code', cwd) : null;
@@ -329,4 +335,4 @@ function openFolder(cwd) {
   return { ok: true };
 }
 
-module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, cmdArgs, resumeWin };
+module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, focusEnv, winMatch, cmdArgs, resumeWin };

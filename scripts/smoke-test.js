@@ -964,15 +964,13 @@ process.on('exit', code => {
 
   console.log('finestra della sessione (Windows)');
   const osint = require(path.join(ROOT, 'src', 'core', 'osint'));
-  const script = osint.focusScriptWin(1234, ['idea64'], { name: 'dsg', path: 'c:\\users\\x\\dsg' });
-  ok(script.includes("$PROJ = 'dsg'") && script.includes("$PROJPATH = 'c:\\users\\x\\dsg'"), 'il progetto della sessione finisce nello script');
+  // il progetto della sessione arriva allo script dall'ambiente, mai nel testo (SEC-CMD-1; le prove sono in security-test.js)
+  const script = osint.focusScriptWin(1234, ['idea64']);
+  const fenv = osint.focusEnv({ name: 'dsg', path: 'c:\\users\\x\\dsg' });
+  ok(script.includes('$PROJ = [string]$env:PLATYPUS_FOCUS_NAME') && fenv.PLATYPUS_FOCUS_NAME === 'dsg' && fenv.PLATYPUS_FOCUS_PATH === 'c:\\users\\x\\dsg' && !script.includes('dsg'), 'il progetto della sessione arriva allo script dall\'ambiente');
   ok(/\[AOW\]::Windows/.test(script), 'sceglie tra tutte le finestre del processo, non solo la principale');
-  // un apice nel nome della cartella non deve poter chiudere la stringa PowerShell
-  const quoted = osint.focusScriptWin(1, ['x'], { name: "o'brien", path: "c:\\o'brien" });
-  const projLine = quoted.split('\n').find(l => l.startsWith('$PROJ '));
-  ok(projLine === "$PROJ = 'o''brien'", 'apici raddoppiati: ' + projLine);
   // senza cartella valida si torna al comportamento di sempre
-  ok(osint.focusScriptWin(1, ['x'], null).includes("$PROJ = ''"), 'senza progetto non si filtra per titolo');
+  ok(osint.focusEnv(null).PLATYPUS_FOCUS_NAME === '' && script.includes('if (-not $PROJ) { return 0 }'), 'senza progetto non si filtra per titolo');
   // la cartella passata a cmd.exe (per riaprire l'IDE): "&" e "," nel nome non devono diventare comandi
   for (const name of ['R&D', 'x&md,pl-proof']) {
     const dir = path.join(tmp, name);

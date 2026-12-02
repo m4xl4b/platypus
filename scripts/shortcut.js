@@ -10,21 +10,25 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-function psQuote(s) { return "'" + String(s).replace(/'/g, "''") + "'"; }
+// SEC-CMD-4 (come SEC-CMD-1): i percorsi non entrano nel testo dello script. PowerShell chiude una stringa tra apici
+// anche con gli apici tipografici, leciti nel nome di una cartella: i valori passano nell'ambiente e lo script li legge da lì.
+const WIN_SCRIPT = [
+  '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:PLATYPUS_LNK)',
+  '$s.TargetPath = $env:PLATYPUS_LNK_TARGET',
+  '$s.Arguments = $env:PLATYPUS_LNK_ARGS',
+  '$s.WorkingDirectory = $env:PLATYPUS_LNK_DIR',
+  '$s.IconLocation = $env:PLATYPUS_LNK_ICON',
+  '$s.Description = "Platypus"',
+  '$s.Save()',
+].join('; ');
+function windowsEnv({ root, electron, lnk }) {
+  return { PLATYPUS_LNK: lnk, PLATYPUS_LNK_TARGET: electron, PLATYPUS_LNK_ARGS: '"' + root + '"', PLATYPUS_LNK_DIR: root, PLATYPUS_LNK_ICON: path.join(root, 'build', 'icon.ico') + ',0' };
+}
 
 function windows({ root, electron }) {
   const desktop = path.join(os.homedir(), 'Desktop');
   const lnk = path.join(fs.existsSync(desktop) ? desktop : os.homedir(), 'Platypus.lnk');
-  const ps = [
-    '$s = (New-Object -ComObject WScript.Shell).CreateShortcut(' + psQuote(lnk) + ')',
-    '$s.TargetPath = ' + psQuote(electron),
-    '$s.Arguments = ' + psQuote('"' + root + '"'),
-    '$s.WorkingDirectory = ' + psQuote(root),
-    '$s.IconLocation = ' + psQuote(path.join(root, 'build', 'icon.ico') + ',0'),
-    '$s.Description = "Platypus"',
-    '$s.Save()',
-  ].join('; ');
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { encoding: 'utf8' });
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_SCRIPT], { encoding: 'utf8', env: { ...process.env, ...windowsEnv({ root, electron, lnk }) } });
   if (r.status !== 0) return ['Non sono riuscito a creare il collegamento: ' + (r.stderr || r.error || '').toString().trim()];
   return ['Collegamento creato: ' + lnk, 'Al primo avvio l\'app aggiunge anche la voce nel menu Start (serve alle notifiche di Windows).'];
 }
@@ -99,4 +103,4 @@ function install(opts) {
   return linux(opts);
 }
 
-module.exports = { install };
+module.exports = { install, WIN_SCRIPT, windowsEnv };

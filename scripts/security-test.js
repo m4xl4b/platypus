@@ -87,6 +87,43 @@ async function commands(ok) {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // SEC-CMD-1 e SEC-CMD-4: nomi di cartella con apici (anche tipografici) e separatori non diventano PowerShell
+  {
+    const dir = tmpDir('cmd1');
+    const marker = path.join(dir, 'eseguito.txt');
+    // un nome che, messo tra apici nello script, chiuderebbe la stringa e aggiungerebbe un comando (innocuo: crea un file)
+    const evil = n => `x${n}; Set-Content -LiteralPath $env:PL_SEC_MARKER -Value 1; ${n}y`;
+    const QUOTES = ["'", '\u2018', '\u2019', '\u201A', '\u201B'];
+    const script = osint.focusScriptWin(1234, ['Code']);
+    const names = QUOTES.map(evil);
+    const envs = names.map(n => osint.focusEnv({ name: n, path: 'c:\\tmp\\' + n }));
+    ok(names.every(n => !script.includes(n)) && !/Set-Content/.test(script) && script === osint.focusScriptWin(1234, ['Code']) && envs.every((e, i) => e.PLATYPUS_FOCUS_NAME === names[i]),
+      'SEC-CMD-1: il nome e il percorso del progetto non entrano nel testo dello script: passano nell\'ambiente');
+    const shortcut = require('./shortcut');
+    const senv = shortcut.windowsEnv({ root: path.join(dir, evil('\u2019')), electron: 'C:\\x\\electron.exe', lnk: path.join(dir, 'P.lnk') });
+    ok(!/[\u2018\u2019\u201A\u201B]/.test(shortcut.WIN_SCRIPT) && !shortcut.WIN_SCRIPT.includes(dir) && senv.PLATYPUS_LNK_DIR.includes('\u2019'),
+      'SEC-CMD-4: anche lo script del collegamento legge i percorsi dall\'ambiente');
+    if (process.platform === 'win32') {
+      // solo le due righe che leggono i valori, come nello script vero, più una che li riscrive: nessuna finestra toccata
+      const lines = script.split('\n').filter(l => /^\$PROJ(PATH)? = /.test(l));
+      const ps = lines.join('\n') + '\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\nWrite-Output ($PROJ + [char]9 + $PROJPATH)\n';
+      let leaked = 0, same = 0;
+      for (let i = 0; i < names.length; i++) {
+        const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
+          { encoding: 'utf8', windowsHide: true, env: { ...envs[i], PL_SEC_MARKER: marker } });
+        if (fs.existsSync(marker)) { leaked++; fs.rmSync(marker, { force: true }); }
+        if (String(r.stdout).trim() === names[i] + '\t' + 'c:\\tmp\\' + names[i]) same++;
+      }
+      // il controllo: lo stesso nome tra apici nel testo, come faceva psq(), esegue il comando
+      const old = "$PROJ = '" + names[2].replace(/'/g, "''") + "'\n";
+      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(old, 'utf16le').toString('base64')],
+        { encoding: 'utf8', windowsHide: true, env: { ...process.env, PL_SEC_MARKER: marker } });
+      const before = fs.existsSync(marker);
+      ok(lines.length === 2 && !leaked && same === names.length && before,
+        `SEC-CMD-1: PowerShell riceve i ${names.length} nomi come dati (${same} uguali, ${leaked} eseguiti; con gli apici nel testo, come prima: ${before ? 'eseguito' : 'non eseguito'})`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
