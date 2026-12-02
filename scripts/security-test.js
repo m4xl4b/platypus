@@ -1069,6 +1069,18 @@ async function shells(ok) {
     ok(!raw.length && guarded.length >= 10 && /win\.webContents\.on\('will-redirect', stay\)/.test(main) && /win\.webContents\.on\('will-navigate', stay\)/.test(main),
       'SEC-SHELL-2: in Electron ogni gestore IPC passa dal controllo del mittente (' + guarded.length + '), e will-redirect ha la stessa regola di will-navigate' + (raw.length ? ' (senza controllo: ' + raw.join(', ') + ')' : ''));
   }
+  // SEC-SHELL-5: una posizione salvata strana (config.json scritto a mano) non arriva a new BrowserWindow
+  {
+    const { fitBounds } = require(path.join(ROOT, 'src', 'bounds'));
+    const one = [{ x: 0, y: 0, width: 1920, height: 1160 }];
+    const weird = [{ width: 'abc', height: {}, x: '10', y: null }, { width: -5, height: 0, x: NaN, y: Infinity }, { width: [800], height: true }, 'testo', null, [1, 2], { width: 1e400, height: 600.6, x: 100.4, y: 50 }];
+    const out = weird.map(w => fitBounds(w, one));
+    const fine = b => Object.entries(b).every(([k, v]) => ['x', 'y', 'width', 'height'].includes(k) && Number.isFinite(v)) && (b.width === undefined || b.width > 0) && (b.height === undefined || b.height > 0);
+    ok(out.every(fine) && JSON.stringify(out[0]) === '{}' && JSON.stringify(out[6]) === '{"x":100,"y":50,"height":601}',
+      'SEC-SHELL-5: della posizione salvata restano solo numeri finiti e misure positive → ' + JSON.stringify(out));
+    const rs = read('shells', 'tauri', 'src-tauri', 'src', 'main.rs') + read('shells', 'tauri', 'src-tauri', 'src', 'office.rs');
+    ok(!/serde_json::Value[^\n]*bounds/.test(rs), 'SEC-SHELL-5: Tauri legge la posizione con tipi fissi, non da un JSON qualunque');
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
