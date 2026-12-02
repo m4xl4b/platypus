@@ -922,7 +922,9 @@ async function data(ok) {
     const { cmdShape } = core('search');
     const { History } = core('history');
     const SECRETS = { 'vault login hvs.CAESIJx7Kq2mPz9TfWb4Ld8Ry': 'vault login', 'npm login a1b2c3d4e5f60718293a4b5c6d7e8f90': 'npm login', 'gh auth 0123456789abcdef0123456789abcdef01234567 poi': 'gh auth',
-      'tool sk-ant-abcdefghijklmnop12': 'tool', 'mail mario.rossi@example.org subito': 'mail', 'curl token:hunter2 x': 'curl', 'run Bearer abcdefgh x': 'run Bearer' };
+      'tool sk-ant-abcdefghijklmnop12': 'tool', 'mail mario.rossi@example.org subito': 'mail', 'curl token:hunter2 x': 'curl', 'run Bearer abcdefgh x': 'run Bearer',
+      // secondo giro del verificatore (B6): segreti corti o senza cifre, dopo una parola da credenziali o come parola di un client
+      'vault login Tr0ub4dor3xyz': 'vault login', 'mysql root hunter2': 'mysql', 'psql admin s3cret': 'psql', 'tool auth abcdef': 'tool auth', 'echo password hunter2': 'echo password', 'sshpass pippo ssh': 'sshpass' };
     const bad = Object.entries(SECRETS).filter(([c, w]) => cmdShape(c) !== w).map(([c]) => cmdShape(c));
     // le forme di tutti i giorni restano quelle (altre sono fissate in unit-store.js)
     const SAME = ['npm run test:e2e', 'git commit', 'docker compose up', 'python3 manage.py migrate', 'x86_64-w64-mingw32-gcc main.c', 'npm run build:production-win', 'node scripts/x.js'];

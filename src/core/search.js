@@ -18,6 +18,11 @@ const SECRET_LEN = 20;  // da qui in su una parola con lettere e cifre insieme s
 
 const { scrub } = require('./store/privacy');
 
+// Dopo queste parole viene un segreto o un utente, anche corto e senza cifre ("vault login Tr0ub4dor", "auth token abc"):
+// la forma si ferma lì. E questi programmi prendono utente e password come parole: di loro resta solo il nome (SEC-DATA-1)
+const CRED_WORD = /^(login|logon|signin|auth|authenticate|token|tokens|password|passwd|pass|secret|secrets|key|apikey|api-key|credential|credentials|unlock|decrypt)$/i;
+const CRED_PROG = /^(mysql|mariadb|psql|pg_dump|mongo|mongosh|redis-cli|sshpass|htpasswd|smbclient|ftp|sqlcmd|mssql-cli|curl|wget)$/i;
+
 // La forma di un comando, quella che resta nello storico: le prime parole semplici (lettere, cifre, . _ : @ + -), fino
 // al primo flag, percorso o valore, al massimo 4. "npm run test:e2e" resta così; "mysql -u root -phunter2" diventa
 // "mysql"; "git commit -m '…'" diventa "git commit". Basta per cercare, e una password non ci arriva.
@@ -33,7 +38,7 @@ function cmdShape(core) {
     const shape = out.concat(w).join(' ');
     if (scrub(shape) !== shape) break;
     out.push(w);
-    if (out.length >= 4) break;
+    if (out.length >= 4 || CRED_WORD.test(w) || (out.length === 1 && CRED_PROG.test(w.replace(/^.*\//, '')))) break;
   }
   return out.join(' ');
 }
