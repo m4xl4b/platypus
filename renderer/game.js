@@ -72,7 +72,7 @@ function R(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.
 function panelHead(titleHtml, close = true) {
   return '<header class="phead">' + titleHtml + (close ? `<button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>` : '') + '</header>';
 }
-function esc(s) { return String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m])); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
 function p2(n) { return String(n).padStart(2, '0'); }
 function agentName(a) {
   if (!a) return '';

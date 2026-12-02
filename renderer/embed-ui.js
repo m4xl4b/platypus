@@ -3,7 +3,7 @@
 // embedOptionsHtml(st), embedOptionsBind(box) e embedOptionsCollect(box, body).
 (function () {
   'use strict';
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const ENGINES = () => [['auto', tr('Automatico: Ollama, poi ONNX, poi lessicale')], ['tfidf', tr('Solo lessicale (TF-IDF)')], ['ollama', tr('Ollama (su questo computer)')], ['onnx', tr('Modello ONNX facoltativo')]];
   const STATES = () => ({ ready: tr('pronto'), 'not-found': tr('non trovato'), 'not-installed': tr('non installato'), error: tr('errore'), unknown: tr('non ancora controllato') });
   const NAMES = () => ({ tfidf: tr('Lessicale (TF-IDF)'), ollama: 'Ollama', onnx: 'ONNX' });

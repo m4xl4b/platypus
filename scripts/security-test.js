@@ -973,6 +973,31 @@ async function shells(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function page(ok) {
   console.log('sicurezza · pagina');
+  const vm = require('vm');
+  const RDIR = path.join(ROOT, 'renderer');
+
+  // ---- SEC-XSS-2: ogni copia di esc() nella pagina protegge anche l'apice
+  {
+    const DEF = /^\s*(?:const esc = s =>|function esc\(s\))/; // le copie sono tutte di una riga
+    const files = fs.readdirSync(RDIR).filter(f => f.endsWith('.js')).sort();
+    const copies = [], bad = [], stray = [];
+    for (const f of files) {
+      const lines = fs.readFileSync(path.join(RDIR, f), 'utf8').split(/\r?\n/);
+      // un file che fa &lt; per conto suo, fuori da esc(), va guardato a mano
+      if (lines.some(l => /['"]&(?:lt|amp|quot);['"]/.test(l) && !DEF.test(l))) stray.push(f);
+      for (const d of lines.filter(l => DEF.test(l))) {
+        copies.push(f);
+        let esc = null;
+        try { esc = vm.runInNewContext('(function () { ' + d.trim() + '; return esc; })()', {}); } catch { /* resta null */ }
+        const out = esc ? esc('a\'b"c<d>e&f') : '';
+        if (out !== 'a&#39;b&quot;c&lt;d&gt;e&amp;f' || esc(null) !== '' || esc(7) !== '7') bad.push(f + ' → ' + out);
+      }
+    }
+    const WANT = ['bottega.js', 'embed-ui.js', 'game.js', 'guide.js', 'report.js', 'store-ui.js', 'teams.js', 'worldmap.js'];
+    ok(copies.join() === WANT.join() && !stray.length,
+      `SEC-XSS-2: le copie di esc() nella pagina sono le ${WANT.length} note, una per file, e nessun file protegge l'HTML in un altro modo (${copies.length} trovate${stray.length ? '; da guardare: ' + stray.join(', ') : ''})`);
+    ok(copies.length > 0 && !bad.length, 'SEC-XSS-2: ogni copia di esc() protegge & < > " e anche l\'apice (&#39;)' + (bad.length ? ' · no: ' + bad.join(' | ') : ''));
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

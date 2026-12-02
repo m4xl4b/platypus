@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const URLQ = new URLSearchParams(location.search);
   const kbd = (...keys) => keys.map(k => '<kbd>' + esc(k) + '</kbd>').join(' ');
   const mini = () => document.body.classList.contains('widget');

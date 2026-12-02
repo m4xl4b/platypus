@@ -4,7 +4,7 @@
 // "Dimentica" anche dal Libro: storeForgetConfirm(name, info) dà il testo della conferma, uguale nei due posti.
 (function () {
   'use strict';
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const size = n => (n == null ? '—' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
   const NAMES = () => ({ projects: tr('progetti'), lessons: tr('lezioni'), steps: tr('passi'), sessions: tr('sessioni'), feedback: tr('messaggi agli agenti'), experiments: tr('esperimenti'), risks: tr('azioni rischiose'), daily: tr('statistiche') });
   const FIELDS = () => [
