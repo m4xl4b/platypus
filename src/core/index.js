@@ -769,9 +769,13 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // programma senza gettone, in ascolto su un'altra porta, non può girare il saluto a questo motore e tenersi la sessione
   const listenPort = () => { const a = server && server.address(); return (a && a.port) || port; };
   function hello(n) {
+    // i numeri scaduti lasciano il posto; quelli ancora buoni no: se cadesse il più vecchio, chiunque con 64 richieste
+    // farebbe fallire il saluto di un altro. Da pieno non si dà un numero (429) finché uno non scade o non viene usato
+    const now = Date.now();
+    for (const [k, until] of hellos) if (until < now) hellos.delete(k);
+    if (hellos.size >= MAX_HELLOS) return null;
     const nonce = crypto.randomBytes(16).toString('hex');
-    hellos.set(nonce, Date.now() + HELLO_MS);
-    while (hellos.size > MAX_HELLOS) hellos.delete(hellos.keys().next().value);
+    hellos.set(nonce, now + HELLO_MS);
     return { app: 'platypus', proof: secret.hmac(token, 'engine:' + listenPort() + ':' + n), nonce };
   }
   function redeemHello(j) {
@@ -813,7 +817,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     // il saluto (secret.js): non vuole una sessione, serve a chiederla
     if (url.pathname === '/api/hello' && req.method === 'GET') {
       const n = url.searchParams.get('n') || '';
-      return /^[0-9a-f]{32}$/.test(n) ? json(res, 200, hello(n)) : json(res, 400, { error: 'n' });
+      if (!/^[0-9a-f]{32}$/.test(n)) return json(res, 400, { error: 'n' });
+      const h = hello(n);
+      return h ? json(res, 200, h) : json(res, 429, { error: 'busy' });
     }
     // tutto il resto dell'API e i due stream: solo con una sessione (pagine, file e hook no: gli hook hanno la loro strada)
     {

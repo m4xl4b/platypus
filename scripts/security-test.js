@@ -741,10 +741,22 @@ async function api(ok) {
         let last = '';
         for (let i = 0; i < 64; i++) last = engine.newSession();
         const firstGone = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': first })).status, lastOk = (await call(port, '/api/settings', 'GET', undefined, { 'X-Platypus-Session': last })).status;
+        ok(firstOk === 200 && firstGone === 401 && lastOk === 200, `SEC-HTTP-1: al massimo 64 sessioni, le più vecchie cadono (${firstOk} ${firstGone} ${lastOk})`);
+        // i saluti in attesa: al massimo 64, ma chi ne manda tanti non butta fuori quello di un altro (prima cadeva il più
+        // vecchio: bastavano 64 richieste di chiunque per far fallire il saluto dell'utente). Pieno → 429, senza numero
         const early = J(await call(port, '/api/hello?n=' + n));
-        for (let i = 0; i < 64; i++) await call(port, '/api/hello?n=' + n);
-        const earlyGone = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: early.nonce, proof: hmac(token, 'client:' + port + ':' + early.nonce) }));
-        ok(firstOk === 200 && firstGone === 401 && lastOk === 200 && earlyGone.status === 401, `SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa, i più vecchi cadono (${firstOk} ${firstGone} ${lastOk} ${earlyGone.status})`);
+        const flood = [];
+        for (let i = 0; i < 70; i++) flood.push(await call(port, '/api/hello?n=' + n));
+        const full = flood.filter(r => r.status === 429), given = flood.filter(r => r.status === 200).length;
+        const earlyStill = await call(port, '/api/session', 'POST', JSON.stringify({ nonce: early.nonce, proof: hmac(token, 'client:' + port + ':' + early.nonce) }));
+        const afterOne = await call(port, '/api/hello?n=' + n); // un posto si è liberato
+        const stillFull = await call(port, '/api/hello?n=' + n);
+        // passati i 30 secondi i numeri scaduti lasciano il posto (l'orologio si sposta solo per questa richiesta)
+        const realNow = Date.now;
+        let later = { status: 0 };
+        try { Date.now = () => realNow() + 31000; later = await call(port, '/api/hello?n=' + n); } finally { Date.now = realNow; }
+        ok(full.length >= 6 && given <= 64 && full.every(r => !/nonce|proof/.test(r.body)) && earlyStill.status === 200 && afterOne.status === 200 && stillFull.status === 429 && later.status === 200,
+          `SEC-HTTP-1: al massimo 64 saluti in attesa; da pieno il saluto risponde 429 e nessun numero in attesa cade prima dei suoi 30 secondi (dati ${given}, rifiutati ${full.length}; il primo vale ancora: ${earlyStill.status}; poi ${afterOne.status} ${stillFull.status}; dopo 30 s: ${later.status})`);
       } else ok(false, 'SEC-HTTP-1: al massimo 64 sessioni e 64 saluti in attesa (manca newSession)');
 
       // ---- il gettone non esce mai: né nello stato, né nelle risposte, né nelle opzioni, né nelle pagine
