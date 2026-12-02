@@ -4,6 +4,75 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.17.0: one hand
+
+Platypus grew one piece at a time: the office, the map, the Book, Grandpa, the options. 2.17 looks at all of it with a fresh eye and gives it one hand. The office is the same 80s pixel-art office; it is tidier, easier to read and easier to find your way in. A team of reviewers went through 54 screens in two languages and four window sizes, and what they found is fixed here.
+
+- **One look.** Every colour now comes from the same sixteen, plus three dark tints for the backgrounds (the wood, the weave and the sky keep a few of their own). The pixel font is used only at 8 and 16 px, where it is sharp; running text is larger; nothing is smaller than 8 px. "finito" no longer reads "fnito": the text font was joining "fi" and "ff".
+- **One family of panels.** The map, the Book, the options, the help, the agent card, TEAMS and the archive share one frame, one title row, one real close button of 24 px, one kind of tab and one kind of button. Each keeps its own colour, as before: green for the map, brown for the Book, pink for the help.
+- **Desk lamps.** A pool of light around each occupied desk and a glow from the monitors: you see them when the office dims its lights in the evening. They cost nothing measurable.
+- **A title bar that fits.** In a narrow window the counters and the buttons that do not fit leave whole, never cut in half, and the window buttons stay reachable down to 380 px. The lobby board uses the whole width of a wide window and no longer scrolls sideways.
+- **A guided tour on first start**: five steps (floors and characters, permissions, the map and where the bubble is, the Book, the buttons of the title bar with their keys). You can skip it, and start it again from **?**, from the options or from the empty lobby.
+- **The help says everything**: every key, and what the signs mean (stamps, sweat, scars, outfits, age and capes, Grandpa, the cat, HR, the pest).
+- **The map of reality is easier to find and to read.** A **MAP** button on the floor's notice board, next to BOOK and TEAMS. The four views have plain names, with the old ones underneath and a line that says what each is for: **WHERE IT WORKS** (territory and trajectory), **WHAT'S ON ITS MIND** (bubble and north star), **IS IT TRUE?** (map versus territory), **SURPRISES**.
+- **A permission you can always answer.** The balloon that asks stays inside the view. When the agent is out of sight or on another floor, a strip says how many are waiting and takes you there. From the keyboard: **Y** yes, **E** always, **N** no. Under ALWAYS a line says what it means: Claude Code decides what "always" covers, not Platypus (the old "for this session" was not exact). The long explanation of a risk is cut to three lines, and each level has its own mark (**!**, **!!**, **!!!**) besides its colour.
+- **Hooks from the window.** HOOK ON / OFF is visible in narrower windows too, and a click on it explains what the hooks are and how to connect them. The empty lobby says it as well.
+- **Options**: a title that stays in place, a "go to section" list, checkboxes drawn in pixels, selects that are no longer cut.
+- **Mini mode.** Leaving it puts the window back exactly as it was, maximised included, in both shells; in Electron the window no longer grows by a couple of pixels at every round trip (or every time it is moved) on a display scaled to 125%. The strip shows who waits first, the action before the name, how many are waiting and how many more do not fit.
+- **The cat has a life.** It used to leave the creative room only for an agent that was stuck or kept failing, so in real sessions it looked asleep for ever. Now every few minutes it wakes, walks to someone's desk, stays a little and goes back to sleep. Agents in trouble still come first, and it turns back if the trouble ends while it walks.
+- **Weather on battery too.** Rain, snow, sun and moving clouds stay at the windows in energy saving, at a slower pace. Confetti and the other decorations still rest.
+- **For keyboard and screen reader.** A visible focus ring; focus goes into a panel when it opens and back when it closes; the rows of the lobby board, the search and the mini strip can be opened with Enter; **[** and **]** (or **,** and **.**, easier on an Italian keyboard) move between tabs and views; a new permission request is announced; text contrast is at least 4.5:1. If the system asks for reduced motion, blinking and decorations stop and the office draws at 15 frames per second.
+- **English and Italian.** Engine errors are said in the language of the office and say what to do ("Ollama is not answering: start it…"), singular and plural agree, the English uses one name for each thing.
+- **Smaller fixes**: the ticker forgets the demo's lines when the demo stops; the lobby tabs open again after going back and forth; the archive has its tiles; the empty states say what to do.
+- **Security**: the pages no longer allow inline styles (`style-src 'self'` in the content security policy; SEC-XSS-3 of the security review).
+- **For developers:**
+  - colours, sizes, spacing and durations live in `renderer/tokens.css` and `renderer/palette.js`; `npm test` fails on a colour written elsewhere, on an inline style, and if a font loses the Italian accented capitals;
+  - `node scripts/tour.js` takes the office through 54 states with the demo and photographs each in four sizes and two languages, with a contact sheet (`--only`, `--day`, `--root` for another worktree);
+  - `npm test` now runs the real cat on a fake floor, the mini-mode bounds on a fake window and the header of the content security policy; a test run alone can no longer end early and look green; `PLATYPUS_TEST_PORT` chooses the port of the tests;
+  - the review's findings are in `docs/plans/2.17-visual-findings.md`, with before-and-after pictures in `docs/review/2.17/`.
+
+**What changes in what you were used to**: the mini strip shows three rows instead of four (plus the counts); the lobby title is above the tabs; the options panel is wider; the numbers on the board are aligned to the left; the dark corners of the CRT effect are gone (the scanlines stay); done items on the whiteboard are grey; the map views have new names.
+
+## 2.16.0: lighter
+
+A pixel-art office should not keep a computer busy. 2.16 adds almost nothing you can see: it does the same with much less. The office now uses a fraction of the CPU it used, a little less memory, and a tenth of the traffic between the engine and the window; and a new energy-saving mode lightens it further in mini mode and on battery.
+
+- **The office draws only when something changes.** On a floor where nobody moves, it draws again only when the next step of an animation is due, and pauses in between instead of redrawing the same picture at every refresh of the display.
+- **About 60 frames per second on fast displays.** The office and the map of reality used to draw at every refresh of the display, up to 240 times per second; now about 60 (a little more on 144 and 165 Hz displays, unchanged at 100 Hz or less). Characters walk at the same speed. The rotation of the map's cube and bubble and the sway of the confetti were tied to the display and ran up to four times faster on fast displays; they now run at the same speed everywhere, the one of a 60 Hz display.
+- **The map of reality, the Book and mini mode cost much less.** The office is no longer drawn under the open map or while mini mode hides it (the thin border around the map is redrawn once per second). In the map, only the rotating cube and bubble draw at every frame; the other charts redraw when something in them changes, or once per second.
+- **Rain and snow at 10 frames per second** (Max's choice), falling at the same speed; a rainy floor no longer redraws at every frame. The storm flash lasts 100 ms instead of 90.
+- **Beside the Book or the TEAMS panel, the office redraws once per second** (Max's choice). It goes back to the full rate for one second when the mouse moves over it, at once after a resize or a change of floor, and when the panel closes.
+- **The engine sends only what changed.** The window gets the whole state once, when it connects, and then only the differences, instead of the whole state about twice per second: the traffic with the busy demo goes from 82.5 to about 8 KB/s. With no window connected, nothing is prepared at all.
+- **The transcript watcher no longer re-reads everything.** It used to re-read the details of every subagent it ever followed every 2.5 seconds and re-list every session folder every 4: with thousands of old sessions on disk this could take more than 10% of one core and stall the engine for a quarter of a second each time. Now it reads only what can have changed (in a test with 3000 old sessions, 10–14% → 2.5–5.6% of one core, stalls 236–270 → 22–26 ms). One case is slower, accepted by Max: an old session resumed without the live session list (old Claude Code, WSL, a second Claude folder), when the system misses the file's change notification, can take up to 30 seconds to appear instead of about 2. Recent Claude Code writes the live list, and then the session appears within 5 seconds.
+- **The Stop hook answers faster.** Before judging a turn, the feedback hook read every followed transcript; now it reads only its own session: about 1 ms instead of 11–100 ms, depending on how many files are followed. In a second Claude folder and in Cowork it now also judges the turn on its very last lines, even when the file watcher is late.
+- **Energy saving**, in OPT → OFFICE LIFE → *Energy saving*: *Automatic* (the default), *On* or *Off*. When on, the office draws at most 15 frames per second; no weather at the windows; no confetti (the banner, the raised arms and the sound stay); the decorative animations stand still (cable packets, clouds, stars and city lights at night, blinks, coffee steam, sparkles, the Christmas-tree lights); everything that tells you something still moves (people, status, monitors, balloons, alerts, boards, the elevator). The map of reality updates every 6 seconds instead of 2 and draws at most 15 frames per second. *Automatic* turns it on in mini mode and, when the system reports it, on battery (Electron on every system, the Tauri shell on Windows only). With the busy demo it takes the CPU down again by about 40% (47.7 → 27.1% of one core).
+- **Mini mode fixes.** In the Tauri shell, entering mini mode no longer freezes the window (it had locked up since 2.12). In both shells, the maximise button on the mini strip now brings back the full office, not only the full window.
+- **For developers:**
+  - `npm run perf` measures the window on fixed scenarios (idle, busy, map, mind, book, hidden, widget, energy, energy-busy, soak, or the engine alone), with a fixed seed, 3 runs and the median: memory and CPU per process, frames, SSE traffic, event loop, first paint. It runs in isolation (its own port, data folder and temporary home) and writes a JSON file and a markdown table. See the Performance section of [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#performance);
+  - `npm test` now includes a budget: the engine runs the busy demo for 60 seconds and fails on a state, traffic, memory or event-loop delay well above today's. It takes about 70 s instead of 40;
+  - the CI has a `perf` job on Windows that runs the busy scenario, saves the tables and compares them with `docs/plans/perf-reference.json`; for now it only warns, until the reference has numbers from GitHub's machines;
+  - `/events` sends the whole state on connection and then `patch` events; `src/core/state-patch.js` (served as `/state-patch.js`) applies them;
+  - `PLATYPUS_NO_WSL=1` skips the WSL sessions, and with `PLATYPUS_DATA_DIR` set Electron no longer rewrites the Start-menu shortcut, so isolated runs leave the real ones alone.
+
+**Before and after**, measured with `npm run perf` on the same Windows laptop (Ryzen 9 9955HX, 240 Hz display), Electron, the demo with a fixed seed, 3 runs, median. CPU is in % of one core for the whole app (engine, window, GPU), so above 100% it uses more than one core.
+
+| | 2.15 | 2.16 |
+|---|---|---|
+| CPU, window still, nothing moving | 84.0% | 9.0% |
+| CPU, busy demo | 137.1% | 47.7% |
+| CPU, map of reality open | 167.2% | 34.4% |
+| CPU, Book open | 140.5% | 22.5% |
+| CPU, mini mode | 79.2% | 8.6% |
+| CPU, minimised | 6.8% | 6.7% |
+| Traffic engine → window, busy demo | 82.5 KB/s | 8.4 KB/s |
+| Memory, busy demo | 576.5 MB | 534.5 MB |
+
+- **What was not reached, or not measured:**
+  - **Memory went down less than hoped.** An empty Electron window already takes about 350 MB, and most of what Platypus adds is the browser engine's own memory for drawing, not Platypus's data (a few MB); the target was revised from −12% to −5%.
+  - **With nothing moving**, the window and its GPU process still take a few % of one core on a 240 Hz display, about 7.5%; the 5% target is met only with energy saving on (4.3%). Minimised it is 4.5% instead of the 4% hoped for: the GPU process alone keeps about 2–3%, whatever the page does.
+  - **Memory over a long session** was not measured: the 30-minute test that would show slow growth was postponed.
+  - The Tauri shell uses the same page and engine, so the same changes apply; it was measured once with the busy demo, with a simpler method than the table's: 38.9% CPU, 638 MB (indicative only). Energy saving in Tauri has not been tried on battery yet.
+
 ## 2.15.0: the interruption
 
 2.14 taught Platypus to see the actions that are hard to undo and to warn about them. 2.15 lets it stop the hand, if you want, project by project.

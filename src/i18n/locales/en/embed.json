@@ -13,7 +13,7 @@
   "significato: prova della demo (sinonimi)": "meaning: demo test (synonyms)",
   "significato: {source} · {model}": "meaning: {source} · {model}",
   "MOTORE DEL SIGNIFICATO": "MEANING ENGINE",
-  "Come la bolla e la stella polare misurano di che cosa parla un agente. Il lessicale confronta le parole; un modello neurale capisce anche i sinonimi («login» e «autenticazione»). I testi restano sul computer.": "How the bubble and the north star measure what an agent is talking about. Lexical compares words; a neural model also understands synonyms (\"login\" and \"authentication\"). The texts stay on the computer.",
+  "Come la bolla e la stella polare misurano di che cosa parla un agente. Il lessicale confronta le parole; un modello neurale capisce anche i sinonimi («login» e «autenticazione»). I testi restano sul computer.": "How the context bubble and the north star measure what an agent is talking about. Lexical compares words; a neural model also understands synonyms (\"login\" and \"authentication\"). The texts stay on the computer.",
   "Fonte dei vettori": "Vector source",
   "Prova della demo": "Demo test",
   "Vuoto: il primo modello di embedding presente in Ollama, preferendo i multilingue.": "Empty: the first embedding model found in Ollama, multilingual ones first.",
@@ -33,5 +33,16 @@
   "affino…": "refining…",
   "fonte cambiata: si riparte": "source changed: starting again",
   "Sistema il login: gli utenti non riescono più a entrare": "Fix the login: users can no longer get in",
-  "non calibrato: in automatico non si usa, e scelto a mano non giudica la deriva": "not calibrated: automatic mode skips it, and chosen by hand it does not judge drift"
+  "non calibrato: in automatico non si usa, e scelto a mano non giudica la deriva": "not calibrated: automatic mode skips it, and chosen by hand it does not judge drift",
+  "Il modello ONNX non è installato: è facoltativo, si aggiunge con il comando indicato.": "The ONNX model is not installed: it is optional, add it with the command shown.",
+  "Il modello ONNX ci mette troppo a rispondere: riprova tra poco.": "The ONNX model is taking too long to answer: try again shortly.",
+  "Errore del modello ONNX: {error}": "ONNX model error: {error}",
+  "L'indirizzo di Ollama deve essere di questo computer (127.0.0.1, ::1 o localhost): correggilo qui sopra.": "The Ollama address must be on this computer (127.0.0.1, ::1 or localhost): correct it above.",
+  "Ollama risponde, ma non ha nessun modello di embedding: scaricane uno con il comando indicato.": "Ollama answers, but it has no embedding model: download one with the command shown.",
+  "Ollama risponde, ma il modello manca: scaricalo con il comando indicato, o scegline un altro qui sopra.": "Ollama answers, but the model is missing: download it with the command shown, or choose another one above.",
+  "Ollama non ha risposto in tempo: forse sta ancora caricando il modello. Aspetta un momento e riapri le opzioni.": "Ollama did not answer in time: it may still be loading the model. Wait a moment and open the options again.",
+  "Ollama non risponde: avvialo (apri l'app Ollama, o lancia «ollama serve») e controlla l'indirizzo qui sopra.": "Ollama is not answering: start it (open the Ollama app, or run “ollama serve”) and check the address above.",
+  "A questo indirizzo risponde qualcosa che non sembra Ollama: controlla l'indirizzo qui sopra.": "Something answers at this address, but it does not look like Ollama: check the address above.",
+  "Fonte sospesa per qualche minuto dopo tre errori di fila.": "Source suspended for a few minutes after three errors in a row.",
+  "Errore di Ollama: {error}": "Ollama error: {error}"
 }

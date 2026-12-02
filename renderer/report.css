@@ -1,0 +1,52 @@
+/* pagina del report giornaliero (report.html): gli stessi pezzi dell'ufficio (pulsante, etichette, riquadri) con i token di tokens.css */
+@font-face { font-family: 'PS2P'; src: url('fonts/PressStart2P.woff2') format('woff2'); }
+@font-face { font-family: 'VT'; src: url('fonts/VT323.woff2') format('woff2'); }
+* { box-sizing: border-box; scrollbar-color: var(--lav) var(--black); }
+/* VT323 fonde «fi» e «ff» in un segno solo, e «finito» si leggeva «fnito» (UI-LOOK-F1): niente legature, da nessuna
+   parte. Per tutti gli elementi e non solo per body: i pulsanti e i campi non ereditano le varianti del carattere. */
+*, ::before, ::after { font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'VT', monospace; font-size: var(--fs-20); line-height: 24px; }
+b, i, th, h1, h2, h3 { font-weight: normal; font-style: normal; }
+:focus-visible { outline: var(--focus); outline-offset: var(--sp-2); }
+main { max-width: 980px; margin: 0 auto; padding: var(--sp-16) var(--sp-16) var(--sp-40); }
+/* il titolo: la striscia rosa di un pannello dell'ufficio */
+h1 { font-family: 'PS2P'; font-size: var(--fs-16); line-height: 24px; color: var(--black); background: var(--pink); margin: 0 0 var(--sp-8); padding: var(--sp-8) var(--sp-16); box-shadow: var(--sh-panel); }
+h2 { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--yellow); margin: var(--sp-32) 0 var(--sp-8); padding-bottom: var(--sp-4); border-bottom: var(--bw-2) solid var(--bg2); }
+.bar { display: flex; gap: var(--sp-8); align-items: center; flex-wrap: wrap; margin: var(--sp-16) 0; }
+button, input[type=date] {
+  font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; height: var(--hit); color: var(--ink); background: var(--bg2); border: 0; border-radius: 0;
+  padding: 0 var(--sp-8); cursor: pointer; box-shadow: var(--bevel);
+}
+button:hover { color: var(--yellow); }
+input[type=date] { color-scheme: dark; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr)); gap: var(--sp-8); }
+.tile, .honor { background: var(--bg1); border: var(--bw-2) solid var(--bg2); padding: var(--sp-8); }
+.tile b { display: block; font-family: 'PS2P'; font-size: var(--fs-16); line-height: 24px; color: var(--yellow); }
+.tile span { color: var(--dim); }
+table { width: 100%; border-collapse: collapse; }
+th { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; color: var(--dim); text-align: left; padding: var(--sp-8); border-bottom: var(--bw-2) solid var(--bg2); }
+td { padding: var(--sp-4) var(--sp-8); border-bottom: var(--bw-2) solid var(--bg1); }
+td.n { color: var(--yellow); }
+.tag { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; padding: var(--sp-2) var(--sp-4); border: var(--bw-2) solid currentColor; }
+.tag.w-cowork { color: var(--yellow); } .tag.w-code { color: var(--green); }
+.rel { padding: 0; }
+.rel li { margin: var(--sp-4) 0; list-style: none; }
+.rel i { display: inline-block; font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; padding: var(--sp-4); color: var(--black); margin-right: var(--sp-8); vertical-align: 2px; }
+.k-commit, .k-tests { background: var(--green); } .k-pr { background: var(--blue); } .k-merge { background: var(--pink); } .k-tag { background: var(--yellow); } .k-push { background: var(--lav); } .k-scar { background: var(--red); }
+a { color: var(--blue); }
+code { font-family: 'VT', monospace; color: var(--blue); }
+.honors { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-8); }
+.honor { border-color: var(--yellow); }
+.honor h3 { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--yellow); margin: 0 0 var(--sp-8); }
+.dim { color: var(--dim); }
+.empty { color: var(--dim); padding: var(--sp-8) 0; }
+.trend { margin: var(--sp-16) 0 0; color: var(--ink); }
+@media print {
+  body { background: var(--paper); color: var(--black); font-size: var(--fs-16); line-height: 20px; }
+  .bar { display: none; }
+  h1 { background: var(--paper); box-shadow: none; padding-left: 0; }
+  .tile, .honor { border-color: var(--lgrey); background: var(--paper); }
+  .tile b, h2, h1, td.n, .honor h3, code, a { color: var(--black); }
+  h2, th, td { border-color: var(--lgrey); }
+  th, .tile span, .dim { color: var(--dgrey); }
+}

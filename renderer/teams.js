@@ -61,7 +61,7 @@
     const phases = (r.phases || []).filter(p => p.total || p.title);
     const bar = p => {
       const n = Math.max(1, p.total), w = x => (100 * x / n).toFixed(1) + '%';
-      return `<span class="pbar" title="${esc(tr('{done} fatti, {running} in corso, {failed} falliti, {stopped} fermati', p))}"><i class="d" style="width:${w(p.done)}"></i><i class="r" style="width:${w(p.running)}"></i><i class="f" style="width:${w(p.failed)}"></i><i class="s" style="width:${w(p.stopped)}"></i></span>`;
+      return `<span class="pbar" title="${esc(tr('{done} fatti, {running} in corso, {failed} falliti, {stopped} fermati', p))}"><i class="d" data-w="${w(p.done)}"></i><i class="r" data-w="${w(p.running)}"></i><i class="f" data-w="${w(p.failed)}"></i><i class="s" data-w="${w(p.stopped)}"></i></span>`;
     };
     const rows = phases.map(p => `<div class="ph${p.running ? ' now' : ''}"><span class="pt" title="${esc(p.detail || p.title)}">${esc(p.title || tr('senza fase'))}</span>${p.total ? bar(p) : '<span class="pbar empty"></span>'}` +
       `<span class="pn">${p.total ? `${p.done}/${p.total}` : tr('in attesa')}${p.failed ? ` · <b class="ko">${p.failed} ✗</b>` : ''}</span>` +
@@ -105,7 +105,7 @@
   function render() {
     const s = window.getSession ? getSession(T.sid) : null;
     const box = el();
-    if (!s) { box.innerHTML = `<span class="x">X</span><p class="dim">${esc(tr('La sessione non c\'è più.'))}</p>`; bindClose(); return; }
+    if (!s) { box.innerHTML = panelHead(`<h3>${esc(tr('SQUADRE'))}</h3>`) + `<p class="dim">${esc(tr('La sessione non c\'è più.'))}</p>`; bindClose(); return; }
     const now = s._replay && typeof replayFrame !== 'undefined' && replayFrame ? replayFrame.vt : Date.now(); // replayFrame è un let di game.js
     const runs = (s.workflows || []).slice().sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     const groups = groupsOf(s);
@@ -120,12 +120,13 @@
       const a = subs.find(x => x.id === id) || (s.main && s.main.id === id ? s.main : null) || subs.find(x => low && ((x.name || '').toLowerCase() === low || String(x.type).toLowerCase() === low));
       return a ? agentName(a) : '';
     };
-    box.innerHTML = `<span class="x" title="${esc(tr('Chiudi'))}">X</span><h3>${esc(tr('SQUADRE · {name}', { name: (window.projName ? projName(s) : s.project) || '' }))}</h3>` +
+    box.innerHTML = panelHead(`<h3>${esc(tr('SQUADRE · {name}', { name: (window.projName ? projName(s) : s.project) || '' }))}</h3>`) +
       `<p class="honest">${esc(tr('Workflow, squadre e messaggi tra agenti di questa sessione, ricostruiti dai transcript.'))}</p><div class="list">` +
       `<h4>${esc(tr('WORKFLOW'))} <span class="dim">${runs.length}</span></h4>` + (runs.length ? runs.map(r => runCard(r, now)).join('') : `<p class="dim">${esc(tr('Nessun workflow in questa sessione.'))}</p>`) +
       `<h4>${esc(tr('SQUADRE E REPARTI'))} <span class="dim">${groups.length}</span></h4>` + (groups.length ? groups.map(groupCard).join('') : `<p class="dim">${esc(tr('Nessuna squadra: i sottoagenti lavorano ognuno per conto suo.'))}</p>`) +
       `<h4>${esc(tr('MESSAGGI TRA AGENTI'))} <span class="dim">${msgs.length}</span></h4>` + (msgs.length ? `<ul class="msgs">${msgs.slice(0, 20).map(m => `<li><span class="t">${hhmm(m.t)}</span> <b>${esc(m.from)}</b> → <b>${esc(name(m.toId, m.to) || m.to)}</b>${m.summary ? ': ' + esc(m.summary) : ''}</li>`).join('')}</ul>` : `<p class="dim">${esc(tr('Nessun messaggio (SendMessage) tra agenti.'))}</p>`) +
       '</div>';
+    applyDyn(box); // le larghezze delle barre (data-w): mai un attributo style nell'HTML
     box.querySelector('.list').scrollTop = scroll;
     bindClose();
   }

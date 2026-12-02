@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const { DIM } = require('../semantic');
 const rule = require('../drift-rule');
 const { loopbackUrl, DEFAULT_URL } = require('./ollama');
+const { explain } = require('./explain');
 
 const ENGINES = ['auto', 'ollama', 'onnx', 'tfidf', 'fake']; // 'fake': nascosto, solo per la demo (fake.js)
 const CHAIN = ['ollama', 'onnx'];
@@ -359,7 +360,8 @@ class Embedder {
     const sources = { tfidf: { state: 'ready', model: '' } };
     for (const k of CHAIN) {
       const p = this.sources[k] || {};
-      sources[k] = { state: this.isSuspended(k) ? 'error' : (p.state || 'unknown'), model: p.model || '', detail: p.detail || '', hint: p.hint || '', calibrated: String(p.id || '').includes(':') ? rule.thresholdsFor(p.id).calibrated : null };
+      sources[k] = { state: this.isSuspended(k) ? 'error' : (p.state || 'unknown'), model: p.model || '', detail: explain(k, p.detail), hint: p.hint || '', // detail: nella lingua dell'ufficio (explain.js)
+        calibrated: String(p.id || '').includes(':') ? rule.thresholdsFor(p.id).calibrated : null };
       if (this.isSuspended(k)) sources[k].until = this.suspended.get(k);
     }
     let disk = 0;

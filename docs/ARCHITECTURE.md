@@ -36,6 +36,7 @@ Node.js modules only, no npm packages: that's why browser mode starts without `n
 | `worldmap.js` | map of reality: territory, frontier, 7-dimensional trajectory |
 | `semantic.js` | context bubble and north star (TF-IDF, PCA, clusters, alignment), with vectors of any length from any source ("meaning spaces") |
 | `drift-rule.js` | the drift rule of the north star and its thresholds per source, written once: used by the engine, by the "back to the task" feedback and, as `/drift-rule.js`, by the map |
+| `state-patch.js` | the differences of the `/events` stream (see *Performance*): computed by the engine, applied by the page, which gets the same file as `/state-patch.js` |
 | `embed/` | neural meaning (optional): `index.js` (provider chain, cache, queue), `ollama.js` (local Ollama, loopback only), `onnx.js` (loads the optional ONNX module), `fake.js` (synonyms provider for the demo only) |
 | `grounding.js` | map versus territory: stale memories (disk mtimes with a 10 s cache, and other agents' edits), blind edits, invented paths, claims in replies and their evidence |
 | `surprise.js` | failure classifier (Jest, pytest, go, cargo, npm, tsc, Node, Python, PowerShell…), error excerpts and the files they cite, surprise score, reactions (corrects/insists/stops) and causal chains |
@@ -58,7 +59,7 @@ Everything that depends on the operating system lives in three places: `osint.js
 
 | Method and path | What it does |
 |---|---|
-| `GET /events` | SSE stream of the state (and of the replay frames) |
+| `GET /events` | SSE stream of the state: the whole state on connecting, then `patch` events with the differences only (and the replay frames) |
 | `GET /api/shell/events` | SSE stream for a desktop shell that runs the engine as a separate process: only `counts` (sessions, agents, busy, waiting) and `notify` (`{kind, title, body, sid, key}`); it does not count as an open office window |
 | `GET /api/state`, `/api/settings` | state and options |
 | `POST /api/settings` | saves the options |
@@ -68,6 +69,7 @@ Everything that depends on the operating system lives in three places: `osint.js
 | `GET /api/agentmap`, `/api/agentmind` | map of reality, bubble and north star (`/api/agentmind` also says the vector source `src`, its thresholds `th`, `pending`, `refining` and `fallback`) |
 | `GET /api/embed`, `POST /api/embed` | the meaning engine: source in use, state of each source, cache; `{action: 'probe'}` checks the sources, `{action: 'clear'}` clears the cache |
 | `GET /drift-rule.js` | the drift rule for the page (the engine's own file) |
+| `GET /state-patch.js` | how the page applies the `patch` events (the engine's own file) |
 | `GET /api/archive`, `POST /api/replay` | archive and replay |
 | `POST /api/focus`, `/api/resume`, `/api/open-folder` | window, resume, folder |
 | `GET /api/stats/costs`, `/api/stats/honors`, `/api/report` | statistics and report |
@@ -136,7 +138,7 @@ From 2.14 Platypus notices the actions that are hard to undo. Platypus is not a 
 
 ## Interface (`renderer/`)
 
-Static page: `index.html`, `style.css`, `game.js` (building, floors, balloons), `worldmap.js` (map of reality), `bottega.js` (Workshop book, with its HISTORY and FEEDBACK tabs), `store-ui.js` (the ARCHIVE options), `teams.js` (TEAMS panel: workflows, teams, messages), `embed-ui.js` (the "Meaning engine" options), `report.html`, `i18n-runtime.js`, plus `/drift-rule.js` served by the engine. It talks to the engine only over HTTP and SSE. The only point of contact with the shell is the optional `window.officeApp` object (if it's missing, you're in the browser).
+Static page: `index.html`, `tokens.css` and `palette.js` (the design tokens: every colour, size, spacing and duration of the panels and of the canvas; `npm test` fails on a colour or an inline style written elsewhere), `style.css`, `game.js` (building, floors, balloons), `guide.js` and `guide.css` (the first-start guided tour, the help, the hooks dialog, the keys for permissions and tabs), `worldmap.js` (map of reality), `bottega.js` (Workshop book, with its HISTORY and FEEDBACK tabs), `store-ui.js` (the ARCHIVE options), `teams.js` (TEAMS panel: workflows, teams, messages), `embed-ui.js` (the "Meaning engine" options), `report.html`, `i18n-runtime.js`, plus `/drift-rule.js` served by the engine. It talks to the engine only over HTTP and SSE. The only point of contact with the shell is the optional `window.officeApp` object (if it's missing, you're in the browser).
 
 ### The `window.officeApp` contract (from `src/preload.js`)
 
@@ -148,6 +150,7 @@ Static page: `index.html`, `style.css`, `game.js` (building, floors, balloons), 
 | `setCounts({sessions, agents, busy, waiting})` | updates the tray icon and flashes the window |
 | `setWidget(on)` | mini mode (small window, always on top) |
 | `onGoto(cb)` | click on a notification → go to the session's floor |
+| `getPower()`, `onPower(cb)` | whether the computer runs on battery (`{battery: true \| false \| null}`), for the energy saving's `auto` (see *Performance*); `onPower` is Electron only, without it the page asks every 60 s |
 
 ## Desktop shell (`src/main.js`)
 
@@ -182,6 +185,44 @@ Electron stays the default. A second shell in Tauri 2 is being built next to it,
 - On Wayland, WebKitGTK has the same limits as Electron (no always on top, no window position).
 
 **Measurements** ([`plans/tauri-measurements.md`](plans/tauri-measurements.md), with the method to repeat them): on Windows the Tauri shell is about 5 MB on disk instead of about 370 MB, while memory (about 600 MB with the demo, mostly the Chromium that draws the office in both) and start-up time (about 1 s) are the same. Linux is still to be measured.
+
+## Performance
+
+From 2.16 the office draws only what changed, the engine sends only differences and reads only the files that can have changed, and a harness and two budgets keep it that way. The plan, with every measurement before and after, is [`plans/2.16-performance.md`](plans/2.16-performance.md); the findings are in [`plans/2.16-perf-findings.md`](plans/2.16-perf-findings.md) and the first numbers in [`plans/perf-baseline.md`](plans/perf-baseline.md).
+
+**The harness** (`scripts/perf/`, `npm run perf -- [scenarios…|all] [options]`)
+
+- **What it runs:** Electron with the probes on, once per run, 3 runs per scenario by default (the report shows the median and the min–max). Scenarios (`scenarios.js`): `idle` (one finished session, no demo), `busy` (the demo, the team lead's floor with subagents; the default), `map` (the four views of the map of reality, 30 s each), `mind` (the bubble and the north star), `book` (the Workshop book on HISTORY), `hidden` (minimised), `widget` (mini mode), `soak` (30 minutes), and `energy` and `energy-busy` (the same as `idle` and `busy` with `energySaving: 'on'` in the run's settings). `--engine-only` runs the engine alone in one Node process, with its own SSE client (scenario `engine`, no window).
+- **Isolation:** port 47890 and data in `.platypus-dev/perf` (emptied before each run); `--port N` uses `.platypus-dev/perf-<N>` instead, `--data-dir` any folder, so runs can sit side by side. Each run gets a new temporary home (`USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA`, `CLAUDE_CONFIG_DIR`, `XDG_*`), `PLATYPUS_NO_WSL=1`, no inherited `PLATYPUS_*` variables, and `Math.random` seeded (`--seed`, default 1). The run's `settings.json` has `weatherCity: ''`: no weather fetch, a clear sky, "Weather: off" in the report, so runs on different days compare. The window is 1280×760, without focus, kept on top while measuring.
+- **The probes** load only when `PLATYPUS_PERF` is set (`probe-main.js` from `src/main.js`, `probe-page.js` injected into the page); the engine knows nothing of them. They collect: working set and CPU per process (`app.getAppMetrics()`), the renderer's JS heap, draws per second (ticks in which the page cleared a canvas) and loop ticks per second, SSE bytes and messages received by the page, long tasks, the main process's memory and event-loop delay, and the time to the first useful paint. `--cpu-profile` and `--heap-snapshot` add profiles and snapshots to the run's folder.
+- **Output:** `<out>/perf-<stamp>.json` (every run, the time series, medians) and `.md` (tables, also printed), by default in `.review/2.16-perf/runs/` (git-ignored). The header gives the machine, the display's refresh rate (fps and CPU follow it: compare only on the same monitor), the weather and any forced settings.
+- **Warnings:** a requested animation frame that arrives more than 250 ms later counts as late, and more than 2 per minute in a phase means a covered window or slow frames. A `hidden` run whose window did not minimise is marked invalid and left out of the medians.
+
+**How the office draws** (`renderer/game.js`)
+
+- **At most about 60 frames per second.** `frameGate()` estimates the display's tick with a moving average and lets one tick in n through (240 Hz → 60, 144 Hz → 72, 100 Hz or less → every tick). Motion uses elapsed time, so speeds do not depend on the display. The map of reality uses the same gate.
+- **Draw on change.** On a floor, `frame()` updates the state at every gated tick but redraws the canvas, the balloons and the board labels only when: `markDirty()` was called (a new state from `reconcile()`, zoom, size, back from the map or mini mode); a continuous animation called `live()` (cable packets in busy rooms, a falling board, the elevator, confetti…); a stepped animation reached the boundary it declared with `tk(t, n)` or `redrawAt(ms)`; `sceneSig(t)` changed (positions, phases and directions of characters and NPCs, the timed states, boards being written, view, zoom, hover, night, the wall clock's minute…); or 250 ms passed since the last draw, a safety net so that an undeclared step is late, never lost. A new per-frame animation must use `tk()` or `live()`, otherwise it updates only every 250 ms. The lobby, the relax area and the basement draw every frame. The title bar clock is written once per second.
+- **The loop pauses between due redraws.** On a still floor the loop stops requesting animation frames and arms one timer for the earliest of: the next declared step, the 250 ms net, a 35 ms poll for what only the loop starts, and the clock's next second. `markDirty`, `drawSoon`, `live`, the mouse, keys, wheel, `visibilitychange` and replay frames wake it at once; there is never more than one frame request and one timer.
+- **Covered: once per second.** Under the map of reality, in mini mode, and beside the Workshop book or the TEAMS panel, the office keeps updating its state but draws once per second. Beside the Book or TEAMS, which leave the office visible, it draws at the full rate for one second after the mouse moves over it, and at once after a resize or a floor change (`drawSoon()`). Walkers carry the leftover of a step to the next waypoint, so they arrive on time under a cover. A minimised window is left to Chromium, which stops drawing it.
+- **Rain and snow** step every 100 ms at the same fall speed (10 frames per second), so a rainy floor does not redraw every frame.
+- **The map of reality** (`renderer/worldmap.js`) draws the rotating panels every gated frame (the trajectory cube in WHERE IT WORKS, the bubble in WHAT'S ON ITS MIND; until 2.16 the views were called TERRITORY AND TRAJECTORY and BUBBLE AND NORTH STAR); the others redraw only when `panelSig()` changes (view, agent, time, axes, zoom, hover, the fetched data, every canvas's size), a blinking border reaches its next step (`stepT`), a seismograph spike is moving (`W.live`), or one second passed.
+
+**What the engine saves**
+
+- **SSE patches.** `/events` sends the whole state only to a client that connects; after that everyone gets `event: patch` with the differences only. `src/core/state-patch.js` computes them in the engine and applies them in the page, served as `/state-patch.js`: objects key by key, lists whose items all have an id item by item, other lists whole. A change of `now` alone sends nothing, nothing is computed while no client is connected, and a `: ping` comment keeps the connection alive after 15 s of silence. The page applies a patch immutably, then `reconcile()`.
+- **The transcript watcher** (`TranscriptWatcher` in `sources.js`): a subagent's `.meta.json` is re-read only when its mtime or size changed; folder listings are cached by the folder's mtime and re-read from disk at least every 30 s; old `.jsonl` files not followed, and the `subagents` folders of old sessions, are rechecked only on the 30 s full pass while fs.watch works; the 700 ms poll reads only followed files that grew in the last 25 minutes, the others are read by the 4 s scan. fs.watch is distrusted, and every pass is full, after its `error` or `close` and for 10 minutes after a followed file grew without an event within 1.5 s. Known limit: an old session resumed without a live-registry entry, when fs.watch misses its event, appears at the next 30 s pass.
+- **The Stop hook** (`feedbackAnswer`, `index.js`) reads only its own session before judging the turn (`pollSession(session_id)`: the main transcript, its subagents and Workflow journals, on the main, second-folder and Cowork watchers), not every tracked file, well inside the 300 ms deadline.
+
+**Budgets**
+
+- **In `npm test`:** `scripts/unit-budget.js` starts the engine alone with the seeded demo in its own process (temporary home, `PLATYPUS_NO_WSL=1`, its own port, never 47800) at the start of the smoke test and reads it at the end, so its minute passes while the other tests run. It checks the size of `/api/state`, the bytes of `/events` in 30 s, the engine's RSS and heap after 60 s, and the event-loop delay p99, against generous limits (about +50% over the measured values, `LIMITS` at the top of the file) so that noise does not fail it.
+- **In the CI:** the "Window · perf · busy" job in `.github/workflows/ci.yml` (Windows only) runs `busy` once for 2 minutes and compares it with `scripts/perf/compare.js` against [`plans/perf-reference.json`](plans/perf-reference.json). A measure fails only when it is more than `worseBy` (+50%) above the profile's number and the difference is larger than its floor. Profiles: `local` (the development machine's medians, for runs made there) and `ci-windows` (the runner: no GPU, a virtual display). Until `ci-windows` has its own numbers it only warns, compared with `local` for information, and the job is `continue-on-error`. The table goes to the run's summary and the artifact `perf-busy-Windows`. The harness drives Electron only; the Tauri shell is measured by hand.
+
+**Energy saving** (option `energySaving`, contract in [`plans/2.16-energy-contract.md`](plans/2.16-energy-contract.md))
+
+- **The setting:** `auto` (the default), `on` or `off`, in the OFFICE LIFE group of the options with a hint that says what it changes; any other value becomes `auto`. The engine only stores it; the page decides. `energyOn()` in `game.js`: `on` → yes, `off` → no, `auto` → yes in mini mode or when the shell says the computer runs on battery, no when it is on mains or the state is unknown (a browser, a system that does not say). `window.platypusEnergy()` gives the same answer to the map of reality; a change of it wakes the loop.
+- **What it turns off:** the office and the map's rotating panels draw at most 15 frames per second, with the loop waiting on a timer instead of asking for every display tick; the weather stays at the windows, slower (since 2.17: rain and snow at 5 steps per second instead of 10, clouds one step every 400 ms; outfits stay); no confetti (the party banner, the cheering and the sounds stay); the decorative animations stand still (`deco(t, n)` instead of `tk`: cable packets, window clouds, stars and city lights, the cat's "Z", blinks, coffee steam, sparkles, the tree lights). Everything that carries information stays: who walks where, statuses, balloons, alerts, boards, the elevator, timed states. The map of reality fetches its data every 6 s instead of 2 s.
+- **The shells:** both give the page `getPower()` → `{ battery: true | false | null }` on `window.officeApp`. Electron answers with `powerMonitor.isOnBatteryPower()` and also offers `onPower(cb)`, fed by the `on-battery` and `on-ac` events. Tauri's `office_power` command reads `GetSystemPowerStatus` from kernel32 on Windows (a computer with no battery is `false`) and returns `null` elsewhere; it has no `onPower`, so the page asks again every 60 s. In the browser there is no `officeApp`, so `auto` turns on only in mini mode.
 
 ## Data on disk
 

@@ -18,6 +18,13 @@ function claudeDir() {
 
 const RECENT_MS = 25 * 60 * 1000;    // file modificati di recente da seguire
 const TAIL_BYTES = 1024 * 1024;       // all'avvio leggiamo al massimo l'ultimo MB di ogni file
+// Su Windows aprire un file costa ~0,4 ms (antivirus), uno statSync ~12 µs, un readdirSync ~100 µs: con centinaia
+// di transcript e sottoagenti rileggere tutto a ogni giro teneva occupato il motore per decine o centinaia di ms
+// (P4 riga 9 di docs/plans/2.16-performance.md). Per questo i giri leggono solo quello che può essere cambiato.
+const FULL_SCAN_MS = 30 * 1000;       // ogni quanto la scansione ricontrolla anche i file vecchi non seguiti
+const RACY_MS = 2000;                 // una data di modifica più giovane di così può non vedere un cambio appena fatto
+const WATCH_GRACE_MS = 1500;          // una crescita più vecchia di così, senza nessun evento di fs.watch dopo, è un evento perso
+const WATCH_DOUBT_MS = 10 * 60 * 1000; // dopo un evento perso, per quanto ogni giro torna completo
 
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
@@ -38,6 +45,13 @@ class TranscriptWatcher {
     this.wantSessions = new Set(); // sessioni vive (dal registro) da seguire anche se il file è vecchio
     this.trackedSessions = new Set(); // sessioni di cui stiamo leggendo il transcript principale
     this.runSummaries = new Map(); // riepiloghi dei Workflow già letti: path -> mtime
+    this.dirs = new Map();    // elenchi delle cartelle già letti: path -> {mtime, at, list} (si rileggono quando la cartella cambia)
+    this.oldFiles = new Map(); // .jsonl vecchi trovati e non seguiti: path -> sessionId (si ricontrollano al giro completo)
+    this.lastFullScan = 0;   // ultimo giro completo (file vecchi e sottoagenti di tutte le sessioni)
+    this.lastFreshScan = 0;  // ultima volta che gli elenchi delle cartelle si sono riletti tutti dal disco
+    this.lastWatchAt = 0;    // ultimo evento di fs.watch
+    this.missedSince = undefined; // la più vecchia crescita trovata dai giri di controllo e non (ancora) segnalata da fs.watch
+    this.watchDoubtUntil = 0; // fino a quando non ci si fida di fs.watch
     this.timers = [];
     this.watcher = null;
   }
@@ -45,10 +59,11 @@ class TranscriptWatcher {
   start() {
     this.scan(true);
     this.timers.push(setInterval(() => this.scan(false), 4000));
-    this.timers.push(setInterval(() => this.pollTracked(), 700));
+    this.timers.push(setInterval(() => this.pollLive(), 700));
     this.timers.push(setInterval(() => this.refreshMeta(), 2500));
     try {
-      this.watcher = fs.watch(this.projectsDir, { recursive: true }, (_e, rel) => {
+      const fw = fs.watch(this.projectsDir, { recursive: true }, (_e, rel) => {
+        this.lastWatchAt = Date.now();
         if (!rel) return;
         const p = path.join(this.projectsDir, rel.toString());
         if (p.endsWith('.jsonl')) {
@@ -61,7 +76,11 @@ class TranscriptWatcher {
           if (r.length === 4 && r[2] === 'workflows' && this.trackedSessions.has(r[1])) this.readRunSummary(p, r[1]);
         }
       });
-      this.watcher.on('error', () => {});
+      this.watcher = fw;
+      // fs.watch che si ferma (errore o chiusura): non ci si fida più, ogni giro torna completo come senza fs.watch
+      const lost = () => { if (this.watcher === fw) this.watcher = null; };
+      fw.on('error', () => { lost(); try { fw.close(); } catch {} });
+      fw.on('close', lost);
     } catch { /* fs.watch ricorsivo non disponibile: bastano i timer */ }
   }
 
@@ -99,42 +118,96 @@ class TranscriptWatcher {
     this.state.applyWorkflowSummary(sessionId, String(o.runId || path.basename(p, '.json')), o);
   }
 
+  // l'elenco di una cartella: si rilegge solo se la sua data di modifica è cambiata (cambia quando un file
+  // viene creato, tolto o rinominato), altrimenti basta uno statSync. Se la data è troppo vicina alla lettura
+  // non ci si fida: un file creato nello stesso istante potrebbe non cambiarla.
+  // Con fresh (almeno ogni FULL_SCAN_MS) si rilegge comunque: se un disco non aggiorna la data, al più 30 s di ritardo.
+  listDir(dir, seen, fresh) {
+    if (seen) seen.add(dir);
+    let st;
+    try { st = fs.statSync(dir); } catch { this.dirs.delete(dir); return null; }
+    const c = this.dirs.get(dir);
+    if (!fresh && c && c.mtime === st.mtimeMs && c.at - st.mtimeMs > RACY_MS) return c.list;
+    const at = Date.now();
+    let list;
+    try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { this.dirs.delete(dir); return null; }
+    this.dirs.set(dir, { mtime: st.mtimeMs, at, list });
+    return list;
+  }
+
   scan(initial) {
-    let projects;
-    try { projects = fs.readdirSync(this.projectsDir, { withFileTypes: true }); } catch { return; }
     const t = Date.now();
+    // i file seguiti fermi da tempo non si guardano ogni 700 ms (pollLive): qui, ogni 4 s
+    // (un sottoagente ripreso con SendMessage arriva comunque subito da fs.watch). Si fa per primo: se si scopre
+    // che fs.watch ha perso un evento, questo stesso giro è già completo.
+    if (!initial) for (const [p, rec] of this.files) if (!this.isLive(rec, t)) this.readNew(p, { poll: true });
+    this.checkWatch(t);
+    // giro completo: all'avvio, ogni FULL_SCAN_MS, e sempre se fs.watch non c'è o ha perso eventi da poco (allora i
+    // timer sono l'unico modo di accorgersi che un file vecchio è ripartito); negli altri giri i .jsonl vecchi già visti
+    // non si ricontrollano: se cambiano ce lo dice fs.watch (maybeTrack), salvo quelli di una sessione viva o già seguita
+    const fullPass = initial || !this.watcher || t < this.watchDoubtUntil || t - this.lastFullScan >= FULL_SCAN_MS;
+    const fresh = initial || t - this.lastFreshScan >= FULL_SCAN_MS;
+    const seen = fullPass ? new Set() : null;
+    if (fullPass) { this.lastFullScan = t; this.oldFiles.clear(); }
+    if (fresh) this.lastFreshScan = t;
+    const track = p => {
+      const sid = this.oldFiles.get(p);
+      if (sid !== undefined && !this.wantSessions.has(sid) && !this.trackedSessions.has(sid)) return;
+      this.maybeTrack(p, initial, t);
+    };
+    const projects = this.listDir(this.projectsDir, seen, fresh);
+    if (!projects) return;
     for (const d of projects) {
       if (!d.isDirectory()) continue;
       const pdir = path.join(this.projectsDir, d.name);
-      let entries;
-      try { entries = fs.readdirSync(pdir, { withFileTypes: true }); } catch { continue; }
+      const entries = this.listDir(pdir, seen, fresh);
+      if (!entries) continue;
       for (const e of entries) {
         const full = path.join(pdir, e.name);
         if (e.isFile() && e.name.endsWith('.jsonl')) {
-          this.maybeTrack(full, initial, t);
+          track(full);
         } else if (e.isDirectory()) {
+          // sessione non seguita e non viva: fra un giro completo e l'altro i suoi sottoagenti nuovi li segnala fs.watch
+          if (!fullPass && !this.trackedSessions.has(e.name) && !this.wantSessions.has(e.name)) continue;
           const sdir = path.join(full, 'subagents');
-          let subs = [];
-          try { subs = fs.readdirSync(sdir); } catch {}
-          for (const f of subs) if (f.endsWith('.jsonl')) this.maybeTrack(path.join(sdir, f), initial, t);
+          const subs = this.listDir(sdir, seen, fresh) || [];
+          for (const f of subs) if (f.name.endsWith('.jsonl')) track(path.join(sdir, f.name));
           // Workflow: agenti e giornale di ogni esecuzione, poi i riepiloghi di quelle finite
-          if (subs.includes('workflows')) {
-            let runs = [];
-            try { runs = fs.readdirSync(path.join(sdir, 'workflows'), { withFileTypes: true }).filter(x => x.isDirectory()); } catch {}
+          if (subs.some(f => f.name === 'workflows')) {
+            const runs = (this.listDir(path.join(sdir, 'workflows'), seen, fresh) || []).filter(x => x.isDirectory());
             for (const r of runs) {
-              let fl = [];
-              try { fl = fs.readdirSync(path.join(sdir, 'workflows', r.name)); } catch {}
-              for (const f of fl) if (f.endsWith('.jsonl')) this.maybeTrack(path.join(sdir, 'workflows', r.name, f), initial, t);
+              const fl = this.listDir(path.join(sdir, 'workflows', r.name), seen, fresh) || [];
+              for (const f of fl) if (f.name.endsWith('.jsonl')) track(path.join(sdir, 'workflows', r.name, f.name));
             }
           }
           if (this.trackedSessions.has(e.name)) {
-            let sums = [];
-            try { sums = fs.readdirSync(path.join(full, 'workflows')).filter(f => f.endsWith('.json')); } catch {}
-            for (const f of sums) this.readRunSummary(path.join(full, 'workflows', f), e.name);
+            const sums = (this.listDir(path.join(full, 'workflows'), seen, fresh) || []).filter(f => f.name.endsWith('.json'));
+            for (const f of sums) this.readRunSummary(path.join(full, 'workflows', f.name), e.name);
           }
         }
       }
     }
+    // al giro completo si dimenticano gli elenchi delle cartelle sparite
+    if (seen) for (const k of this.dirs.keys()) if (!seen.has(k)) this.dirs.delete(k);
+  }
+
+  // fs.watch ci fa leggere ogni crescita subito: se a trovarla è un giro di controllo (pollLive o scan) e dopo la
+  // scrittura non è arrivato nessun evento, fs.watch forse non funziona (eventi persi in silenzio)
+  noteMissed(mtime) {
+    if (!this.watcher || this.lastWatchAt >= mtime) return;
+    if (this.missedSince === undefined || mtime < this.missedSince) this.missedSince = mtime;
+  }
+
+  // passati WATCH_GRACE_MS senza eventi dopo quella scrittura (una scrittura che corre col giro non conta):
+  // per WATCH_DOUBT_MS ogni giro è completo. Torna true se il dubbio è appena cominciato.
+  checkWatch(t) {
+    if (this.missedSince === undefined) return false;
+    if (this.lastWatchAt >= this.missedSince) { this.missedSince = undefined; return false; }
+    if (t - this.missedSince <= WATCH_GRACE_MS) return false;
+    this.missedSince = undefined;
+    const started = t >= this.watchDoubtUntil;
+    this.watchDoubtUntil = t + WATCH_DOUBT_MS;
+    return started;
   }
 
   maybeTrack(p, initial, t = Date.now()) {
@@ -144,23 +217,28 @@ class TranscriptWatcher {
     let st;
     try { st = fs.statSync(p); } catch { return; }
     const recent = t - st.mtimeMs < RECENT_MS;
+    // vecchio e (per ora) non seguito: la scansione lo ricontrolla solo al giro completo o se la sessione si sveglia
+    this.oldFiles.set(p, info.sessionId);
     if (info.journal) {
       // il giornale di un Workflow è piccolo: si legge tutto, se è recente o la sessione è già seguita
       // (altrimenti ci si riprova al prossimo giro, quando il transcript principale è stato trovato)
       if (!recent && !this.trackedSessions.has(info.sessionId) && !this.wantSessions.has(info.sessionId)) return;
-      this.files.set(p, { ...info, offset: 0, partial: '', ignored: false });
+      this.oldFiles.delete(p);
+      this.files.set(p, { ...info, offset: 0, partial: '', ignored: false, mtime: st.mtimeMs });
       this.readNew(p, { replay: initial || !recent });
       return;
     }
     if (!recent && !this.wantSessions.has(info.sessionId)) {
       // sottoagente vecchio di una sessione che seguiamo: contiamo solo i suoi token
       if (info.agentId && this.trackedSessions.has(info.sessionId)) {
-        const rec = { ...info, ignored: true, offset: st.size, meta: info.metaPath ? normMeta(readJson(info.metaPath) || {}, info.runId) : null };
+        const rec = { ...info, ignored: true, offset: st.size, mtime: st.mtimeMs, meta: info.metaPath ? normMeta(readJson(info.metaPath) || {}, info.runId) : null };
+        this.oldFiles.delete(p);
         this.files.set(p, rec);
         this.accountPrefix(p, rec, st.size, true);
       }
       return;
     }
+    this.oldFiles.delete(p);
     if (!info.agentId) this.trackedSessions.add(info.sessionId);
 
     let meta = null;
@@ -168,13 +246,13 @@ class TranscriptWatcher {
       meta = readJson(info.metaPath);
       // sottoagente già concluso prima che aprissimo l'ufficio: ignoralo
       if (initial && meta && meta.finished) {
-        const rec = { ...info, ignored: true, offset: st.size, meta: normMeta(meta, info.runId) };
+        const rec = { ...info, ignored: true, offset: st.size, mtime: st.mtimeMs, meta: normMeta(meta, info.runId) };
         this.files.set(p, rec);
         this.accountPrefix(p, rec, st.size, true); // i suoi token contano comunque nel costo
         return;
       }
     }
-    const rec = { ...info, offset: 0, partial: '', meta: meta || info.runId ? normMeta(meta || {}, info.runId) : null, ignored: false };
+    const rec = { ...info, offset: 0, partial: '', meta: meta || info.runId ? normMeta(meta || {}, info.runId) : null, ignored: false, mtime: st.mtimeMs };
     this.files.set(p, rec);
     // primo caricamento: ricostruisce lo stato senza animazioni né log rumorosi
     const start = Math.max(0, st.size - TAIL_BYTES);
@@ -237,6 +315,8 @@ class TranscriptWatcher {
       }
       if (st.size < rec.offset) { rec.offset = 0; rec.partial = ''; rec.dec = null; } // file riscritto
       if (st.size === rec.offset) return;
+      rec.mtime = st.mtimeMs; // è cresciuto: torna fra i file guardati ogni 700 ms (pollLive)
+      if (opts.poll) this.noteMissed(st.mtimeMs);
       fd = fs.openSync(p, 'r');
       const len = st.size - rec.offset;
       const buf = Buffer.alloc(len);
@@ -260,18 +340,50 @@ class TranscriptWatcher {
     }
   }
 
+  // tutti i file seguiti, subito
   pollTracked() {
     for (const p of this.files.keys()) this.readNew(p);
   }
 
+  // subito, solo i file di una sessione: transcript principale, sottoagenti e giornali dei Workflow. Lo usa l'hook
+  // Stop prima di giudicare il turno, che deve rispondere entro FEEDBACK_MS: leggere tutti i file seguiti costava uno
+  // statSync per file (e la lettura di quelli cresciuti), decine di ms con centinaia di file
+  // (P4 riga 10 di docs/plans/2.16-performance.md). Gli altri file restano ai timer e a fs.watch.
+  pollSession(sessionId) {
+    if (!sessionId) return;
+    for (const [p, rec] of this.files) if (rec.sessionId === sessionId) this.readNew(p);
+  }
+
+  // un file è "vivo" se lo seguiamo dal vivo ed è cresciuto negli ultimi RECENT_MS; gli altri li guarda la scansione ogni 4 s
+  isLive(rec, t) {
+    return !rec.ignored && t - (rec.mtime || 0) < RECENT_MS;
+  }
+
+  // ogni 700 ms: solo i file vivi (uno statSync per file seguito, per sempre, costava troppo con centinaia di sottoagenti)
+  pollLive() {
+    const t = Date.now();
+    for (const [p, rec] of this.files) if (this.isLive(rec, t)) this.readNew(p, { poll: true });
+    // fs.watch ha appena perso un evento: subito un giro completo, senza aspettare la scansione dei 4 s
+    if (this.checkWatch(Date.now())) this.scan(false);
+  }
+
   refreshMeta() {
+    const t = Date.now();
     for (const [, rec] of this.files) {
       if (!rec.metaPath || rec.ignored) continue;
-      const m = readJson(rec.metaPath);
-      if (!m) continue;
-      rec.meta = normMeta(m, rec.runId);
-      // ripreso dopo la fine: un "finished" scritto prima della ripresa non vale più
-      if (rec.wokeMeta !== undefined && rec.meta.finished) { try { if (fs.statSync(rec.metaPath).mtimeMs === rec.wokeMeta) rec.meta.finished = false; } catch {} }
+      // il meta.json si rilegge solo se data o dimensione sono cambiate dall'ultima lettura (aprire un file costa)
+      let st;
+      try { st = fs.statSync(rec.metaPath); } catch { continue; }
+      const sig = st.mtimeMs + ':' + st.size;
+      if (sig !== rec.metaSig) {
+        const m = readJson(rec.metaPath);
+        if (!m) continue;
+        rec.meta = normMeta(m, rec.runId);
+        // appena scritto: la data potrebbe non cambiare a una nuova scrittura nello stesso istante, lo rileggiamo al giro dopo
+        rec.metaSig = t - st.mtimeMs > RACY_MS ? sig : undefined;
+        // ripreso dopo la fine: un "finished" scritto prima della ripresa non vale più
+        if (rec.wokeMeta !== undefined && rec.meta.finished && st.mtimeMs === rec.wokeMeta) rec.meta.finished = false;
+      }
       const s = this.state.sessions.get(rec.sessionId);
       if (s && s.subs.has(rec.agentId)) this.state.applySubMeta(s, s.subs.get(rec.agentId), { ...rec.meta });
     }

@@ -3,6 +3,8 @@
 # It runs only by hand or when the shell changes, so the normal CI (ci.yml) stays fast and untouched.
 # The only artifact is a text file with the program's size, kept 3 days: never the program itself.
 # Actions are pinned to full commit hashes, like in ci.yml. Rust comes from the rustup already on the runners.
+# No performance guard here: the perf harness drives Electron only, so ci.yml's "perf" job measures the Electron
+# shell; the Tauri shell is measured by hand with the busy scenario at the end of the 2.16 plan (P7).
 name: Tauri shell
 
 on:

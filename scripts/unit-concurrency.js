@@ -222,8 +222,9 @@ async function run(ok) {
 module.exports = { run };
 if (require.main === module) {
   require('./test-guard').requireTempDataDir('unit-concurrency');
+  const done = require('./test-guard').untilTheEnd('unit-concurrency');
   let failed = 0;
   run((c, m) => { console.log((c ? '  ok   ' : '  FAIL ') + m); if (!c) failed++; })
-    .then(() => { console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
+    .then(() => { done(); console.log(failed ? `\n${failed} prove fallite.` : '\nTutto a posto.'); process.exit(failed ? 1 : 0); })
     .catch(e => { console.error(e); process.exit(1); });
 }
