@@ -39,7 +39,9 @@ function sessionLessons(input, ctx) {
   if (sec === true) return null;
   let lessons = ctx.lessons(cwd) || [];
   if (typeof sec === 'string' && sec) {
-    const written = l => [lessonLines([l], 1)[0], en(() => lessonLines([l], 1)[0])].some(x => x && sec.includes(x));
+    // solo righe intere «- …» della sezione: una lezione citata dentro un'altra riga non conta come scritta
+    const rows = new Set(sec.split(/\r?\n/).map(r => r.trim()));
+    const written = l => [lessonLines([l], 1)[0], en(() => lessonLines([l], 1)[0])].some(x => x && rows.has('- ' + x));
     lessons = lessons.filter(l => !written(l));
   }
   if (!lessonLines(lessons, MAX_START).length) return null;

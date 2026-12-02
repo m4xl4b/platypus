@@ -543,6 +543,12 @@ async function lessons(ok) {
     const more = start(real, [...lessons, L('fragile-file', 'src/nuovo.ts', 3)]) || '';
     ok(w.ok && cm.hasSection(real) && start(real) === null && start(en) === null, 'SEC-MD-3: le lezioni già scritte nella sezione non si ripetono');
     ok(more.split('\n').length === 2 && /\n- .*src\/nuovo\.ts/.test(more) && !/ok\.ts|e2e/.test(more), 'SEC-MD-3: una lezione che nella sezione non c\'è arriva lo stesso, da sola');
+    // secondo giro del verificatore: una lezione citata dentro un'altra riga della sezione non conta come scritta
+    {
+      const line = bt.lessonLines([lessons[0]], 1)[0];
+      const inside = dir('dentro', '# Repo\n\n' + S + '\n## Lezioni\n\n- nota: «' + line + '»\n' + E + '\n');
+      ok(cm.hasSection(inside) && /src\/ok\.ts/.test(start(inside) || ''), 'SEC-MD-3: conta solo una riga intera della sezione, non una lezione citata dentro un\'altra riga');
+    }
     const route = fs.readFileSync(path.join(ROOT, 'src', 'core', 'index.js'), 'utf8');
     ok(/hasSection: cwd => \(s && s\.demo \? false : claudemd\.sectionOf\(cwd\)\)/.test(route), 'SEC-MD-3: il motore passa alla regola il testo della sezione');
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
