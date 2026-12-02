@@ -4,6 +4,25 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.18.0: locked
+
+Platypus reads your Claude Code sessions, writes a few lines into `CLAUDE.md` when you ask, opens folders and terminals, and listens on a local port. 2.18 is a security review of all of it, done the way a company would keep a risk register: a threat model, eight reviewers, a verifier that tried to break every finding and every fix, and a test for each fix. Nothing you use every day looks different; a few things are now locked that were not.
+
+- **The office API is locked.** Before, any program on the computer (another user's included) could read the state of the office or answer a permission request through the local port. Now the engine answers only to its own window and to processes that can prove they belong to the same installation: a secret key stays in the data folder and never travels. A web page could already do nothing, and still cannot.
+- **Hooks are locked too.** Claude Code reaches Platypus over an encrypted local connection pinned to Platypus's own key, so a program that takes the port while Platypus is closed can neither answer a permission nor read what the hooks send. The hooks already installed are updated by themselves when the office starts.
+- **Folder names stay names.** A folder or project name can no longer become part of a command, and "resume" no longer runs a program that a project ships in its own folder. Only real local folders are opened or resumed: no network paths, no files.
+- **Lessons stay data.** What Platypus learns from your sessions goes to the agent and to `CLAUDE.md` through one filter: no hidden characters, no Markdown that can step out of its place, no file imports, no HTML comments. The preview of the `CLAUDE.md` section lists what was left out or changed, and exactly the previewed text is written.
+- **Secrets stay out of the history.** Secrets are removed before an excerpt is cut, command shapes stop before anything that looks like a password or a token, and forgetting a project also empties the cache of its texts.
+- **Sturdier with odd input.** Broken or huge transcript lines, agent types named like JavaScript internals, very long error lines: none of them stops the engine or the statistics any more.
+- **The optional neural model is pinned**: it is downloaded from a fixed revision and checked against its SHA-256; a different file is not installed.
+- **For developers:**
+  - [`SECURITY.md`](SECURITY.md) says how to report a problem privately; the threat model and the risk register are in [`docs/security/`](docs/security/), with the accepted risks and their review date (2027-05-31);
+  - `scripts/security-test.js` has a test for each fix and runs with `npm test`;
+  - a new CI job runs `npm audit`, `cargo audit`, a secret scan of the history, a check for hidden Unicode characters and one minute of fuzzing; Dependabot proposes updates; `CODEOWNERS` covers the files that steer agents;
+  - the release build tools have their own lockfile in `tools/build` (`npm run dist:tools` runs `npm ci` there).
+
+**What changes in what you were used to**: an office address typed by hand in a browser shows a "locked" notice (open it from the app, from the tray's "Open in browser" or with `npm run web`); Claude Code sessions that were already open when you updated keep the old hooks, which Platypus now refuses: close and reopen them; the feedback hooks are now `curl` commands like the others (`--curl` is gone); Y, E and N do not answer a permission that has been in sight for less than half a second, and a held key does not answer; a new option, off by default, follows the other Linux users of WSL, root included (before, all of them were followed); the history export refuses a folder that already holds an export; the confirmation of "forget this project" has one more sentence.
+
 ## 2.17.0: one hand
 
 Platypus grew one piece at a time: the office, the map, the Book, Grandpa, the options. 2.17 looks at all of it with a fresh eye and gives it one hand. The office is the same 80s pixel-art office; it is tidier, easier to read and easier to find your way in. A team of reviewers went through 54 screens in two languages and four window sizes, and what they found is fixed here.
