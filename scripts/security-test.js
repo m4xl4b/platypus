@@ -59,6 +59,34 @@ async function engine(ok) {
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 async function commands(ok) {
   console.log('sicurezza · comandi di sistema');
+  const osint = core('osint');
+  const { spawnSync } = require('child_process');
+  // SEC-CMD-2: «Riprendi» non deve far partire un "claude.cmd" messo nella cartella del progetto
+  {
+    const dir = tmpDir('cmd2');
+    const viaWt = osint.resumeWin(dir, 'abcd-1234', true), viaCmd = osint.resumeWin(dir, 'abcd-1234', false);
+    const inner = viaWt.args.slice(viaWt.args.indexOf('/k') + 1).join(' '); // la riga che il cmd di Windows Terminal esegue
+    ok(viaWt.env.NoDefaultCurrentDirectoryInExePath === '1' && viaCmd.env.NoDefaultCurrentDirectoryInExePath === '1' && /^set NoDefaultCurrentDirectoryInExePath=1&& claude --resume abcd-1234$/.test(inner),
+      'SEC-CMD-2: Riprendi toglie la cartella corrente dalla ricerca dei programmi (ambiente del figlio e riga di Windows Terminal)');
+    ok(osint.resumeWin(path.join(dir, 'a%PATH%b'), 'abcd-1234', false) === null && osint.resumeWin(path.join(dir, 'a%PATH%b'), 'abcd-1234', true).how === 'wt',
+      'SEC-CMD-2: una cartella con «%» non finisce su una riga di cmd.exe');
+    if (process.platform === 'win32') {
+      // un "claude.cmd" innocuo nella cartella (scrive un file lì accanto); nel PATH solo System32, così il vero claude non parte
+      const marker = path.join(dir, 'eseguito.txt');
+      fs.writeFileSync(path.join(dir, 'claude.cmd'), ['@echo off', 'echo x> "%~dp0eseguito.txt"', ''].join('\r\n'));
+      const sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+      const go = (line, env) => spawnSync('cmd.exe', ['/d', '/c', line], { cwd: dir, windowsHide: true, windowsVerbatimArguments: true, encoding: 'utf8', env: { SystemRoot: process.env.SystemRoot, PATH: sys, PATHEXT: '.COM;.EXE;.BAT;.CMD', ...env } });
+      go('claude --resume abcd-1234', {});
+      const before = fs.existsSync(marker); // senza la correzione parte: la prova prova davvero qualcosa
+      fs.rmSync(marker, { force: true });
+      go(inner, {});
+      const viaLine = fs.existsSync(marker);
+      go('claude --resume abcd-1234', { NoDefaultCurrentDirectoryInExePath: viaCmd.env.NoDefaultCurrentDirectoryInExePath });
+      const viaEnv = fs.existsSync(marker);
+      ok(before && !viaLine && !viaEnv, `SEC-CMD-2: un claude.cmd nella cartella del progetto non parte (senza protezione: ${before ? 'parte' : 'non parte'}; riga di Windows Terminal: ${viaLine ? 'parte' : 'no'}; ambiente: ${viaEnv ? 'parte' : 'no'})`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -104,6 +104,7 @@
   "Non riesco ad attivare {app}": "I can't bring {app} to the front",
   "Id di sessione non valido.": "Invalid session id.",
   "La cartella del progetto non esiste più.": "The project folder no longer exists.",
+  "Non posso riprendere una sessione in una cartella con «%» nel nome: aprila dal terminale.": "I can't resume a session in a folder with “%” in its name: open it from the terminal.",
   "Nessun terminale trovato.": "No terminal found.",
   "Cartella non trovata.": "Folder not found.",
   "PR aperta": "PR opened",

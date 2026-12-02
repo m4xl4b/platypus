@@ -82,7 +82,7 @@ No finding of S3 stopped applying, apart from SEC-XSS-3 (fixed).
 | Description | On Windows, resume opens a terminal in the session folder and runs `claude` by name. `cmd.exe` looks in the current folder before `PATH`, so a `claude.cmd` (or `.bat`, `.exe`) committed in the repository runs instead of Claude Code, as the user. It is hidden when testing from Claude Code's own shell, which sets `NoDefaultCurrentDirectoryInExePath`. Related, low: the same `cmd` line lets `%VAR%` in the folder name expand. |
 | Proof | Ran by the reviewer and the verifier: a planted harmless `.cmd` in a temp folder ran instead of the system program of the same name, with the same `cmd` invocation. No terminal was opened on the desktop. |
 | Proposed fix | Resolve `claude` to an absolute path (from `PATH`, excluding the session folder) or set `NoDefaultCurrentDirectoryInExePath=1` in the child environment; reject `%` in the folder for resume as `cmdArgs` already does. Effort S. |
-| Treatment / owner / status | fix · loop · confirmed |
+| Treatment / owner / status | fix · loop · **fixed** 2026-12-02: resume sets `NoDefaultCurrentDirectoryInExePath` (child environment and the Windows Terminal command line), and a folder with `%` never reaches a `cmd.exe` line. Test: `scripts/security-test.js` (SEC-CMD-2) |
 
 #### SEC-CMD-1 · A folder name can become PowerShell code when focusing a window
 

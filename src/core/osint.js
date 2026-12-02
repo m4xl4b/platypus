@@ -273,9 +273,17 @@ async function macAppOf(pid) {
 // Windows: come lanciare "claude --resume <id>" nella cartella (cwd e id già validati: niente virgolette, id alfanumerico).
 // Windows Terminal usa ";" per separare i suoi sottocomandi anche dentro -d: una cartella con ";" nel nome
 // farebbe partire come comando il resto del nome. Per quelle si passa da cmd, dove la cartella sta tra virgolette.
+// SEC-CMD-2: cmd.exe cerca un programma prima nella cartella corrente e poi nel PATH, quindi un "claude.cmd" messo
+// nel progetto partirebbe al posto di Claude Code. Con NoDefaultCurrentDirectoryInExePath la cartella corrente non
+// si guarda: la variabile va sia nell'ambiente del figlio (la eredita il cmd aperto da "start") sia sulla riga del
+// cmd dentro Windows Terminal, che può dare alla scheda un ambiente suo. Sulla riga di cmd.exe "%NOME%" si espande
+// anche tra virgolette: una cartella con "%" passa solo da Windows Terminal (dove non sta su una riga di cmd), se no null.
+const NO_CWD_EXE = 'NoDefaultCurrentDirectoryInExePath';
 function resumeWin(cwd, id, hasWt) {
-  if (hasWt && !cwd.includes(';')) return { how: 'wt', cmd: 'wt.exe', args: ['-d', cwd, 'cmd', '/k', 'claude', '--resume', id], verbatim: false };
-  return { how: 'cmd', cmd: 'cmd.exe', args: ['/c', `start "Claude Code" /D "${cwd}" cmd /k claude --resume ${id}`], verbatim: true };
+  const env = { ...process.env, [NO_CWD_EXE]: '1' };
+  if (hasWt && !cwd.includes(';')) return { how: 'wt', cmd: 'wt.exe', args: ['-d', cwd, 'cmd', '/k', 'set', NO_CWD_EXE + '=1&&', 'claude', '--resume', id], verbatim: false, env };
+  if (cwd.includes('%')) return null;
+  return { how: 'cmd', cmd: 'cmd.exe', args: ['/c', `start "Claude Code" /D "${cwd}" cmd /k claude --resume ${id}`], verbatim: true, env };
 }
 
 // apre un nuovo terminale nella cartella giusta con "claude --resume <id>"
@@ -285,7 +293,8 @@ async function resumeSession({ cwd, id }) {
   if (process.platform === 'win32') {
     const wt = await run('where.exe', ['wt.exe'], 3000);
     const r = resumeWin(cwd, id, !wt.err && !!wt.out);
-    spawn(r.cmd, r.args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: r.verbatim }).unref();
+    if (!r) return { ok: false, reason: tr('Non posso riprendere una sessione in una cartella con «%» nel nome: aprila dal terminale.') };
+    spawn(r.cmd, r.args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: r.verbatim, env: r.env }).unref();
     return { ok: true, how: r.how };
   }
   if (process.platform === 'darwin') {
