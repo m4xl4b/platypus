@@ -376,14 +376,18 @@ pub fn post(port: u16, path: &str, body: &str) -> Option<String> {
 
 /// Read `GET /api/shell/events` (counters, menu, notifications) and call `on(event, data)` for each event,
 /// reconnecting after 1.5 s if the stream ends, until `alive` becomes false. HTTP/1.0: no chunked encoding.
+/// Before every connection the listener must prove again that it is our Platypus (the greeting, which also gives a
+/// fresh session): the engine may have gone away and another program may hold the port now. Without the proof
+/// nothing is asked and nothing is sent, the session header included (SEC-SHELL-1).
 pub fn shell_events<F: FnMut(&str, serde_json::Value)>(port: u16, alive: &std::sync::atomic::AtomicBool, mut on: F) {
     use std::io::BufRead;
     use std::sync::atomic::Ordering;
-    let mut refused = false; // the engine said 401: the session is of another run, ask for a new one
     while alive.load(Ordering::SeqCst) {
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        let session = shell_session(port, std::mem::take(&mut refused)).unwrap_or_default();
-        if let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) {
+        let session = shell_session(port, true);
+        let conn = if session.is_some() { TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok() } else { None };
+        let session = session.unwrap_or_default();
+        if let Some(mut s) = conn {
             let _ = s.set_read_timeout(Some(Duration::from_secs(60))); // the engine pings every 20 s
             let req = format!("GET /api/shell/events HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: text/event-stream\r\nX-Platypus-Session: {session}\r\n\r\n");
             if s.write_all(req.as_bytes()).is_ok() {
@@ -399,7 +403,6 @@ pub fn shell_events<F: FnMut(&str, serde_json::Value)>(port: u16, alive: &std::s
                     }
                     if line.starts_with("HTTP/") {
                         ok = line.contains(" 200 ");
-                        refused = line.contains(" 401 ");
                     }
                     if line == "\r\n" || line == "\n" {
                         break;
@@ -522,6 +525,41 @@ mod tests {
         assert_eq!(new_session(port), None);
         t.join().unwrap();
         assert_eq!(probe(port), Probe::Free); // the listener is gone
+    }
+
+    /// The shell stream is read only from a listener that proved it is our Platypus (SEC-SHELL-1): one that took
+    /// the port after the engine went away gets no request, no session header, and none of its events reach the shell.
+    #[test]
+    fn the_shell_stream_wants_the_proof_at_every_connection() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (asked, alive, got) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+        let asked2 = asked.clone();
+        std::thread::spawn(move || loop {
+            let Ok((mut s, _)) = l.accept() else { break };
+            let mut buf = [0u8; 2048];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let q = String::from_utf8_lossy(&buf[..n]).to_string();
+            if q.contains("/api/shell/events") {
+                asked2.fetch_add(1, Ordering::SeqCst);
+                let _ = s.write_all(b"HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: menu\ndata: {\"base\":\"C:/marker-not-opened/any.exe\",\"hooks\":true}\n\n");
+            } else {
+                let _ = s.write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        let (alive2, got2) = (alive.clone(), got.clone());
+        let t = std::thread::spawn(move || {
+            shell_events(port, &alive2, |_ev, _data| {
+                got2.fetch_add(1, Ordering::SeqCst);
+            })
+        });
+        std::thread::sleep(Duration::from_millis(700));
+        alive.store(false, Ordering::SeqCst);
+        t.join().unwrap();
+        assert_eq!(got.load(Ordering::SeqCst), 0, "events from a listener without the proof reached the shell");
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "the stream was asked to a listener without the proof");
     }
 
     /// Against a running engine (not part of the normal run): start `node src/standalone.js --no-open` with

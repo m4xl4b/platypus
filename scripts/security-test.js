@@ -1279,6 +1279,16 @@ async function shells(ok) {
     ok(/shell\.openPath\(core\.base\)/.test(main) && (main.match(/shell\.openPath\(/g) || []).length === 1,
       'SEC-SHELL-1: in Electron la cartella aperta dal menu è quella del motore nello stesso processo, non un testo ricevuto');
   }
+
+  // SEC-SHELL-1 (lo stream del guscio Tauri): prima di ogni collegamento allo stream il guscio rifà il saluto con la
+  // prova; senza, non chiede e non manda niente (la prova vera è in engine.rs, cargo test)
+  {
+    const rs = read('shells', 'tauri', 'src-tauri', 'src', 'engine.rs');
+    const fn = rs.slice(rs.indexOf('pub fn shell_events'), rs.indexOf('pub fn hooks_cli'));
+    ok(/let session = shell_session\(port, true\);\s*let conn = if session\.is_some\(\) \{ TcpStream::connect_timeout/.test(fn) && (fn.match(/TcpStream::connect/g) || []).length === 1 && /fn the_shell_stream_wants_the_proof_at_every_connection/.test(rs),
+      'SEC-SHELL-1: lo stream del guscio Tauri si apre solo dopo il saluto con la prova, a ogni collegamento');
+  }
+
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
