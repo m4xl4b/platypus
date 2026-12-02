@@ -884,8 +884,11 @@ async function api(ok) {
     fs.mkdirSync(path.join(base, 'projects'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'it' }));
     const want = Number(process.env.PLATYPUS_TEST_PORT);
-    const start = () => startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
-    const readS = () => JSON.parse(fs.readFileSync(setFile, 'utf8'));
+    // senza PLATYPUS_TEST_PORT (in CI) la prima partenza prende una porta libera e le altre riusano quella: gli hook
+    // scritti nel settings.json finto nominano la porta, e un motore su un'altra porta non li riconoscerebbe come suoi
+    let enginePort = want ? want + 1 : 0;
+    const start = () => startCore({ port: enginePort, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+    const readS =() => JSON.parse(fs.readFileSync(setFile, 'utf8'));
     const cmds = s => Object.values(s.hooks || {}).flatMap(gs => gs.flatMap(g => g.hooks || [])).map(h => h.command || h.url || '');
     const ours = s => cmds(s).filter(c => c.includes('/platypus-hook'));
     // una richiesta a mano: plain o TLS, con le intestazioni date. Lo stato torna anche per le risposte senza corpo
@@ -952,6 +955,7 @@ async function api(ok) {
       engine = start();
       await engine.ready;
       const port = engine.server.address().port;
+      enginePort = port;
       engine.stop(); await sleep(400);
       fs.writeFileSync(setFile, JSON.stringify(oldSet(port), null, 2));
       const before = fs.readFileSync(setFile, 'utf8');

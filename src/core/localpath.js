@@ -10,7 +10,9 @@ const path = require('path');
 // Su Windows nemmeno un pezzo che finisce con un punto o uno spazio: Windows li toglie, quindi la cartella «tool.txt.»
 // e il file «tool.txt» per cmd ed Esplora risorse sono lo stesso nome (SEC-SHELL-3). «.» e «..» restano quello che sono.
 function localPath(d, platform = process.platform) {
-  if (!(typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && path.isAbsolute(d))) return false;
+  // la regola di «assoluto» è quella della piattaforma chiesta, non di quella su cui gira la prova
+  const abs = p => (platform === 'win32' ? path.win32 : path.posix).isAbsolute(p);
+  if (!(typeof d === 'string' && d.length > 0 && d.length < 500 && !/^[\\/]{2}/.test(d) && !d.startsWith('-') && abs(d))) return false;
   if (platform === 'win32' && d.split(/[\\/]/).some(seg => seg !== '.' && seg !== '..' && /[. ]$/.test(seg))) return false;
   return true;
 }
