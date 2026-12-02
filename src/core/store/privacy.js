@@ -21,7 +21,7 @@
 // 3. ESTRATTI. scrub() toglie token, chiavi, password, stringhe di connessione, indirizzi e-mail e IBAN.
 
 const crypto = require('crypto');
-const { fail, isPlain } = require('./common');
+const { fail, isPlain, setOwn } = require('./common');
 
 const TYPES = ['string', 'id', 'number', 'boolean', 'path', 'excerpt', 'note'];
 const MAX_NOTE = 2000, MAX_STRING = 300, MAX_EXCERPT = 200, MAX_PATH = 400, MAX_ID = 128, MAX_LIST = 200, MAX_KEY = 128;
@@ -188,7 +188,7 @@ function guardValue(v, spec, where, problems) {
     if (!sub) { problems.push({ field: `${where}.${k}`.slice(0, 200), why: 'non dichiarato' }); continue; }
     if (any && k.length > MAX_KEY) { problems.push({ field: at, why: 'chiave troppo lunga' }); continue; }
     const x = guardValue(v[k], sub, at, problems);
-    if (x !== DROP) out[k] = x;
+    if (x !== DROP) setOwn(out, k, x);
   }
   return out;
 }

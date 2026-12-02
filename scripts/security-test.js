@@ -194,9 +194,20 @@ async function engine(ok) {
     let threw = '';
     try { stats.collect(); stats.save(); } catch (e) { threw = String(e && e.message || e); }
     const days = h.store.collection('daily').find({});
+    // lo store tiene "__proto__" come una chiave qualunque: prima cambiava il prototipo del documento, che veniva rifiutato
+    {
+      const types = Object.create(null);
+      types['__proto__'] = { completed: 1, errors: 0, tools: 2, cost: 0.5 };
+      let err = '';
+      try { h.store.collection('daily').put({ _id: 'week:prova', t: 1, kind: 'week', week: 'prova', types }); } catch (e) { err = String(e && e.message || e); }
+      const back = h.store.collection('daily').get('week:prova');
+      ok(!err && back && Object.prototype.hasOwnProperty.call(back.types, '__proto__') && back.types['__proto__'].tools === 2 && Object.keys(back.types).length === 1,
+        'SEC-FUZZ-4: lo store salva e rilegge una mappa con la chiave "__proto__"' + (err ? ' (' + err + ')' : ''));
+      h.store.collection('daily').delete('week:prova');
+    }
     const saved = JSON.stringify(days);
     ok(!threw && !logs.length && days.length > 0 && saved.includes('progetto-onesto') && !/native code|NaN/.test(saved),
-      `SEC-FUZZ-4: con quelle sessioni in memoria le statistiche si salvano (documenti: ${days.length}${threw ? '; ' + threw : ''}${logs.length ? '; registro: ' + logs.join(' | ').slice(0, 160) : ''})`);
+      `SEC-FUZZ-4: con quelle sessioni in memoria le statistiche si salvano (documenti: ${days.length}${threw ? '; ' + threw : ''}${logs.length ? '; registro: ' + logs.join(' | ').slice(0, 160) + ' · settimane: ' + JSON.stringify(stats.docs().filter(d => d.kind === 'week')).slice(0, 600) + ' · proto ' + stats.docs().filter(d => d.kind === 'week').map(d => Object.getPrototypeOf(d.types) === null ? 'null' : Object.getPrototypeOf(d.types) === Object.prototype ? 'Object' : 'altro').join(',') : ''})`);
     h.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }

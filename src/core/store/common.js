@@ -79,6 +79,13 @@ function checkName(name) {
 }
 const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 
+// Scrive una chiave propria. Su un oggetto normale out["__proto__"] = x non crea una chiave: cambia il prototipo, e il
+// documento non sarebbe più un oggetto semplice (SEC-FUZZ-4: un tipo di agente o un progetto con quel nome)
+function setOwn(out, k, value) {
+  if (k === '__proto__') Object.defineProperty(out, k, { value, enumerable: true, writable: true, configurable: true });
+  else out[k] = value;
+}
+
 // copia profonda che controlla la forma: quello che entra nello store e quello che ne esce non è mai l'oggetto di chi chiama
 function cleanValue(v, where) {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return v;
@@ -92,7 +99,7 @@ function cleanValue(v, where) {
     for (const k of Object.keys(v)) {
       if (v[k] === undefined) continue; // come in JSON: un campo undefined non c'è
       if (k === '' || k.includes('.') || k.includes('$')) fail('invalid-document', `${where}: nome di campo non permesso ${JSON.stringify(k)} (niente "." né "$")`);
-      out[k] = cleanValue(v[k], where ? `${where}.${k}` : k);
+      setOwn(out, k, cleanValue(v[k], where ? `${where}.${k}` : k));
     }
     return out;
   }
@@ -296,7 +303,7 @@ function fromFieldName(key) { return String(key).replace(/%(25|2E|24)/gi, m => d
 // le chiavi di un oggetto, una per una
 const mapKeys = (o, f) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [f(k), v]));
 
-module.exports = {
+module.exports = { setOwn,
   toFieldName, fromFieldName, mapKeys,
   StoreError, fail, ulid, ulidTime, checkName, checkId, cleanDoc, cleanValue, clone, isPlain, getPath, checkPath,
   parseFilter, matches, parseSort, parseFindOptions, comparator, cmpStr, cmpValues, project, parseDeclaration,
