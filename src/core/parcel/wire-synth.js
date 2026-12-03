@@ -129,9 +129,11 @@ function addWire(lines, opts = {}) {
     const id = uuidOf(idPrefix + (++n));
     const last = msgs.length - 1, lastBlock = last >= 0 ? Math.max(0, msgs[last].content.length - 1) : 0;
     const cacheControl = [
-      { path: 'system.0', value: { type: 'ephemeral', ttl: '1h' } },
-      { path: 'system.1', value: { type: 'ephemeral', ttl: '1h', scope: 'global' } },
-      { path: 'messages.' + last + '.content.' + lastBlock, value: { type: 'ephemeral' } },
+      // il percorso come array (le sessioni vere: una regex su String(path) non vi trova 'system.N'); wire.js legge anche
+      // la stringa con i punti
+      { path: ['system', 0], value: { type: 'ephemeral', ttl: '1h' } },
+      { path: ['system', 1], value: { type: 'ephemeral', ttl: '1h', scope: 'global' } },
+      { path: ['messages', last, 'content', lastBlock], value: { type: 'ephemeral' } },
     ];
     const req = { type: 'api-request', id };
     if (base) req.base = base; // senza base, la chiave manca (da zero)

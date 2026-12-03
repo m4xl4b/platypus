@@ -441,8 +441,10 @@ function breakpointsOf(cc, hashes = []) {
     if (!x || typeof x !== 'object') return false;
     // la forma vera (2.19.1): { path: 'system.N' | 'tools.N' | 'messages.N.content.M', value: { type, ttl?, scope? } }
     if (x.path !== undefined) {
-      const p = Array.isArray(x.path) ? x.path.join('.') : String(x.path);
-      const m = /^(system|tools|messages)\.(\d+)(?:\.content\.(\d+))?$/.exec(p);
+      // un array (['messages', 3, 'content', 0], la forma più probabile nelle sessioni vere) o una stringa con i punti
+      // ('messages.3.content.0'); un ultimo 'cache_control' si accetta
+      const p = Array.isArray(x.path) ? x.path.map(v => String(v)).join('.') : typeof x.path === 'string' ? x.path : '';
+      const m = /^(system|tools|messages)\.(\d+)(?:\.content\.(\d+))?(?:\.cache_control)?$/.exec(p);
       if (!m) return false;
       const v = x.value && typeof x.value === 'object' ? x.value : {};
       list.push({ at: m[1], index: Number(m[2]), block: m[3] != null ? Number(m[3]) : null, ttl: typeof v.ttl === 'string' ? v.ttl : null });

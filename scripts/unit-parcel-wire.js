@@ -433,7 +433,9 @@ function body(ok, tmp) {
     // la forma vera di cacheControl (2.19.1): [{ path, value }]
     const real = B([{ path: 'system.0', value: { type: 'ephemeral', ttl: '1h' } }, { path: 'system.1', value: { type: 'ephemeral', ttl: '1h', scope: 'global' } }, { path: 'messages.7.content.2', value: { type: 'ephemeral' } }]);
     ok(real.known && real.list.length === 3 && real.list[0].at === 'system' && real.list[0].ttl === '1h' && real.list[2].at === 'messages' && real.list[2].index === 7 && real.list[2].block === 2 && real.list[2].ttl === null, 'filo: cacheControl come [{ path, value }] (system.N, messages.N.content.N)');
-    ok(!B([{ path: 'other.1', value: {} }]).known && B([{ path: ['messages', 3, 'content', 0], value: { type: 'ephemeral' } }]).list[0].index === 3, 'filo: un path sconosciuto = non so; un path come array');
+    const arr = B([{ path: ['system', 0], value: { type: 'ephemeral', ttl: '1h' } }, { path: ['system', '1'], value: { type: 'ephemeral' } }, { path: ['messages', 3, 'content', 0], value: { type: 'ephemeral' } }, { path: ['messages', 4, 'content', 1, 'cache_control'], value: { type: 'ephemeral' } }]);
+    ok(arr.known && arr.list.map(b => b.at + b.index + ':' + b.block).join() === 'system0:null,system1:null,messages3:0,messages4:1' && arr.list[0].ttl === '1h', 'filo: cacheControl con il path come array (numeri o stringhe, cache_control in fondo)');
+    ok(!B([{ path: 'other.1', value: {} }]).known && !B([{ path: ['messages', 'x'], value: {} }]).known && !B([{ path: { a: 1 }, value: {} }]).known, 'filo: un path sconosciuto = non so');
     // l'hash di un messaggio: sha256 del JSON a chiavi ordinate di { role, content }, un testo come blocco (un vettore
     // fatto a mano, indipendente dal codice)
     const crypto = require('crypto');
