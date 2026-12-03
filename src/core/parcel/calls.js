@@ -25,6 +25,7 @@ const path = require('path');
 const { forEachLine, lineAt } = require('./reader');
 const tk = require('./tokens');
 const prices = require('./prices');
+const wireReq = require('./wire'); // (in scan, `wire` è la forma della richiesta)
 
 const INPUT_CATS = ['fixed', 'memory', 'your-prompt', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'summary'];
 const OUT_CATS = ['thinking', 'text', 'tool-calls'];
@@ -103,12 +104,16 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false } = {})
   const notes = new Map();     // tool_use id → indice del blocco della lettera di ritorno (sottoagente in background)
   const preserved = new Map(); // uuid dell'ancora (il riassunto) → uuid delle righe tenute dopo una compattazione
   const wire = { shapes: 0, sys: 0, tools: 0, requests: 0 }; // la forma della richiesta, se il transcript la registra (solo caratteri)
+  // la richiesta sul filo (K5): nella stessa passata si raccolgono le posizioni delle righe api-request* (solo
+  // posizioni e hash, niente testo); gli altri file si cercano solo quando la vista del pacco lo chiede (wire.js)
+  const wcol = wireReq.collector(file);
   let rendered = false, drops = 0, forkRef = null;
   let prev = null, afterBoundary = false, truncated = false, skipped = 0;
   const addBlock = b => { if (blocks.length >= MAX_BLOCKS) { truncated = true; return -1; } blocks.push(b); return blocks.length - 1; };
 
   const res = forEachLine(file, (o, off, bytes) => {
     const type = o.type;
+    if (type === 'api-request-blob' || type === 'api-request-shape' || type === 'api-request' || type === 'fork-context-ref') wcol.feed(o, off, bytes);
     if (type === 'api-request-shape' && o.shape && typeof o.shape === 'object') {
       // il prompt di sistema e gli strumenti esattamente come partono: la parte fissa, in caratteri (si tiene la prima)
       if (!wire.shapes++) {
@@ -148,6 +153,7 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false } = {})
     if (type === 'assistant') {
       if (!msg || /synthetic/i.test(String(msg.model || '')) || o.isApiErrorMessage) return;
       if (main && o.isSidechain === true) return;
+      wcol.feed(o, off, bytes);
       const id = msg.id || o.requestId || u;
       let c = callById.get(id);
       if (!c) {
@@ -264,7 +270,8 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false } = {})
   // il blocco di un assistant punta alla sua chiamata (per indice nella lista finale)
   const idx = new Map(list.map((c, i) => [c, i]));
   for (const c of calls) { const i = idx.has(c) ? idx.get(c) : -1; for (const li of c.lines) for (const bix of lines[li].b) blocks[bix].call = i; }
-  return { lines, byUuid, blocks, calls: list, foreign, uses, results, agentOf, notes, toolNames, preserved, wire, rendered, drops, forkRef, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
+  const wix = wcol.done();
+  return { lines, byUuid, blocks, calls: list, foreign, uses, results, agentOf, notes, toolNames, preserved, wire, wireIx: wix.reqs.size ? wix : null, rendered, drops, forkRef, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
 
   // una lettera di ritorno: <task-notification> con l'id della chiamata Agent che l'ha spedita
   function noteOf(text, bix) {

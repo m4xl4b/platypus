@@ -6,6 +6,11 @@
 //   mail(sid)                le lettere tra gli agenti: il compito che parte, che cosa consuma, che cosa torna
 //   letter(sid, id, text)    una lettera, con il prompt e la risposta solo se chiesti
 // Solo lettura, nessuna rete. Il testo non si tiene: si rilegge dal file a ogni richiesta che lo vuole.
+// La richiesta sul filo (2.19.1, K5–K6, wire.js): la chiamata aperta (call) prende la divisione del testo inviato
+// davvero (etichetta exact), cercando i messaggi che mancano anche negli altri file, entro un tetto per richiesta.
+// Il riepilogo (summary, chiesto ogni 2 s) guarda solo il file proprio: dice quali chiamate avranno la divisione
+// esatta (senza calcolarla) e quanto costano gli strumenti dei server MCP. Lo storico (history.js) usa row(c) senza la
+// divisione esatta: l'etichetta exact non entra mai nello store, e la ricerca negli altri file non parte mai da lì.
 
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +18,7 @@ const C = require('./calls');
 const tk = require('./tokens');
 const prices = require('./prices');
 const { stamp, lineAt } = require('./reader');
+const wire = require('./wire');
 
 const KEEP = 8;              // transcript analizzati tenuti in memoria
 const STALE_MS = 3000;       // una sessione che cresce si rianalizza al massimo ogni 3 s
@@ -32,6 +38,8 @@ class Parcels {
     this.now = now;
     this.cache = new Map(); // file → { stamp, at, S, A }
     this.extra = new Map(); // sid → { main, cwd }: transcript registrati a mano (la demo)
+    this.wireKeep = new Map(); // file → { sums, shapeSums }: i riassunti dei messaggi (per hash) tra un'analisi e l'altra
+    this.wireSrc = new wire.SourceCache(); // gli indici degli altri file (per file, dimensione e data; solo la parte aggiunta)
   }
 
   register(sid, info) { this.extra.set(sid, info); }
@@ -126,7 +134,10 @@ class Parcels {
     const start = noFrom ? Math.max(0, A.calls.length - lim) : Math.max(0, Math.min(A.calls.length, Number(from) || 0));
     const model = A.calls.length ? A.calls[A.calls.length - 1].model : '';
     const tbl = prices.table();
-    const calls = A.calls.slice(start, start + lim).map(c => this.row(c));
+    const page = A.calls.slice(start, start + lim);
+    // solo il file proprio: quali chiamate avranno la divisione esatta quando si aprono (exactReady), senza calcolarla
+    const WL = this.wireOf(an, true);
+    const calls = page.map(c => { const r = this.row(c); if (WL && WL.status(c.id).exact) r.exactReady = true; return r; });
     const pageN = calls.length ? { a: calls[0].n, b: calls[calls.length - 1].n } : null;
     // le quote del pacco intero, su tutte le chiamate
     const tot = {}; let all = 0;
@@ -141,17 +152,49 @@ class Parcels {
       error: { samples: A.error.samples, before: A.error.before, after: A.error.after, cpt: roundObj(A.cpt, 2) },
       cost: +A.calls.reduce((s, c) => s + c.cost, 0).toFixed(4),
       page: { from: start, count: calls.length, total: A.calls.length },
+      // la richiesta sul filo (K5): null se il transcript non la registra (Claude Code prima della 2.1.3xx)
+      // ready: le chiamate della pagina che il file proprio basta a rendere esatte (le altre si provano all'apertura)
+      wire: WL ? { requests: WL.requests, ready: calls.filter(c => c.exactReady).length, calls: calls.length } : null,
+      mcp: WL ? this.mcpOf(WL) : null,
+      // la prima chiamata di questo agente, su tutte le pagine (K4: l'intestazione dice da quando)
+      start: A.calls.length ? A.calls[0].t : 0,
       truncated: !!S.truncated,
     };
   }
-  row(c) {
+  // ex: la divisione esatta della chiamata (wire.split), se c'è. Lo storico chiama row(c) senza: i suoi numeri restano
+  // quelli della 2.19 e l'etichetta exact non entra mai nello store
+  row(c, ex = null) {
     const labels = Object.fromEntries(C.INPUT_CATS.map(k => [k, howOf[k] || 'estimated']));
+    const x = ex ? exactInput(c, ex) : null;
+    if (x) for (const k of C.INPUT_CATS) if (k !== 'history-thinking') labels[k] = 'exact';
     return {
       n: c.n, t: c.t, model: c.model, total: c.total, output: c.u.out,
       cache: { read: c.u.cr, write: c.u.cw, fresh: c.u.in },
-      input: roundObj(c.input, 0), tools: roundObj(c.tools, 0), out: roundObj(c.split, 0),
-      unseen: r0(c.unseen), cost: +c.cost.toFixed(5), compact: !!c.compact, labels,
+      input: roundObj(x ? x.input : c.input, 0), tools: roundObj(x ? x.tools : c.tools, 0), out: roundObj(c.split, 0),
+      unseen: x ? 0 : r0(c.unseen), cost: +c.cost.toFixed(5), compact: !!c.compact, labels,
+      ...(x ? { exact: true, scale: +x.scale.toFixed(3) } : {}),
     };
+  }
+  // la richiesta sul filo di un'analisi (pigra, tenuta con l'analisi); i riassunti per hash passano alla successiva.
+  // local: solo il file proprio (il riepilogo); senza, anche gli altri file (la chiamata aperta)
+  wireOf(an, local = false) {
+    if (!an || !an.S.wireIx) return null;
+    const slot = local ? 'WL' : 'W';
+    if (an[slot] !== undefined) return an[slot];
+    let keep = this.wireKeep.get(an.file);
+    if (!keep) {
+      keep = { sums: new Map(), shapeSums: new Map(), neg: new Map() };
+      this.wireKeep.set(an.file, keep);
+      while (this.wireKeep.size > KEEP) this.wireKeep.delete(this.wireKeep.keys().next().value);
+    }
+    an[slot] = new wire.Wire(an.S.wireIx, { sums: keep.sums, shapeSums: keep.shapeSums, srcCache: this.wireSrc, neg: keep.neg, local });
+    return an[slot];
+  }
+  // il costo degli strumenti per server MCP (K6): per chiamata e sulla sessione, solo numeri e nomi dei server
+  mcpOf(W) {
+    const m = W.mcp();
+    if (!m) return null;
+    return { calls: m.calls, shapes: m.shapes, how: 'estimated', cpt: m.cpt, system: m.system, groups: m.groups.map(g => ({ key: g.key, server: g.server, tools: g.tools, chars: g.chars, perCall: g.perCall, session: g.session })) };
   }
   // i blocchi più pesanti per affitto (token × chiamate), con un'etichetta breve; su tutta la sessione.
   // n: la chiamata in cui il blocco entra; last: l'ultima in cui viaggia; open: la chiamata da aprire nella pagina
@@ -182,9 +225,24 @@ class Parcels {
     const c = A.calls[k];
     if (!c) return { ok: false, error: 'call' };
     const order = C.blocksOf(S, A, k);
+    const W = this.wireOf(an);
+    if (W) W.begin(); // il tetto di byte degli altri file vale per questa richiesta
+    const ex = W ? W.split(c.id, { cpt: A.cpt, blocks: true }) : null;
+    // perché non è esatta, come codice da tradurre (parcel.exact.why.<codice>): no-request, missing-base,
+    // missing-messages, missing-shape, too-big; null senza filo o se è esatta
+    const why = W && !ex ? W.status(c.id).reason || 'missing-messages' : null;
+    const x = ex ? exactInput(c, ex) : null;
+    // i blocchi esatti che si riconoscono nel transcript: chiamate e risultati degli strumenti, per id
+    const exactOf = new Map();
+    if (x) for (const eb of ex.blocks) {
+      if (!eb.id) continue;
+      const bix = eb.cat === 'tool-calls' ? S.uses.get(eb.id) : eb.cat === 'tool-results' ? S.results.get(eb.id) : undefined;
+      if (bix !== undefined) exactOf.set(bix, eb);
+    }
     const blocks = order.map(bix => {
       const b = S.blocks[bix], r = A.rent.get(bix) || { travelled: 0, read: 0, write: 0, fresh: 0 };
-      return { i: bix, cat: C.inputCat(b), tool: b.tool, label: b.label, tokens: r0(b.tokens), how: b.how, chars: Object.values(b.chars).reduce((s, v) => s + v, 0), images: b.img || 0, travelled: r.travelled, rent: { read: r0(r.read), write: r0(r.write), fresh: r0(r.fresh) } };
+      const eb = exactOf.get(bix);
+      return { i: bix, cat: C.inputCat(b), tool: b.tool, label: b.label, tokens: r0(eb ? eb.tokens * x.scale : b.tokens), how: eb ? 'exact' : b.how, chars: eb ? eb.chars : Object.values(b.chars).reduce((s, v) => s + v, 0), images: b.img || 0, travelled: r.travelled, rent: { read: r0(r.read), write: r0(r.write), fresh: r0(r.fresh) } };
     }).sort((x, y) => y.tokens - x.tokens).slice(0, MAX_BLOCKS);
     // l'output della chiamata stessa
     const out = [];
@@ -193,7 +251,10 @@ class Parcels {
       for (const b of blocks) b.text = clipText(C.textOf(loc.file, S, b.i));
       for (const b of out) b.text = clipText(C.textOf(loc.file, S, b.i));
     }
-    return { ok: true, sid, aid: aid || 'main', call: this.row(c), blocks, out, fixed: r0(A.fixed), memory: r0(A.memory) };
+    // exact: quanti messaggi sono partiti, i punti di cache (in token, dove cadono), il fattore che porta le stime dai
+    // caratteri esatti al totale misurato; null se la chiamata non ha la sua richiesta completa
+    const exact = x ? { messages: ex.messages, scale: +x.scale.toFixed(3), cacheKnown: ex.cacheKnown, cache: ex.cache ? ex.cache.map(b => ({ at: b.at, index: b.index, ttl: b.ttl, upTo: b.upTo == null ? null : r0(b.upTo * x.scale) })) : null, fixed: { system: r0(ex.fixed.system * x.scale), tools: r0(ex.fixed.tools * x.scale) } } : null;
+    return { ok: true, sid, aid: aid || 'main', call: this.row(c, ex), blocks, out, fixed: r0(A.fixed), memory: r0(A.memory), exact, exactWhy: why };
   }
 
   // il testo di un blocco solo (dal pannello: "apri")
@@ -289,6 +350,22 @@ class Parcels {
     }
     return { ok: false };
   }
+}
+
+// la divisione esatta portata al totale misurato: le categorie dal testo inviato (token stimati dai caratteri), il
+// pensiero dei turni prima dalla 2.19 (il suo testo è vuoto, i token sono misurati), e un fattore unico che porta la
+// somma al totale. null se i numeri non tornano
+function exactInput(c, ex) {
+  const think = c.input['history-thinking'] || 0;
+  let rest = 0;
+  for (const k of C.INPUT_CATS) if (k !== 'history-thinking') rest += ex.input[k] || 0;
+  if (!(rest > 0) || !(c.total > 0)) return null;
+  const scale = Math.max(0, c.total - think) / rest;
+  const input = {};
+  for (const k of C.INPUT_CATS) input[k] = k === 'history-thinking' ? think : (ex.input[k] || 0) * scale;
+  const tools = {};
+  for (const [t, v] of Object.entries(ex.tools || {})) tools[t] = v * scale;
+  return { input, tools, scale };
 }
 
 function clipText(s) { if (s == null) return null; s = String(s); return s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) + '\n…' : s; }
