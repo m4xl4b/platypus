@@ -4,6 +4,18 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.1: the parcel, made clear
+
+After 2.19 the sawtooth was hard to read, and the times of the calls did not seem to match the sessions on screen. 2.19.1 makes the parcel clearer, fixes two reasons why the times could look wrong (an old page of calls, times without a date), and reads the request as Claude Code records it.
+
+- **The sawtooth has a time axis.** Times under the bars (with the date when it is not today or the session spans days), the start, the end, and "now" while the session is live. A pause longer than 5 minutes, the usual life of the prompt cache, breaks the axis with its length ("pause 43 min"); hovering it explains that the next call writes the cache again. Compactions say what they did ("compaction 97k → 19k"). Both axes say their unit, and one sentence above the chart says how to read it.
+- **Which session, which agent.** A line above the chart names the session, the agent (main agent or subagent) and the time of its first call, so a mismatch shows at a glance.
+- **The latest calls first.** In a session with more than 2,000 calls the view used to show the first 2,000, and the parcel called "the latest" could be hours old. It now opens on the latest page. Subagent lines found in the lead's own file (older transcripts) no longer count as the lead's calls.
+- **Exact where Claude Code records the request.** Claude Code 2.1.3xx writes down the request it sends. Where a call's request is complete, the opened parcel splits it by the text really sent and marks those numbers `≡ exact` (tokens still estimated from characters and scaled to the measured total); otherwise it says why and keeps the 2.19 estimate. Messages missing from the file are looked for in the parent session, sibling subagents and other sessions of the project, only when you open a call and within a fixed budget.
+- **What your MCP servers cost.** The opened parcel lists each MCP server with its tools, the tokens it adds to every call, and its total over the session with how much came from the cache (estimated from the length of its tool descriptions and schemas); Claude Code's own tools and the system prompt are shown apart. Numbers and server names only.
+- **Read again with a reader's eye:** the rent table shows the rent, its unit and its period; engine names (`nested_memory` and the like) no longer reach the screen; every amount says "tokens"; the legend names every colour and mark and shows on small windows too; the line on how far off the estimates are now appears; letters use the parcel's signs; the envelopes are explained; the mail list adds the letters the office saw that no `Agent` call started in the transcript (agents of a workflow or a team).
+- **Mind that** the request format of Claude Code is undocumented: 2.19.1 reads it by a reconstruction tested only on synthetic transcripts built from the same guess, not yet on real sessions. A call that is not exact keeps the 2.19 estimate, and the history keeps the 2.19 numbers.
+
 ## 2.19.0: the parcel
 
 Every time an agent works, Claude Code sends Claude a parcel: the instructions, the tools, your memory files, the whole conversation so far, every file it read and every command output, and at the bottom, small, your own words. 2.19 opens that parcel. It is rebuilt from the transcripts already on your computer, with no extra tool and no network, and every number says honestly how it was obtained.
