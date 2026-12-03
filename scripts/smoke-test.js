@@ -182,6 +182,7 @@ process.on('exit', code => {
   require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   require('./unit-parcel-wire').run(ok); // 2.19.1 (K5): la richiesta vera (api-request*), l'etichetta exact, gli hash mancanti, i server MCP
   require('./unit-parcel-view').run(ok); // 2.19.1 (K1): il dente di sega leggibile (asse del tempo, pause, compattazioni)
+  require('./unit-parcel-resume').run(ok); // 2.19.1 (K4): le sessioni riprese, senza le chiamate copiate e senza la sessione fantasma
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);

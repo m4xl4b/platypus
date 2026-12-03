@@ -101,7 +101,8 @@ class Parcels {
     // un'analisi che costa tanto si rifà più di rado: al massimo il 10% del tempo del motore su una sessione viva
     if (hit && (hit.stamp === st || now - hit.at < Math.max(STALE_MS, 10 * (hit.ms || 0)))) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
     const t0 = Date.now();
-    const S = C.scan(file, { skipIds, main });
+    // il transcript principale porta il nome della sessione: le chiamate copiate da una sessione più vecchia (ripresa) non contano
+    const S = C.scan(file, { skipIds, main, own: main ? path.basename(file, '.jsonl') : '' });
     const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home), parent });
     const out = { stamp: st, at: now, ms: Date.now() - t0, S, A, file };
     this.cache.delete(file);
@@ -137,6 +138,7 @@ class Parcels {
     const page = A.calls.slice(start, start + lim);
     // solo il file proprio: quali chiamate avranno la divisione esatta quando si aprono (exactReady), senza calcolarla
     const WL = this.wireOf(an, true);
+    if (WL) WL.begin(); // le righe del file proprio: solo la parte nuova, al massimo LOCAL_BYTES per richiesta
     const calls = page.map(c => { const r = this.row(c); if (WL && WL.status(c.id).exact) r.exactReady = true; return r; });
     const pageN = calls.length ? { a: calls[0].n, b: calls[calls.length - 1].n } : null;
     // le quote del pacco intero, su tutte le chiamate
@@ -159,6 +161,7 @@ class Parcels {
       // la prima chiamata di questo agente, su tutte le pagine (K4: l'intestazione dice da quando)
       start: A.calls.length ? A.calls[0].t : 0,
       truncated: !!S.truncated,
+      older: S.fromOlder || 0, // chiamate copiate da una sessione più vecchia (transcript ripreso): fuori dal conto
     };
   }
   // ex: la divisione esatta della chiamata (wire.split), se c'è. Lo storico chiama row(c) senza: i suoi numeri restano
@@ -289,6 +292,8 @@ class Parcels {
         const tn = S.toolNames.get(tid);
         if (!tn || (tn.name !== 'Agent' && tn.name !== 'Task')) continue;
         const ub = S.blocks[ubix];
+        // una lettera nelle righe copiate da una sessione più vecchia (transcript ripreso) è di quella sessione
+        if (S.olderLines && S.olderLines.has(ub.line)) continue;
         // la risposta: per un sottoagente in background la lettera vera arriva dopo, in una <task-notification> (C0);
         // il risultato della chiamata Agent è solo la ricevuta
         const nbix = S.notes.get(tid), rbix0 = S.results.get(tid);

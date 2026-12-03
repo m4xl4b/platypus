@@ -32,6 +32,29 @@ function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
 }
 
+// un transcript ripreso (2.19.1, K2): Claude Code comincia il file nuovo con le righe copiate da una sessione più
+// vecchia (il suo sessionId, i suoi orari), poi scrive le sue (sessionId = il nome del file). Le righe copiate non sono
+// di questa sessione e non devono creare né aggiornare quella vecchia: se esiste ancora, la segue il suo file.
+// La regola vale solo se il file ha righe sue (la coda porta il suo id): un file con un nome diverso resta com'è.
+const OWN_TAIL = 256 * 1024;
+function hasOwnLines(p, size, id) {
+  if (!id || !size) return false;
+  let fd;
+  try {
+    fd = fs.openSync(p, 'r');
+    const len = Math.min(size, OWN_TAIL), buf = Buffer.alloc(len);
+    const n = fs.readSync(fd, buf, 0, len, size - len);
+    const tail = buf.toString('utf8', 0, n);
+    return tail.includes('"sessionId":"' + id + '"') || tail.includes('"sessionId": "' + id + '"');
+  } catch { return false; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+// una riga copiata da un'altra sessione nel transcript principale di una sessione ripresa
+function copiedLine(rec, obj) {
+  if (rec.agentId || rec.journal) return false;
+  if (!rec.own && obj.sessionId === rec.sessionId) rec.own = true; // le sue righe cominciano adesso (un file appena ripreso)
+  return !!rec.own && typeof obj.sessionId === 'string' && obj.sessionId !== '' && obj.sessionId !== rec.sessionId;
+}
+
 // una riga di transcript è un oggetto: JSON valido di un altro tipo (null, numeri, stringhe, elenchi) si salta
 function isRecord(o) {
   return !!o && typeof o === 'object' && !Array.isArray(o);
@@ -260,6 +283,7 @@ class TranscriptWatcher {
       }
     }
     const rec = { ...info, offset: 0, partial: '', meta: meta || info.runId ? normMeta(meta || {}, info.runId) : null, ignored: false, mtime: st.mtimeMs };
+    if (!info.agentId && !info.journal && !info.runId) rec.own = hasOwnLines(p, st.size, info.sessionId); // ripreso? (K2)
     this.files.set(p, rec);
     // primo caricamento: ricostruisce lo stato senza animazioni né log rumorosi
     const start = Math.max(0, st.size - TAIL_BYTES);
@@ -299,6 +323,8 @@ class TranscriptWatcher {
           if (!isRecord(obj)) continue;
           // una riga con i campi del tipo sbagliato si salta da sola: le altre si contano lo stesso (SEC-FUZZ-2)
           try {
+            if (copiedLine(rec, obj)) continue; // copiata da una sessione più vecchia (ripresa): né sua né di quella
+            // la nascita della sessione: la prima riga sua, non una copiata
             if (!rec.agentId && obj.timestamp && !rec.firstTs) rec.firstTs = Date.parse(obj.timestamp) || 0;
             this.state.accountLine(obj.sessionId || rec.sessionId, rec.agentId, obj, rec.meta, detached);
           } catch { /* riga rotta */ }
@@ -349,6 +375,7 @@ class TranscriptWatcher {
           if (!isRecord(obj)) continue;
           // una riga con i campi del tipo sbagliato si salta da sola: l'offset è già avanti, le altre non devono perdersi
           try {
+            if (copiedLine(rec, obj)) continue; // copiata da una sessione più vecchia (ripresa): né sua né di quella
             const sid = obj.sessionId || rec.sessionId;
             if (rec.journal) this.state.applyWorkflowEvent(rec.sessionId, rec.runId, obj, { replay: !!opts.replay });
             else this.state.applyTranscriptLine(sid, rec.agentId, obj, { replay: !!opts.replay, meta: rec.meta });
