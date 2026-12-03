@@ -4,6 +4,20 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.0: the parcel
+
+Every time an agent works, Claude Code sends Claude a parcel: the instructions, the tools, your memory files, the whole conversation so far, every file it read and every command output, and at the bottom, small, your own words. 2.19 opens that parcel. It is rebuilt from the transcripts already on your computer, with no extra tool and no network, and every number says honestly how it was obtained.
+
+- **The PARCEL view** in the map of reality: one bar per call to Claude, growing call after call and dropping at each compaction, with the model's context limit as a line. Your prompt is bright yellow, so you can see how thin it is; Platypus's own context has its colour. Click a bar to open the parcel: what it is made of, how much came from the cache, what came back, the indicative cost, and the blocks by size. A block's text is read from the transcript only when you ask, and never kept.
+- **The rent.** A file read stays in the conversation and travels again in every later call until a compaction. The view lists the heaviest blocks by rent: "this Read of `package-lock.json`: 40k tokens, travelled in 33 calls".
+- **Measured, derived, estimated.** Totals and outputs are measured, as Claude Code wrote them; the fixed part and the size of each tool result come from differences between calls; the rest is estimated from the length of the text, with characters-per-token calibrated on the session itself. Each number carries its sign (`=`, `Δ`, `~`). On synthetic sessions with a known truth the fixed part is within 2% and the estimates within 1.4–3.5% on average.
+- **The internal mail.** When a lead gives a task to a subagent, an envelope crosses the office from desk to desk, sized by the letter; a thinner one comes back with the result. Click it to read the letter, how much the subagent read and how little it returned ("read 186k, returned 600"). "Mail of this session" on the notice board lists them all, by size or by ratio.
+- **Local Cowork sessions** have their parcel too. The chat on claude.ai and cloud Cowork sessions leave no files on the computer: the view says so.
+- **Cost:** indicative prices per model, dated, in `src/core/parcel/prices.json`; with a subscription (the default, in Options → Costs and report) the view shows an equivalent cost, not money spent.
+- **History:** the numbers of every call (never text) are kept for 180 days in a new `parcels` collection, and the Book's HISTORY tab gains five metrics: the share of the fixed part, the share of tool results, the context rent per session, compactions per hour of work, and the share of your own words.
+- **A new kind of lesson, `heavy-read`:** when reading one file whole (a lockfile, a big log) or one kind of tool keeps taking a large share of the context in a project, the Book learns it and Grandpa says so when an agent is about to do it again: "use offset/limit or grep". A new feedback function, *context diet*, would tell the agent the same before a whole read; in 2.19 it runs only in shadow and is off by default.
+- **Mind that** the parcel is rebuilt from what the transcripts record: what Claude Code adds and does not save (some system reminders) shows up as an unexplained remainder, and the split inside the fixed part (system prompt, tools, memory) is an estimate. The first look at a very large session takes a moment.
+
 ## 2.18.0: locked
 
 Platypus reads your Claude Code sessions, writes a few lines into `CLAUDE.md` when you ask, opens folders and terminals, and listens on a local port. 2.18 is a security review of all of it, done the way a company would keep a risk register: a threat model, eight reviewers, a verifier that tried to break every finding and every fix, and a test for each fix. Nothing you use every day looks different; a few things are now locked that were not.
