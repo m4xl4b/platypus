@@ -110,6 +110,14 @@ npm run start:demo  # window with the demo
 
 If you want, you can also build binaries for each system (`npm run dist:win`, `dist:mac`, `dist:linux`), but that is not the intended way to distribute it.
 
+## Why the name
+
+The name was chosen on purpose. Platypus is the English name of *Ornithorhynchus anatinus*, a small semi-aquatic mammal that lives in eastern Australia and Tasmania. It is one of the few mammals that lay eggs (the monotremes), and yet it feeds its young on milk, even though it has no nipples: the milk seeps out through patches of skin on the mother's belly. It also has a bill like a duck's and webbed feet. When the first specimen reached England at the end of the eighteenth century, people suspected a fake, stitched together from parts of different animals. George Shaw of the British Museum, who first described it in 1799, looked for the stitches and, finding none, had to accept that the animal was real. Decades of debate followed about where to place it: it was a mammal, but it had traits thought to belong to reptiles and birds. In the end it was the classifications that had to adapt to the platypus, not the other way round.
+
+The name recalls the confusion that artificial intelligence, and agentic AI in particular, is causing today. An agent, too, holds together traits that until now belonged to separate categories. It is software, yet it decides which steps to take, uses tools and acts on our behalf. It is not a person, yet we hand it tasks as we would to a colleague. Placing it is just as hard.
+
+*To Xenia, for the inspiration.*
+
 ## License
 
 [MIT](LICENSE) © 2026 Massimiliano Pane.

@@ -110,6 +110,14 @@ npm run start:demo  # finestra con la demo
 
 Volendo, si possono anche compilare i programmi per ogni sistema (`npm run dist:win`, `dist:mac`, `dist:linux`), ma non è il modo previsto di distribuirlo.
 
+## Perché il nome
+
+Il nome è stato scelto con un'intenzione precisa. Platypus è il nome inglese dell'ornitorinco (*Ornithorhynchus anatinus*), un piccolo mammifero semiacquatico che vive nell'Australia orientale e in Tasmania. È uno dei pochi mammiferi che depongono le uova (i monotremi), eppure allatta i piccoli, anche se non ha capezzoli: il latte affiora da zone della pelle sul ventre della madre. Ha inoltre un becco simile a quello di un'anatra e le zampe palmate. Quando, alla fine del Settecento, il primo esemplare arrivò in Inghilterra, si sospettò che fosse un falso, cucito insieme con parti di animali diversi. George Shaw, del British Museum, che lo descrisse per la prima volta nel 1799, cercò le cuciture e, non trovandone, dovette riconoscere che l'animale era reale. Seguirono decenni di dibattito per collocarlo: era un mammifero, ma con caratteri che si attribuivano a rettili e uccelli. Alla fine furono le classificazioni a doversi adattare all'ornitorinco, e non il contrario.
+
+Il nome richiama il momento di confusione che l'intelligenza artificiale, e in particolare quella agentica, sta determinando oggi. Anche un agente tiene insieme caratteristiche che finora appartenevano a categorie distinte: è un software, ma decide i passi da compiere, usa strumenti e agisce al nostro posto; non è una persona, ma gli si delegano compiti come a un collaboratore. Ne derivano le stesse difficoltà di collocazione.
+
+*A Xenia, per l'ispirazione.*
+
 ## Licenza
 
 [MIT](LICENSE) © 2026 Massimiliano Pane.
