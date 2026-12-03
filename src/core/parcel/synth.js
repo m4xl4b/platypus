@@ -174,6 +174,15 @@ class Synth {
     this.prevTotal = 0; // la cache del ramo nuovo riparte da zero (per semplicità)
   }
 
+  // le righe della richiesta sul filo (2.19.1, K5: api-request-shape / api-request / api-request-blob), inserite prima
+  // di ogni chiamata: restituisce { lines, requests, dropped } (le righe di questo transcript non cambiano).
+  // opts come wire-synth.addWire; senza shape, una forma lunga quanto la parte fissa (servers: i server MCP finti)
+  wire(opts = {}) {
+    const ws = require('./wire-synth'); // pigro: wire-synth usa synth.js
+    const shape = opts.shape || ws.makeShape(this.fixed, opts.servers ? { servers: opts.servers } : {});
+    return ws.addWire(this.lines, { ...opts, shape });
+  }
+
   // un sottoagente: il compito parte dalla chiamata Agent del capo; restituisce il Synth del sottoagente.
   // fork: eredita il contesto del capo. Come nelle sessioni vere (C0) il suo transcript non lo copia: una riga
   // fork-context-ref che punta all'ultima riga del capo, una sola riga copiata (l'ultima dell'assistente), poi il compito

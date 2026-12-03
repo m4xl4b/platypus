@@ -112,3 +112,57 @@ The mail of SUB: 12 letters, 12 answers, all 12 asynchronous; the ratio between 
 1. Platypus's own hook context: none of the three sessions had it (no hooks installed there), so where it lands is confirmed only on synthetic data.
 2. The `api-request` / `api-request-blob` lines of 2.1.3xx record the wire request itself (each call: a `base` request, how many of its messages it `keep`s, and a `tail` of message hashes). With them the parcel could read what was sent exactly instead of inferring it from the chain. A follow-up, not 2.19: about half the `tail` hashes are not among the blobs of the same file, and the format is undocumented.
 3. `stop_hook_summary.hookAdditionalContext`: whether it is sent.
+
+## The wire request (2.19.1, K5–K7)
+
+Read by `src/core/parcel/wire.js`. **Hypothesis, checked on synthetic transcripts only** (the fixtures are built from the same hypothesis; confirming it on real 2.1.3xx transcripts needs the owner's permission):
+
+- the messages of a call are those of its `base` request cut at `keep`, followed by the blobs of `tail`; `base` null starts from nothing;
+- a request belongs to the call whose `requestId` or `message.id` equals its `id`, otherwise to the next call after it in the file; on a retry the last request wins;
+- tail hashes missing from the file are looked for in the parent session (subagents, forks via `parentSessionId`), sibling subagents, then other sessions of the project; a call whose messages cannot all be found keeps the 2.19 estimate.
+
+### How far off the 2.19 split is (K7, synthetic)
+
+56 calls of ordinary sessions; error per category and call = (2.19 − exact) / exact, categories under 50 exact tokens left out; the exact side is scaled to the measured total.
+
+| Category | Mean error | Median error | Bias (2.19 vs exact) |
+|---|---|---|---|
+| fixed part | 0.2% | 0.2% | +0.1% |
+| tool results | 0.7% | 0.1% | +0.1% |
+| tool calls | 15.0% | 14.6% | −15.0% |
+| Platypus context | 35.9% | 35.8% | −35.9% |
+| compaction summary | 3.9% | 1.4% | −3.9% |
+
+- **Tool calls:** not the data. The two paths count a block's envelope differently (the exact reader adds 4 tokens per `tool_use` block, 2.19 none on earlier turns' tool calls); with the overhead at 0 the error drops to 2%. Which rule is right needs real transcripts; both paths should then use the same one.
+- **Platypus context:** an artefact of the synthetic builder, which wraps attachments in a reminder header of about 20 tokens.
+- **Forks and resumed sessions:** 2.19 books the inherited context (8.3k tokens in the fixtures) as one lump; the exact split puts it into its real categories. This is the main gain. Only 2–4 samples per category: anecdotal.
+- No 2.19 default is changed on synthetic data.
+
+### Checked on real sessions (2.19.1, with the owner's permission; counts only)
+
+Two finished 2.1.3xx sessions with subagents (822 and 971 calls):
+
+- `api-request-blob.hash` is the sha256 of the sorted-keys JSON of `{ role, content }` (text content as one text block). A blob is written only for a message the transcript does not already hold: every other tail hash is a user line, an assistant message merged by `message.id`, or a run of consecutive user lines between two assistant messages merged into one message (attachments left out). With these rules every tail hash resolved.
+- `base` is an earlier request and `keep` its length; no `base` means from scratch (`keep` 0). The request `id` is a UUID with no link to the call: requests follow calls in order. `cacheControl` is a list of `{ path, value }` (system blocks, and the last block of the last message; `ttl` 1 h or absent).
+- All calls of both sessions read exactly; the exact text explains the measured total to within 1–2% (median).
+- Attachments with `renderedRole` user travel inside the sent messages; those with `renderedRole` system (environment, date, model, listings of tools, skills and agents, edited files, turn reminders, hook context) are not in the recorded request.
+
+How far off the 2.19 split is, on those sessions (S1 = 822 calls, S2 = 971; error per call and category = (2.19 − exact) / exact, categories under 50 exact tokens left out):
+
+| Category | S1 median abs | S1 bias | S2 median abs | S2 bias |
+|---|---|---|---|---|
+| fixed part | 37% | +36% | 13% | +15% |
+| memory | 4% | −5% | 3% | +6% |
+| your prompt | 7% | −34% | 4% | −5% |
+| system reminders | 69% | +93% | 77% | +176% |
+| tool calls | 6% | 0% | 19% | +22% |
+| tool results | 3% | −5% | 10% | −12% |
+| earlier replies | 5% | 0% | 9% | +15% |
+| summary | 6% | −8% | 3% | −4% |
+| hook context | 1149% | +827% | 100% | −91% |
+
+- Memory, tool results, summary and, in S1, tool calls and earlier replies agree within a few percent.
+- The fixed part and the reminders are systematically higher in 2.19, which counts the system-role attachments as sent. Treating them as not sent barely moves the fixed share (30.5% → 29.7% in S1, against 22.3% exact), because the fixed part is derived by difference and absorbs them, and it makes the reminders worse; the exact fixed part is itself characters divided by 3. So the 2.19 rules were not changed.
+- Your prompt, the parcel's headline number: in S1 2.19 books on average 34% less than was sent, with a median error of 7%, so a minority of calls are far off; in S2 −5%.
+- Hook context is unreliable in both readings: +827% in S1, −91% in S2 (the exact side depends on fingerprints, and a head or tail match books a whole block).
+- Open: S2's tool calls and earlier replies (+22%, +15%; 0% in S1) are not explained.

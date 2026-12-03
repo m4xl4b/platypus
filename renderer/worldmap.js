@@ -88,7 +88,7 @@
         <button type="button" class="wm-help-btn" aria-label="${esc(tr('Come si legge'))}" title="${esc(tr('Come si legge'))}">?</button>
         <button type="button" class="x" aria-label="${esc(tr('Chiudi'))}" title="${esc(tr('Chiudi'))}">X</button>
       </div>
-      <div class="wm-viewbar"><span class="wm-views">${VIEW_NAMES.map(([v, l, sub, help]) => `<button data-v="${v}" title="${esc(help)}">${esc(l)}<small>${esc(sub)}</small></button>`).join('')}</span></div>
+      <div class="wm-viewbar"><span class="wm-views">${VIEW_NAMES.map(([v, l, sub, help]) => `<button data-v="${v}" title="${esc(sub + ': ' + help)}">${esc(l)}<small>${esc(sub)}</small></button>`).join('')}</span></div>
       <div class="wm-vhelp"></div>
       <div class="wm-body">
         <div class="wm-terr"><div class="wm-cap">${esc(tr('TERRITORIO'))} <span class="dim">${esc(tr('che cosa conosce'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>

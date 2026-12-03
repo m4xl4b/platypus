@@ -98,6 +98,15 @@ function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
 function loadSettings(p) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(p, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } }
 function saveSettings(p, s) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2)); } catch {} }
 
+// i sottoagenti di una sessione della demo per i suoi transcript finti (2.19.1, K4): tutti quelli partiti con una
+// chiamata Agent, di ogni tipo (prima solo i general-purpose: la posta del motore ne perdeva), con chi li ha mandati;
+// non quelli di un Workflow, che nessuna chiamata Agent fa partire
+function demoParcelSubs(s, max = 12) {
+  if (!s || !s.subs) return [];
+  return [...s.subs.values()].filter(x => x && !x.workflow).slice(0, max)
+    .map(x => ({ id: x.id, type: x.type || '', desc: x.desc || x.description || '', parent: x.parentId && x.parentId !== x.id ? x.parentId : 'main' }));
+}
+
 function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), secretDir = path.dirname(settingsPath), fetch: fetchImpl, osLocale } = {}) {
   const initialSettings = loadSettings(settingsPath);
   i18n.setLang(i18n.resolveLang(initialSettings.lang, osLocale));
@@ -216,10 +225,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     }
     if (!demoParcels) {
       const sa = state.sessions.get(demo.ids.a), sd = state.sessions.get(demo.ids.d);
-      const subs = sd ? [...sd.subs.values()].filter(x => x.type === 'general-purpose').slice(0, 3).map(x => ({ id: x.id, type: x.type, desc: x.desc || x.description || '' })) : [];
       try {
         fs.rmSync(demoParcelDir, { recursive: true, force: true });
-        demoParcels = buildDemoParcels(demoParcelDir, { a: sa && { sid: sa.id, cwd: sa.cwd }, d: sd && { sid: sd.id, cwd: sd.cwd, subs } });
+        demoParcels = buildDemoParcels(demoParcelDir, { a: sa && { sid: sa.id, cwd: sa.cwd, subs: demoParcelSubs(sa) }, d: sd && { sid: sd.id, cwd: sd.cwd, subs: demoParcelSubs(sd) } });
       } catch { demoParcels = {}; }
       for (const [k, v] of Object.entries(demoParcels)) parcels.register(k, { ...v, source: (state.sessions.get(k) || {}).kind === 'cowork' ? 'cowork' : 'code' });
     }
@@ -1255,4 +1263,4 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   } };
 }
 
-module.exports = { startCore, DEFAULT_PORT };
+module.exports = { startCore, DEFAULT_PORT, demoParcelSubs };

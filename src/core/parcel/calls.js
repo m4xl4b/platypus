@@ -25,6 +25,7 @@ const path = require('path');
 const { forEachLine, lineAt } = require('./reader');
 const tk = require('./tokens');
 const prices = require('./prices');
+const wireReq = require('./wire'); // (in scan, `wire` è la forma della richiesta)
 
 const INPUT_CATS = ['fixed', 'memory', 'your-prompt', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'summary'];
 const OUT_CATS = ['thinking', 'text', 'tool-calls'];
@@ -88,7 +89,13 @@ function userTextCat(t) {
 
 // ---------------------------------------------------------------- prima passata: righe, blocchi, chiamate
 // skipIds: i message.id da non contare (le chiamate del capo copiate in testa al transcript di un fork)
-function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
+// main: il transcript principale; le risposte di un sottoagente scritte lì (isSidechain, il formato vecchio, prima di
+// subagents/) non sono chiamate del capo (K4)
+// own: l'id della sessione del file (il nome). Un transcript ripreso (K2, 2.19.1) comincia con le righe copiate da una
+// sessione più vecchia, con il suo sessionId e i suoi orari: come le chiamate copiate in un fork non contano (sono
+// della sessione vecchia, già pagate), ma i loro blocchi viaggiano. Solo se qualche chiamata porta own: un file con un
+// nome diverso dal suo sessionId resta com'è
+function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false, own = '' } = {}) {
   const lines = [];        // { u, p, off, bytes, t, b: [indici dei blocchi], kind }
   const byUuid = new Map(); // uuid → indice in lines
   const blocks = [];       // { line, bi, cat, tool, label, chars, img, call, tokens, how }
@@ -101,12 +108,16 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
   const notes = new Map();     // tool_use id → indice del blocco della lettera di ritorno (sottoagente in background)
   const preserved = new Map(); // uuid dell'ancora (il riassunto) → uuid delle righe tenute dopo una compattazione
   const wire = { shapes: 0, sys: 0, tools: 0, requests: 0 }; // la forma della richiesta, se il transcript la registra (solo caratteri)
+  // la richiesta sul filo (K5): nella stessa passata si raccolgono le posizioni delle righe api-request* (solo
+  // posizioni e hash, niente testo); gli altri file si cercano solo quando la vista del pacco lo chiede (wire.js)
+  const wcol = wireReq.collector(file);
   let rendered = false, drops = 0, forkRef = null;
   let prev = null, afterBoundary = false, truncated = false, skipped = 0;
   const addBlock = b => { if (blocks.length >= MAX_BLOCKS) { truncated = true; return -1; } blocks.push(b); return blocks.length - 1; };
 
   const res = forEachLine(file, (o, off, bytes) => {
     const type = o.type;
+    if (type === 'api-request-blob' || type === 'api-request-shape' || type === 'api-request' || type === 'fork-context-ref') wcol.feed(o, off, bytes);
     if (type === 'api-request-shape' && o.shape && typeof o.shape === 'object') {
       // il prompt di sistema e gli strumenti esattamente come partono: la parte fissa, in caratteri (si tiene la prima)
       if (!wire.shapes++) {
@@ -145,10 +156,12 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
 
     if (type === 'assistant') {
       if (!msg || /synthetic/i.test(String(msg.model || '')) || o.isApiErrorMessage) return;
+      if (main && o.isSidechain === true) return;
+      wcol.feed(o, off, bytes);
       const id = msg.id || o.requestId || u;
       let c = callById.get(id);
       if (!c) {
-        c = { id, t: rec.t, model: String(msg.model || ''), u: null, first: li, last: li, lines: [], out: { thinking: 0, text: 0, 'tool-calls': 0 }, outChars: {}, thinkingEmpty: true, side: !!o.isSidechain };
+        c = { id, t: rec.t, model: String(msg.model || ''), u: null, first: li, last: li, lines: [], out: { thinking: 0, text: 0, 'tool-calls': 0 }, outChars: {}, thinkingEmpty: true, side: !!o.isSidechain, sid: typeof o.sessionId === 'string' ? o.sessionId : '' };
         callById.set(id, c); calls.push(c);
       }
       c.last = li; c.lines.push(li);
@@ -252,16 +265,23 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
   if (rendered) for (const r of lines) if (r.kind === 'attachment' && r.b.length) r.b = r.b.filter(bix => blocks[bix].r);
 
   // le chiamate senza usage non si possono misurare: restano fuori
-  let list = calls.filter(c => c.u && !(skipIds && skipIds.has(c.id)));
-  // le chiamate copiate (fork): non contano, ma i loro blocchi viaggiano con i loro token
-  const foreign = skipIds ? calls.filter(c => c.u && skipIds.has(c.id)) : [];
+  // le chiamate copiate (fork, o le righe di una sessione più vecchia in un transcript ripreso): non contano, ma i loro
+  // blocchi viaggiano con i loro token
+  const resumed = !!own && calls.some(c => c.sid === own);
+  const copied = c => (skipIds && skipIds.has(c.id)) || (resumed && !!c.sid && c.sid !== own);
+  let list = calls.filter(c => c.u && !copied(c));
+  const foreign = calls.filter(c => c.u && copied(c));
+  const fromOlder = resumed ? calls.filter(c => c.u && c.sid && c.sid !== own).length : 0;
   for (const c of foreign) c.total = c.u.in + c.u.cw + c.u.cr;
   if (list.length > maxCalls) { list = list.slice(-maxCalls); truncated = true; }
   list.forEach((c, i) => { c.n = i + 1; c.total = c.u.in + c.u.cw + c.u.cr; });
   // il blocco di un assistant punta alla sua chiamata (per indice nella lista finale)
   const idx = new Map(list.map((c, i) => [c, i]));
   for (const c of calls) { const i = idx.has(c) ? idx.get(c) : -1; for (const li of c.lines) for (const bix of lines[li].b) blocks[bix].call = i; }
-  return { lines, byUuid, blocks, calls: list, foreign, uses, results, agentOf, notes, toolNames, preserved, wire, rendered, drops, forkRef, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
+  const wix = wcol.done();
+  // le righe delle chiamate copiate da una sessione più vecchia: le loro lettere (Agent) sono di quella sessione
+  const olderLines = new Set(resumed ? calls.filter(c => c.sid && c.sid !== own).flatMap(c => c.lines) : []);
+  return { lines, byUuid, blocks, calls: list, foreign, fromOlder, olderLines, uses, results, agentOf, notes, toolNames, preserved, wire, wireIx: wix.reqs.size ? wix : null, rendered, drops, forkRef, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
 
   // una lettera di ritorno: <task-notification> con l'id della chiamata Agent che l'ha spedita
   function noteOf(text, bix) {
@@ -584,4 +604,4 @@ function textOf(file, S, bix) {
   return null;
 }
 
-module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS };
+module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT };

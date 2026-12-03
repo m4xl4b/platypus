@@ -126,4 +126,6 @@ const save = (name, s, extra = {}) => {
   fs.writeFileSync(path.join(home, 'CLAUDE.md'), '# Preferenze\n\n' + fake('it', 1800) + '\n');
   fs.writeFileSync(path.join(OUT, 'cowork', 'expect.json'), JSON.stringify({ calls: s.truthCalls.length, fixed: s.fixed }, null, 1) + '\n');
 }
+// 7. la richiesta sul filo (2.19.1, K5): un progetto con fork, fratelli, ripresa e blob persi (wire-make.js)
+require('./wire-make').make(OUT);
 console.log('fixture del pacco scritte in ' + OUT);
