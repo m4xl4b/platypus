@@ -164,9 +164,13 @@ exports.attach = function attach() {
     result.series[ph.name] = compact(samples);
   }
 
-  function stateSize() {
+  // l'API vuole una sessione (SEC-HTTP-1): il motore è in questo processo ma la sonda non lo vede, quindi la chiede
+  // come un programma esterno, con il gettone della cartella dei dati
+  async function stateSize() {
+    let session = '';
+    try { session = await require('../../src/core/secret').openSession(Number(process.env.PLATYPUS_PORT)); } catch { return null; }
     return new Promise(res => {
-      const req = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: '/api/state' }, r => {
+      const req = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: '/api/state', headers: { 'X-Platypus-Session': session } }, r => {
         let n = 0; r.on('data', c => { n += c.length; }); r.on('end', () => res(n)); r.on('error', () => res(null));
       });
       req.on('error', () => res(null));

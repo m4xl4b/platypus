@@ -1,0 +1,40 @@
+# Dependabot (2.18 security review, SEC-SUPPLY-1): weekly update proposals for everything Platypus pulls in.
+# The engine has no npm dependencies; these are the shells, the optional ONNX provider and the CI actions.
+# Pull requests are never merged automatically: the maintainer reads them.
+version: 2
+updates:
+  # Electron (the only dependency of the root package)
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  # the optional ONNX provider (@huggingface/transformers, onnxruntime-node)
+  - package-ecosystem: npm
+    directory: /optional/embed-onnx
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  # the Tauri shell: its CLI (npm) and its crates (cargo)
+  - package-ecosystem: npm
+    directory: /shells/tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+  - package-ecosystem: cargo
+    directory: /shells/tauri/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  # the release build tools (electron-builder, resedit), pinned with their own lockfile
+  - package-ecosystem: npm
+    directory: /tools/build
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+  # the actions, pinned to full commit hashes in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

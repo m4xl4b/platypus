@@ -3,7 +3,8 @@
 //   GET  /                   la pagina dell'ufficio
 //   GET  /events             stream SSE dello stato (evento "replay" per il seminterrato)
 //   GET  /api/shell/events   stream SSE per le shell: solo contatori e notifiche (notify.js)
-//   POST /platypus-hook      eventi dagli hook di Claude Code (anche il vecchio /agent-office-hook)
+//   POST /platypus-hook      eventi dagli hook di Claude Code (anche il vecchio /agent-office-hook). Gli hook arrivano
+//                            solo su TLS e con la chiave degli hook (SEC-HOOK-1, secret.js); la stessa porta serve tutto
 //   POST /platypus-hook/feedback  hook sincrono: quello che Platypus dice all'agente (o 204), sempre entro un tempo massimo
 //   GET  /api/feedback/hooks  gli hook di feedback: installati o no, e le righe che l'installazione scriverebbe
 //   POST /api/feedback/hooks  {action: install|uninstall, confirm: true}  li scrive o li toglie da settings.json
@@ -20,15 +21,22 @@
 //   GET  /api/bottega        {sid|cwd|key}  il Libro della bottega del progetto (lezioni dedotte dai fatti)
 //   GET  /api/bottega/list   i progetti che hanno un libro
 //   GET  /api/bottega/claudemd  {sid|cwd|key}  anteprima della sezione per il CLAUDE.md e se si può scrivere
-//   POST /api/bottega/claudemd  {sid|cwd|key, confirm: true}  la scrive tra i marcatori (con copia di sicurezza)
+//   POST /api/bottega/claudemd  {sid|cwd|key, confirm: true, sha256}  la scrive tra i marcatori (con copia di sicurezza), solo se è ancora il testo dell'anteprima
 //   POST /api/bottega        {sid|cwd, action: pin|ignore|unignore|forget, id}
 //   POST /api/bottega/learn  {sid|cwd}  impara dalle sessioni passate del progetto (in background)
 //   GET  /api/bottega/hints  {sid}  cosa direbbe il Nonno adesso: azioni in corso che corrispondono a una lezione
 //   GET  /api/embed          il motore del significato: fonte in uso, stato di ogni fonte, cache (vedi embed/)
 //   GET  /api/grounding      {sid, aid, replay}  mappa contro territorio: ricordi scaduti, modifiche alla cieca, percorsi inventati, affermazioni, sorprese
+//   GET  /api/hello          {n}  il saluto: la prova che questo è il Platypus dell'utente, e un numero per chiedere la sessione
+//   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
+//                            {ticket}  oppure per chi porta un biglietto: vale una volta, per 30 secondi
+//   POST /api/ticket         un biglietto da mettere nell'indirizzo che si dà al sistema per aprire il browser
+// Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
 const http = require('http');
+const https = require('https');
+const net = require('net');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -39,7 +47,7 @@ const { Embedder } = require('./embed');
 const grounding = require('./grounding');
 const statePatch = require('./state-patch');
 const surprise = require('./surprise');
-const { Bottega, digest, hints, renderSection, projectKey, normDir } = require('./bottega');
+const { Bottega, digest, hints, sectionReport, projectKey, normDir } = require('./bottega');
 const claudemd = require('./claudemd');
 const { TranscriptWatcher, SessionRegistry, claudeDir, findCoworkBases } = require('./sources');
 const { Weather } = require('./weather');
@@ -50,6 +58,8 @@ const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const osint = require('./osint');
+const { watchableDir, hookDir } = require('./localpath');
+const wsl = require('./wsl');
 const { Stats } = require('./stats');
 const { History } = require('./history');
 const { runRetention } = require('./retention');
@@ -64,6 +74,7 @@ const feedback = require('./feedback');
 const { FeedbackLog, MemoryFeedbackLog } = require('./feedbacklog');
 const outcomes = require('./outcomes');
 const { Notifier } = require('./notify');
+const secret = require('./secret');
 require('./feedback-rules'); // aggiunge le regole a feedback.RULES
 
 const DEFAULT_PORT = Number(process.env.PLATYPUS_PORT) || 47800;
@@ -79,7 +90,7 @@ function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
 function loadSettings(p) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(p, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } }
 function saveSettings(p, s) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2)); } catch {} }
 
-function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), fetch: fetchImpl, osLocale } = {}) {
+function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), secretDir = path.dirname(settingsPath), fetch: fetchImpl, osLocale } = {}) {
   const initialSettings = loadSettings(settingsPath);
   i18n.setLang(i18n.resolveLang(initialSettings.lang, osLocale));
   const state = new OfficeState({ settings: initialSettings });
@@ -163,26 +174,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // ---- altre installazioni di Claude Code sullo stesso computer: cartelle indicate nelle opzioni
   // o in PLATYPUS_CLAUDE_DIRS, e su Windows le distribuzioni WSL accese (\\wsl.localhost\<distro>\home\<utente>\.claude)
   const extraWatchers = new Map();
-  async function wslClaudeDirs() {
-    // PLATYPUS_NO_WSL=1: le prove isolate (casa temporanea, harness di prestazioni) non leggono le sessioni vere in WSL
-    if (process.platform !== 'win32' || process.env.PLATYPUS_NO_WSL === '1') return [];
-    const out = await new Promise(res => require('child_process').execFile('wsl.exe', ['-l', '--running', '-q'], { timeout: 5000, windowsHide: true, encoding: 'buffer' },
-      (err, buf) => res(err ? '' : Buffer.from(buf).toString('utf16le').replace(/\0/g, ''))));
-    const dirs = [];
-    for (const d of out.split(/\r?\n/).map(x => x.trim()).filter(Boolean)) {
-      for (const root of [`\\\\wsl.localhost\\${d}`, `\\\\wsl$\\${d}`]) {
-        try {
-          for (const u of fs.readdirSync(path.join(root, 'home'))) { const c = path.join(root, 'home', u, '.claude'); if (fs.existsSync(path.join(c, 'projects'))) dirs.push(c); }
-          const r = path.join(root, 'root', '.claude'); if (fs.existsSync(path.join(r, 'projects'))) dirs.push(r);
-          break;
-        } catch {}
-      }
-    }
-    return dirs;
-  }
+  // (src/core/wsl.js; SEC-DATA-6: di base solo l'utente predefinito di ogni distribuzione; PLATYPUS_NO_WSL=1 le salta tutte)
+  const wslClaudeDirs = () => wsl.wslClaudeDirs({ allUsers: !!state.settings.wslAllUsers });
   async function scanExtraClaude() {
     const list = String(state.settings.claudeDirs || '') + ';' + (process.env.PLATYPUS_CLAUDE_DIRS || '');
-    const dirs = list.split(/[;\n]/).map(x => x.trim().replace(/^"|"$/g, '')).filter(Boolean).concat(await wslClaudeDirs().catch(() => []));
+    // SEC-DATA-3: anche i valori salvati da una versione precedente o messi nell'ambiente: mai una cartella di rete
+    const dirs = list.split(/[;\n]/).map(x => x.trim().replace(/^"|"$/g, '')).filter(Boolean).filter(watchableDir).concat(await wslClaudeDirs().catch(() => []));
     const main = path.resolve(base || claudeDir()).toLowerCase();
     for (const d of new Set(dirs)) {
       const abs = path.resolve(d.replace(/^~(?=$|[\\/])/, os.homedir()));
@@ -199,6 +196,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
   state.approvals = approvals;
   const HOLD_SKIP = new Set(['AskUserQuestion']);
+  // SEC-HTTP-4: un tetto a quello che resta aperto. Stream della pagina (finestre dell'ufficio, mini, schede del browser),
+  // stream dei gusci, permessi tenuti in attesa: molto più di quanto serve, ma non senza fine
+  const LIMITS = { streams: 32, shellStreams: 8, approvals: 50 };
   function holdPermission(j, req, res) {
     const wait = Math.max(5, Math.min(600, Number(state.settings.approveWaitSec) || 120));
     const id = crypto.randomBytes(6).toString('hex');
@@ -298,7 +298,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         muted: cwd => bottega.muted(cwd),
         accepted: cwd => bottega.acceptedOf(cwd), // le regole accettate come normali (2.14, R8)
         // i progetti della demo sono finti: anche se una cartella con quel nome esiste sul computer, non la guardiamo
-        hasSection: cwd => (s && s.demo ? false : claudemd.hasSection(cwd)),
+        hasSection: cwd => (s && s.demo ? false : claudemd.sectionOf(cwd)),
         // i passi già visti dell'agente che ha mandato l'hook (il principale, o il sottoagente con quell'identificativo)
         agent: i => { const a = s && (i.agent_id ? s.subs.get(i.agent_id) : s.main); return a && a.world ? { id: a.id, steps: a.world.steps, nodes: a.world.nodes, goals: (a.mind && a.mind.goals) || [], mind: a.mind || null, corpus: s.corpus || null, space: a.mind && s.corpus ? semantic.pickSpace([a.mind], s.corpus, [embedder.space(1, { demo: !!s.demo })]) : null } : null; },
         waiting: i => { const a = s && (i.agent_id ? s.subs.get(i.agent_id) : s.main); return !!(a && state.userPending(s, a, i.agent_id || null)); },
@@ -555,12 +555,15 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     const v = bottega.view(cwd);
     const norm = x => String(x || '').replace(/\\/g, '/').toLowerCase();
     const same = [...state.sessions.values()].filter(s => norm(s.cwd) === norm(cwd));
-    const markdown = renderSection(v.lessons, v.name);
+    // il testo, la sua impronta (la scrittura la richiede: si scrive solo quello che l'anteprima ha mostrato) e
+    // quanti caratteri nascosti e quante lezioni la pulizia ha lasciato fuori (2.18, SEC-PI-2)
+    // changes: i valori che la pulizia ha cambiato o lasciato fuori, uno per uno (SEC-MD-2)
+    const { markdown, sha256, hidden, skipped, changes } = sectionReport(v.lessons, v.name);
     let why = '';
     if (same.some(s => s.demo)) why = 'demo';
     else if (same.some(s => s.kind === 'cowork')) why = 'cowork';
     else { const cw = claudemd.canWrite(cwd); if (!cw.ok) why = cw.reason; }
-    return { cwd, markdown, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
+    return { cwd, markdown, sha256, hidden, skipped, changes, path: require('path').join(cwd, 'CLAUDE.md'), writable: !why && !!markdown, reason: why || (markdown ? '' : 'empty') };
   }
 
   function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); }
@@ -569,6 +572,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   async function handlePost(url, body, res, req) {
     let j = {};
     try { j = JSON.parse(body || '{}'); } catch {}
+    // SEC-DATA-7: la cartella scritta in un hook vale solo se sta su questo computer (o in WSL); se no l'hook si accoglie
+    // senza cartella, e il motore non va a guardare in rete
+    if (j && typeof j === 'object' && 'cwd' in j && isHookPath(url.pathname) && !hookDir(j.cwd)) delete j.cwd;
     switch (url.pathname) {
       case hooks.MARK:
       case hooks.LEGACY:
@@ -585,9 +591,16 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         try { state.applyHook(j); } catch {}
         const hold = j.hook_event_name === 'PermissionRequest' && state.settings.approveFromOffice !== false &&
           clients.size > 0 && j.session_id && !HOLD_SKIP.has(j.tool_name) && !replay;
-        if (!hold) { res.writeHead(204); return res.end(); }
+        // oltre il tetto dei permessi in attesa (SEC-HTTP-4) decide il terminale, come con l'ufficio chiuso
+        if (!hold || approvals.size >= LIMITS.approvals) { res.writeHead(204); return res.end(); }
         return holdPermission(j, req, res);
       }
+      case '/api/session': { // l'unica /api/* in POST che non vuole una sessione: la dà
+        const session = j && typeof j.ticket === 'string' ? redeemTicket(j.ticket) : redeemHello(j);
+        return session ? json(res, 200, { session }) : json(res, 401, { error: 'session' });
+      }
+      case '/api/ticket': // per un guscio in un altro processo (Tauri): ha già una sessione, sta per aprire il browser
+        return json(res, 200, { ticket: newTicket() });
       case '/api/approve': {
         if (j.demo) { // demo: nessun hook da sbloccare, aggiorniamo solo l'ufficio
           const ds = state.sessions.get(j.sid);
@@ -612,7 +625,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (j.action !== 'install' && j.action !== 'uninstall') return json(res, 400, { ok: false, reason: 'action' });
         if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' });
         try {
-          const r = j.action === 'install' ? hooks.installFeedback({ port, base, curl: j.curl === true }) : hooks.uninstallFeedback({ base });
+          const r = j.action === 'install' ? hooks.installFeedback({ port, base, dir: secretDir }) : hooks.uninstallFeedback({ base });
           hooksCache.t = 0;
           state.touch();
           return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...r });
@@ -623,7 +636,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (!p) return json(res, 404, { ok: false });
         if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai in automatico
         if (!p.writable) return json(res, 409, { ok: false, reason: p.reason });
-        return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown) });
+        return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown, { expect: typeof j.sha256 === 'string' ? j.sha256 : '' }) });
       }
       // lo storico: compatta, esporta, dimentica un progetto, applica subito la conservazione
       case '/api/store': {
@@ -632,6 +645,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (j.action === 'export') {
           const dir = typeof j.dir === 'string' && j.dir.trim() ? j.dir.trim().slice(0, 500) : '';
           if (dir && !path.isAbsolute(dir)) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella di esportazione.') });
+          // SEC-HTTP-2: mai in rete (\\host\share: basterebbe provarla per contattare quel computer)
+          if (dir && !osint.localPath(dir)) return json(res, 400, { ok: false, reason: tr('La cartella di esportazione deve stare su questo computer, non in rete.') });
           try { return json(res, 200, { ok: true, ...history.exportAll(dir || undefined) }); }
           catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a esportare lo storico: {error}', { error: e.message }) }); }
         }
@@ -645,7 +660,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           }
           if (!key) return json(res, 404, { ok: false });
           if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai senza conferma
-          return json(res, 200, { ok: true, ...forgetProject(key) });
+          const removed = forgetProject(key);
+          await history.forgetting; // la cache dei vettori è vuota quando si risponde (SEC-DATA-5)
+          return json(res, 200, { ok: true, ...removed });
         }
         return json(res, 400, { ok: false, reason: 'action' });
       }
@@ -745,8 +762,82 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     }
   }
 
+  // ---- sessioni (SEC-HTTP-1): senza, l'API locale non risponde. Chi non manda Origin non è per forza l'utente: sulla
+  // stessa macchina il loopback è di tutti gli utenti collegati. Una sessione è un numero a caso che vale solo per questo
+  // avvio del motore: la finestra la riceve dal guscio (nell'indirizzo, dopo #), chi sta in un altro processo la chiede
+  // dimostrando di conoscere il gettone dell'installazione (secret.js), che resta nella cartella dei dati e non viaggia.
+  const MAX_SESSIONS = 64, MAX_HELLOS = 64, HELLO_MS = 30000;
+  const token = secret.loadToken(secretDir);
+  const sessions = new Set(); // in ordine di nascita: oltre il massimo cade la più vecchia
+  function newSession() {
+    const id = crypto.randomBytes(24).toString('hex');
+    sessions.add(id);
+    while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.values().next().value);
+    return id;
+  }
+  const hellos = new Map(); // numero dato con il saluto -> quando scade; vale una volta sola
+  // Le due prove contengono la porta su cui questo motore ascolta: chi chiede ci mette quella che ha chiamato. Così un
+  // programma senza gettone, in ascolto su un'altra porta, non può girare il saluto a questo motore e tenersi la sessione
+  const listenPort = () => { const a = server && server.address(); return (a && a.port) || port; };
+  function hello(n) {
+    // i numeri scaduti lasciano il posto; quelli ancora buoni no: se cadesse il più vecchio, chiunque con 64 richieste
+    // farebbe fallire il saluto di un altro. Da pieno non si dà un numero (429) finché uno non scade o non viene usato
+    const now = Date.now();
+    for (const [k, until] of hellos) if (until < now) hellos.delete(k);
+    if (hellos.size >= MAX_HELLOS) return null;
+    const nonce = crypto.randomBytes(16).toString('hex');
+    hellos.set(nonce, now + HELLO_MS);
+    return { app: 'platypus', proof: secret.hmac(token, 'engine:' + listenPort() + ':' + n), nonce };
+  }
+  function redeemHello(j) {
+    if (!j || typeof j.nonce !== 'string' || typeof j.proof !== 'string') return '';
+    const until = hellos.get(j.nonce);
+    if (!until) return '';
+    hellos.delete(j.nonce); // anche se la prova è sbagliata: un numero, un tentativo
+    if (Date.now() > until || !secret.sameHex(j.proof, secret.hmac(token, 'client:' + listenPort() + ':' + j.nonce))) return '';
+    return newSession();
+  }
+  // ---- biglietti: l'indirizzo che si dà al sistema per aprire il browser ("Apri nel browser", il report, npm run web)
+  // finisce tra gli argomenti di un processo, che su Linux e macOS gli altri utenti possono leggere. Lì non va la
+  // sessione, che vale finché il motore resta acceso, ma un biglietto: vale una volta sola e per 30 secondi, e la pagina
+  // lo cambia con una sessione appena si apre (renderer/session.js). Chi lo legge dopo trova un biglietto già usato;
+  // se arriva prima, la scheda dell'utente resta chiusa a chiave, e si vede.
+  const MAX_TICKETS = 64, TICKET_MS = 30000;
+  const tickets = new Map(); // biglietto -> quando scade
+  function newTicket() {
+    const now = Date.now();
+    for (const [k, until] of tickets) if (until < now) tickets.delete(k);
+    while (tickets.size >= MAX_TICKETS) tickets.delete(tickets.keys().next().value); // li crea solo chi ha già una sessione
+    const t = crypto.randomBytes(24).toString('hex');
+    tickets.set(t, now + TICKET_MS);
+    return t;
+  }
+  function redeemTicket(t) {
+    const until = tickets.get(t);
+    if (!until) return '';
+    tickets.delete(t);
+    return Date.now() > until ? '' : newSession();
+  }
+  // la sessione di una richiesta: nell'intestazione; nell'indirizzo solo per i due stream (EventSource non ha intestazioni)
+  function hasSession(req, url, stream) {
+    const h = req.headers['x-platypus-session'];
+    const id = typeof h === 'string' && h ? h : stream ? url.searchParams.get('s') : '';
+    return typeof id === 'string' && !!id && sessions.has(id);
+  }
+
   const ownOrigin = o => { const m = /^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)$/.exec(o); return !!m && Number(m[1]) === server.address().port; };
-  const server = http.createServer((req, res) => {
+  // gli hook (SEC-HOOK-1): la chiave che devono presentare, e il loro percorso
+  const hookSec = secret.hookInfo(secretDir);
+  const isHookPath = p => p === hooks.MARK || p.startsWith(hooks.MARK + '/') || p === hooks.LEGACY || p.startsWith(hooks.LEGACY + '/');
+  // SEC-XSS-1: le intestazioni di ogni risposta, messe prima di tutto il resto (anche di un 400 o di un 403): il browser
+  // non indovina il tipo e, se qualcuno apre una risposta come pagina, non esegue e non carica niente. Le pagine
+  // dell'ufficio mettono al suo posto la loro politica (CSP), in fondo
+  const safeHeaders = res => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  };
+  const onRequest = (req, res) => {
+    safeHeaders(res);
     let url;
     try { url = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400); return res.end(); } // es. "GET http://[ HTTP/1.1"
     // accetta solo richieste locali dirette (anche contro il DNS rebinding)
@@ -757,11 +848,34 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (req.headers.origin && !ownOrigin(req.headers.origin)) {
       res.writeHead(403); return res.end();
     }
+    // Un hook vale solo se arriva su TLS (curl ha già controllato che la chiave pubblica sia la nostra) e porta la chiave
+    // degli hook. Altrimenti niente: nessun testo in risposta (per Claude Code è come un ufficio chiuso) e lo stato non cambia.
+    // Gli hook scritti dalle versioni precedenti, in chiaro, finiscono qui finché il motore non li riscrive (all'avvio).
+    if (isHookPath(url.pathname) && !(req.socket.encrypted && secret.sameHex(String(req.headers['x-platypus-hook'] || ''), hookSec.key))) {
+      req.resume(); res.writeHead(401); return res.end();
+    }
+    // il saluto (secret.js): non vuole una sessione, serve a chiederla
+    if (url.pathname === '/api/hello' && req.method === 'GET') {
+      const n = url.searchParams.get('n') || '';
+      if (!/^[0-9a-f]{32}$/.test(n)) return json(res, 400, { error: 'n' });
+      const h = hello(n);
+      return h ? json(res, 200, h) : json(res, 429, { error: 'busy' });
+    }
+    // tutto il resto dell'API e i due stream: solo con una sessione (pagine, file e hook no: gli hook hanno la loro strada)
+    {
+      const stream = url.pathname === '/events' || url.pathname === '/api/shell/events';
+      const open = url.pathname === '/api/session' && req.method === 'POST';
+      if ((stream || url.pathname.startsWith('/api/')) && !open && !hasSession(req, url, stream)) { req.resume(); return json(res, 401, { error: 'session' }); }
+    }
     if (req.method === 'POST') {
       let body = '';
       req.on('data', c => { body += c; if (body.length > 2e6) req.destroy(); });
       req.on('end', () => { handlePost(url, body, res, req).catch(e => json(res, 500, { ok: false, reason: tr('Qualcosa è andato storto nel motore di Platypus: {error}', { error: e.message }) })); });
       return;
+    }
+    // troppi stream aperti (SEC-HTTP-4): il prossimo aspetta che se ne chiuda uno
+    if ((url.pathname === '/events' && clients.size >= LIMITS.streams) || (url.pathname === '/api/shell/events' && notifier.shells.size >= LIMITS.shellStreams)) {
+      return json(res, 503, { error: 'streams' });
     }
     if (url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
@@ -796,7 +910,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/api/bottega/claudemd') { const p = claudeMdPlan(Object.fromEntries(url.searchParams)); return p ? json(res, 200, { ok: true, ...p }) : json(res, 404, { ok: false }); }
     // gli hook di feedback: se ci sono, e le righe esatte che l'installazione scriverebbe (da mostrare prima della conferma)
     if (url.pathname === '/api/feedback/hooks') {
-      try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, curl: url.searchParams.get('curl') === '1' }) }); }
+      try { return json(res, 200, { ok: true, installed: hooks.feedbackStatus({ base }), ...hooks.feedbackPreview({ port, base, dir: secretDir }) }); }
       catch (e) { return json(res, 200, { ok: false, reason: tr('Non riesco a leggere le impostazioni di Claude Code: {error}', { error: e.message }) }); }
     }
     // il registro dei messaggi agli agenti di un progetto (scheda FEEDBACK del Libro), dal più recente
@@ -940,6 +1054,28 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       res.writeHead(200, headers);
       res.end(data);
     });
+  };
+  // Una porta sola, due protocolli: la pagina e l'API in chiaro come sempre (solo 127.0.0.1), gli hook su TLS. Il primo
+  // byte di una connessione dice quale: 0x16 apre TLS, tutto il resto è HTTP. Le due metà non ascoltano da sole:
+  // ricevono le connessioni da qui.
+  const plain = http.createServer(onRequest);
+  const secure = https.createServer(secret.tlsOptions(secretDir), onRequest);
+  secure.on('tlsClientError', () => {}); // una stretta di mano lasciata a metà (un'altra impronta) non è un errore del motore
+  const socks = new Set(); // le connessioni aperte: alla chiusura del motore non devono restare servite da un motore fermo
+  const server = net.createServer(sock => {
+    sock.on('error', () => {});
+    socks.add(sock);
+    sock.once('close', () => socks.delete(sock));
+    // chi si collega e non manda niente non resta appeso per sempre
+    const idle = setTimeout(() => sock.destroy(), 60000);
+    sock.once('close', () => clearTimeout(idle));
+    sock.once('readable', () => {
+      clearTimeout(idle);
+      const first = sock.read(1);
+      if (!first) return sock.destroy();
+      sock.unshift(first);
+      (first[0] === 0x16 ? secure : plain).emit('connection', sock);
+    });
   });
 
   let historyReady = Promise.resolve(null);
@@ -963,7 +1099,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       try { scanCowork(); } catch {}
       scanExtraClaude().catch(() => {});
       // hook di una versione precedente (senza approvazione dall'ufficio): aggiornali
-      try { if (hooks.status({ base }) && hooks.outdated({ base })) hooks.install({ port, base }); } catch {}
+      // (anche quelli scritti in chiaro per questa porta, o con un'altra impronta: SEC-HOOK-1)
+      try { if (hooks.status({ base }) && hooks.outdated({ base, port, dir: secretDir })) hooks.install({ port, base, dir: secretDir }); } catch {}
+      // quelli di feedback si riscrivono solo se c'erano già, e solo per gli eventi che avevano: mai installati da soli
+      try { if (hooks.feedbackStale({ base, port, dir: secretDir })) hooks.installFeedback({ port, base, dir: secretDir, keep: true }); } catch {}
       // i dati della 2.12 entrano nello storico la prima volta, senza far aspettare l'ufficio
       historyReady = history.start().then(r => {
         // la prima volta i dati della 2.12 arrivano dopo che statistiche e Libri sono partiti: si rileggono
@@ -1000,10 +1139,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     history.stop(); // per ultimo: statistiche, Libro e registro hanno appena salvato
     for (const c of clients) try { c.end(); } catch {}
     server.close();
+    try { plain.closeIdleConnections(); secure.closeIdleConnections(); } catch {}
+    // quello che resta (una risposta appena scritta deve fare in tempo a partire) si chiude subito dopo
+    const late = setTimeout(() => { for (const s of socks) s.destroy(); }, 250);
+    late.unref && late.unref();
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
-  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats }); }
+  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder }); }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1025,11 +1168,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, base: base || claudeDir(), hooks: {
-    install: () => hooks.install({ port, base }),
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+    install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),
-    installFeedback: opts => hooks.installFeedback({ port, base, ...opts }),
+    installFeedback: opts => hooks.installFeedback({ port, base, dir: secretDir, ...opts }),
     uninstallFeedback: () => hooks.uninstallFeedback({ base }),
     feedbackStatus: () => hooks.feedbackStatus({ base }),
   } };

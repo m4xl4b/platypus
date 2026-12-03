@@ -15,6 +15,9 @@ const { tr, trn } = require('../i18n');
 const grounding = require('./grounding');
 const surprise = require('./surprise');
 const { isTestCommand } = require('./releases');
+const { clean, cleanInfo, safeKey, whyUnsafe, errorClass, mdCode, plainName, MAX_KEY } = require('./sanitize');
+const { digestOf } = require('./claudemd');
+const { scrub } = require('./store/privacy');
 
 const HALF_LIFE = 30 * 86400000;   // il peso si dimezza ogni 30 giorni senza nuovi casi
 const SCAR_HALF_LIFE = 90 * 86400000; // le cicatrici (2.14) si dimenticano più piano
@@ -40,7 +43,7 @@ const dirName = cwd => String(cwd || '').replace(/[\\/]+$/, '').split(/[\\/]/).p
 function projectKey(cwd) { return crypto.createHash('sha1').update(normDir(cwd)).digest('hex').slice(0, 16); }
 const sha = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
 // un comando come "firma" leggibile: spazi compattati, niente percorsi assoluti
-const cmdOf = sig => String(sig || '').replace(/^run:/, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+const cmdOf = sig => String(sig || '').replace(/^run:/, '').replace(/\s+/g, ' ').trim().slice(0, 120).trimEnd();
 // il cuore di un comando, per riconoscerlo quando torna: senza "cd …", variabili d'ambiente,
 // redirezioni e pipe ("cd app && CI=1 npm test 2>&1 | tail -20" è "npm test")
 function cmdCore(cmd) {
@@ -50,9 +53,22 @@ function cmdCore(cmd) {
     .filter(w => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && !/^(sudo|time|nohup|exec)$/.test(w)).join(' ');
 }
 const sameCmd = (lesson, cur) => { const a = cmdCore(lesson), b = cmdCore(cur); return !!a && (a === b || b.startsWith(a + ' ')); };
-// uno schema d'errore: senza numeri di riga, colonne, numeri e contenuti tra virgolette
+// uno schema d'errore: senza numeri di riga, colonne, numeri e contenuti tra virgolette.
+// Prima di tutto si tolgono i segreti (2.18, SEC-DATA-2): dopo, con le cifre diventate N e il taglio a 100, il filtro
+// dello storico non riconoscerebbe più una chiave o l'inizio di un token
+// La riga si taglia prima di ogni espressione regolare (2.18, SEC-FUZZ-3: su un testo lungo sono quadratiche); gli
+// estratti veri non passano i 160 caratteri. Dopo il taglio l'ultima parola, forse a metà, si butta
+const MAX_PATTERN_INPUT = 500;
 function errorPattern(excerpt) {
-  return String(excerpt || '').replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100);
+  let line = String(excerpt || '');
+  if (line.length > MAX_PATTERN_INPUT) { line = line.slice(0, MAX_PATTERN_INPUT); line = line.slice(0, Math.max(0, line.lastIndexOf(' '))); }
+  return scrub(line).replace(/(?:[A-Za-z]:)?[\w.~\-]*[\\/][^\s:'"()]+/g, '<path>').replace(/(['"`]).*?\1/g, '<…>').replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 100).trimEnd();
+}
+// una correzione nota in pezzi: lo schema dell'errore e il file. Il file è quello dopo l'ultima freccia: una freccia
+// dentro la riga d'errore non sposta il confine (2.18, SEC-PI-2)
+function fixParts(key) {
+  const s = String(key || ''), i = s.lastIndexOf(' → ');
+  return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 3)];
 }
 
 // ---- dagli eventi già calcolati di una sessione ai casi per il libro (nessuna nuova lettura)
@@ -288,9 +304,12 @@ class Bottega {
   learn(cwd, cases) {
     const b = this.book(cwd);
     const forgotten = b.forgotten || {};
-    let added = 0;
+    let added = 0, refused = 0;
     for (const c of cases) {
       if (!KINDS.includes(c.kind) || !c.key) continue;
+      // una chiave non sicura (caratteri nascosti, a capo, accenti gravi) non si impara: finirebbe davanti a un agente
+      // e nel CLAUDE.md (2.18, SEC-PI-2). Si conta soltanto: il suo contenuto non va nemmeno nel registro
+      if (!safeKey(c.key)) { refused++; continue; }
       const id = sha(c.kind + '|' + c.key);
       if (forgotten[id] && !(c.t > forgotten[id])) continue;
       let l = b.lessons[id];
@@ -302,10 +321,14 @@ class Bottega {
       if (!l.sessions.includes(c.sid)) l.sessions.push(c.sid);
       if (l.sessions.length > 50) l.sessions.shift();
       l.first = Math.min(l.first, c.t); l.last = Math.max(l.last, c.t);
-      l.evidence.push({ sid: c.sid, t: c.t, agent: c.agent, excerpt: c.excerpt });
+      l.evidence.push({ sid: c.sid, t: c.t, agent: clean(c.agent, 80), excerpt: clean(c.excerpt, 160) });
       l.evidence.sort((x, y) => y.t - x.t);
       l.evidence.length = Math.min(l.evidence.length, MAX_EVIDENCE);
       added++;
+    }
+    if (refused) {
+      this.refused = (this.refused || 0) + refused;
+      if (!b.refusedSaid) { b.refusedSaid = true; this.log('Libro: lasciati fuori i casi con un nome non sicuro (caratteri nascosti, a capo o accenti gravi)'); }
     }
     if (added) { b.dirty = true; this.trim(b); }
     return added;
@@ -449,11 +472,12 @@ function hints(session, agents, lessons, now = Date.now()) {
     const st = a.world.steps, cur = st[st.length - 1];
     if (!cur || (cur.err !== null && now - cur.t - (cur.dur || 0) > RECENT_MS)) continue; // in corso, o appena finita
     const cmd = /^(run|verify|look)$/.test(cur.act) ? cmdOf(cur.sig) : null;
+    const pat = cur.err && cur.fail ? errorPattern(cur.fail.excerpt) : ''; // una volta per agente, non per lezione
     const match = l => {
       if (cmd && (l.kind === 'flaky-command' || l.kind === 'slow-step' || l.kind === 'loop-trap')) return sameCmd(l.key, cmd);
       if (cur.act === 'edit' && (l.kind === 'fragile-file' || l.kind === 'stale-trap')) return l.key === cur.target;
       if ((cur.act === 'read' || cur.act === 'search') && l.kind === 'ghost-path') return l.key === cur.target;
-      if (l.kind === 'known-fix' && cur.err && cur.fail) return l.key.split(' → ')[0] === errorPattern(cur.fail.excerpt);
+      if (l.kind === 'known-fix' && cur.err && cur.fail) return fixParts(l.key)[0] === pat;
       // una cicatrice: la stessa forma di comando, sullo stesso bersaglio (o su tutto il progetto)
       if (l.kind === 'scar' && cur.risk) { const [shape, target] = l.key.split(' → '); return shape === cur.risk.shape && (target === '*' || !cur.risk.target || target === cur.risk.target); }
       return false;
@@ -469,7 +493,7 @@ function elderLine(l) {
   const { localeTag } = require('../i18n');
   const days = [...new Set(l.evidence.slice().sort((x, y) => x.t - y.t).map(e => new Date(e.t).toLocaleDateString(localeTag(), { day: 'numeric', month: 'long' })))].slice(-2);
   const when = days.join(tr(' e '));
-  const [pat, file] = l.key.split(' → ');
+  const file = fixParts(l.key)[1];
   const who = (l.evidence[0] && l.evidence[0].agent) || tr('qualcuno');
   switch (l.kind) {
     case 'flaky-command': return tr('L\'ultima volta {cmd} si è piantato {n} volte ({when}): rilancialo prima di indagare.', { cmd: l.key, n: l.count, when });
@@ -478,7 +502,7 @@ function elderLine(l) {
     case 'fragile-file': return tr('Occhio a {file}: dopo le modifiche lì i test cadono spesso ({when}).', { file: l.key, when });
     case 'stale-trap': return tr('{file} lo toccano in tanti: rileggilo prima di cambiarlo.', { file: l.key });
     case 'ghost-path': return tr('{file} non c\'è: l\'avete già cercato ({when}), forse ha cambiato nome.', { file: l.key, when });
-    case 'known-fix': return tr('Quell\'errore l\'ha già sistemato {who} in {file} ({when}).', { who, file, when, pat });
+    case 'known-fix': return tr('Quell\'errore l\'ha già sistemato {who} in {file} ({when}).', { who, file, when });
     case 'scar': { const s = scarParts(l); return s.where ? tr('Qui {cmd} ha già distrutto del lavoro su {file} ({when}). Stavolta, prima: {advice}.', { cmd: s.shape, file: s.where, when, advice: s.advice }) : tr('Qui {cmd} ha già distrutto del lavoro ({when}). Stavolta, prima: {advice}.', { cmd: s.shape, when, advice: s.advice }); }
     default: return l.key;
   }
@@ -488,36 +512,78 @@ function elderLine(l) {
 const MAX_CLAUDEMD = 8;
 // le lezioni da passare a un agente (fissate e forti, le più pesanti prima), una riga breve e operativa ciascuna:
 // le stesse nel CLAUDE.md e nel messaggio di inizio sessione
-function lessonLines(lessons, max = MAX_CLAUDEMD) {
-  const pick = lessons.filter(l => !l.ignored && (l.pinned || l.level === 'lesson'))
-    .sort((x, y) => (y.pinned - x.pinned) || ((y.kind === 'scar') - (x.kind === 'scar')) || (y.weight - x.weight)).slice(0, max); // le cicatrici prima
+// Quello che esce da qui arriva a un agente: ogni valore passa da val() e ogni riga da clean() (2.18, SEC-PI-2).
+// Le lezioni con una chiave non sicura si saltano e si contano: quelle salvate prima della correzione restano nel Libro
+// dell'ufficio, ma non escono. { lines, hidden: caratteri nascosti tolti, skipped: lezioni lasciate fuori }
+// Ogni valore è un blocco di codice Markdown che non si chiude da dentro (mdCode): nei testi i segnaposto non hanno
+// accenti gravi intorno, li mette val() (2.18, SEC-MD-1). Un valore vuoto non dà una riga
+const MAX_VALUE = 160, MAX_LINE = 400, MAX_CHANGES = 20;
+const val = x => mdCode(x, MAX_VALUE);
+function lessonReport(lessons, max = MAX_CLAUDEMD) {
+  const pick = lessons.filter(l => l && !l.ignored && (l.pinned || l.level === 'lesson'))
+    .sort((x, y) => (y.pinned - x.pinned) || ((y.kind === 'scar') - (x.kind === 'scar')) || (y.weight - x.weight)); // le cicatrici prima
   const line = l => {
-    const [pat, file] = l.key.split(' → ');
+    const key = val(l.key);
+    if (!key) return '';
     switch (l.kind) {
-      case 'flaky-command': return tr('Il comando `{cmd}` è instabile: rilancialo una volta prima di indagare.', { cmd: l.key });
-      case 'slow-step': return tr('`{cmd}` è lento: lancialo in background o con un limite di tempo.', { cmd: l.key });
-      case 'loop-trap': return tr('Con `{cmd}` si gira in tondo: se fallisce, cambia qualcosa prima di rilanciarlo.', { cmd: l.key });
-      case 'fragile-file': return tr('`{file}` è fragile: dopo averlo modificato lancia i test.', { file: l.key });
-      case 'stale-trap': return tr('`{file}` lo modificano più agenti insieme: rileggilo prima di cambiarlo.', { file: l.key });
-      case 'ghost-path': return tr('`{file}` non esiste (forse è stato spostato o rinominato): non cercarlo.', { file: l.key });
-      case 'known-fix': return tr('L\'errore «{pat}» di solito si sistema in `{file}`.', { pat, file });
-      case 'scar': { const s = scarParts(l); return s.where ? tr('Qui `{cmd}` ha già distrutto del lavoro su `{file}`. Prima di rifarlo: {advice}.', { cmd: s.shape, file: s.where, advice: s.advice }) : tr('Qui `{cmd}` ha già distrutto del lavoro. Prima di rifarlo: {advice}.', { cmd: s.shape, advice: s.advice }); }
-      default: return l.title || l.key;
+      case 'flaky-command': return tr('Il comando {cmd} è instabile: rilancialo una volta prima di indagare.', { cmd: key });
+      case 'slow-step': return tr('{cmd} è lento: lancialo in background o con un limite di tempo.', { cmd: key });
+      case 'loop-trap': return tr('Con {cmd} si gira in tondo: se fallisce, cambia qualcosa prima di rilanciarlo.', { cmd: key });
+      case 'fragile-file': return tr('{file} è fragile: dopo averlo modificato lancia i test.', { file: key });
+      case 'stale-trap': return tr('{file} lo modificano più agenti insieme: rileggilo prima di cambiarlo.', { file: key });
+      case 'ghost-path': return tr('{file} non esiste (forse è stato spostato o rinominato): non cercarlo.', { file: key });
+      // dell'errore solo la classe, mai il testo della riga: quello viene dall'output di uno strumento
+      case 'known-fix': {
+        const [pat, f] = fixParts(l.key), cls = val(errorClass(pat)), file = val(f);
+        if (!file) return '';
+        return cls ? tr('L\'errore {pat} di solito si sistema in {file}.', { pat: cls, file }) : tr('Un errore già visto di solito si sistema in {file}.', { file });
+      }
+      case 'scar': {
+        const s = scarParts(l), cmd = val(s.shape), file = val(s.where);
+        if (!cmd) return '';
+        return file ? tr('Qui {cmd} ha già distrutto del lavoro su {file}. Prima di rifarlo: {advice}.', { cmd, file, advice: s.advice }) : tr('Qui {cmd} ha già distrutto del lavoro. Prima di rifarlo: {advice}.', { cmd, advice: s.advice });
+      }
+      default: return val(l.title || l.key);
     }
   };
-  return pick.map(line);
+  // changes: quello che la pulizia ha cambiato o lasciato fuori, per l'anteprima (2.18, SEC-MD-2):
+  // [{ what: 'skipped' | 'cut' | 'long', why, text }], dove text è la chiave ripulita e accorciata, da mostrare
+  const lines = [], changes = [];
+  const note = (what, why, key) => { if (changes.length < MAX_CHANGES) changes.push({ what, why, text: clean(key, 80) }); };
+  let hidden = 0, skipped = 0;
+  for (const l of pick) {
+    const why = whyUnsafe(l.key);
+    if (why) { skipped++; hidden += cleanInfo(l.key, MAX_KEY).removed; note('skipped', why, l.key); continue; }
+    if (lines.length >= max) continue;
+    // una riga troppo lunga non si taglia (il taglio aprirebbe un blocco di codice): si lascia fuori
+    const t = clean(line(l), MAX_LINE * 4);
+    if (t && t.length > MAX_LINE) { note('long', '', l.key); continue; }
+    if (!t || lines.includes(t)) continue; // due correzioni note con la stessa classe e lo stesso file: una riga sola
+    lines.push(t);
+    if ((l.kind === 'known-fix' ? fixParts(l.key)[1] : l.key).length > MAX_VALUE) note('cut', '', l.key); // il valore è entrato accorciato
+  }
+  return { lines, hidden, skipped, changes };
 }
-function renderSection(lessons, name) {
-  const lines = lessonLines(lessons);
-  if (!lines.length) return '';
-  return [
-    '## ' + tr('Lezioni della bottega ({name})', { name }),
+function lessonLines(lessons, max = MAX_CLAUDEMD) { return lessonReport(lessons, max).lines; }
+// la sezione con la sua impronta (chi scrive deve scrivere proprio questo testo, vedi claudemd.upsertSection) e con
+// quello che la pulizia ha tolto, da dire nell'anteprima
+function sectionReport(lessons, name) {
+  // il nome del progetto sta nel titolo, fuori da un blocco di codice: tiene solo lettere, cifre, spazi, punti e trattini
+  const r = lessonReport(lessons), n = { text: plainName(name, 80) || '?', removed: cleanInfo(name, 80).removed };
+  const hidden = r.hidden + n.removed;
+  // il nome nel titolo non è quello della cartella: l'anteprima lo dice
+  const changes = n.text !== String(name == null ? '' : name) ? [{ what: 'name', why: '', text: clean(name, 80) }, ...r.changes] : r.changes;
+  if (!r.lines.length) return { markdown: '', sha256: '', hidden, skipped: r.skipped, changes };
+  const markdown = [
+    '## ' + tr('Lezioni della bottega ({name})', { name: n.text }),
     '',
     tr('Dedotte da Platypus dalle sessioni di questo progetto: indizi, non regole certe.'),
     '',
-    ...lines.map(l => '- ' + l),
+    ...r.lines.map(l => '- ' + l),
   ].join('\n');
+  return { markdown, sha256: digestOf(markdown), hidden, skipped: r.skipped, changes };
 }
+function renderSection(lessons, name) { return sectionReport(lessons, name).markdown; }
 
 // peso: cresce con i casi e con le sessioni diverse, si dimezza ogni 30 giorni dall'ultimo caso
 function weightOf(l, now = Date.now()) {
@@ -540,7 +606,7 @@ function describe(l) {
   switch (l.kind) {
     case 'flaky-command': return { title: tr('Comando instabile: {cmd}', { cmd: l.key }), detail: tr('Fallisce spesso o a intermittenza, anche senza modifiche in mezzo: rilancialo una volta prima di indagare.') + ' ' + seen };
     case 'fragile-file': return { title: tr('File fragile: {file}', { file: l.key }), detail: tr('Compare spesso negli errori, o dopo una modifica le verifiche falliscono.') + ' ' + seen };
-    case 'known-fix': { const [pat, file] = l.key.split(' → '); return { title: tr('Errore già visto: si sistema in {file}', { file }), detail: tr('Lo schema «{pat}» è stato corretto più volte modificando lo stesso file.', { pat }) + ' ' + seen }; }
+    case 'known-fix': { const [pat, file] = fixParts(l.key); return { title: tr('Errore già visto: si sistema in {file}', { file }), detail: tr('Lo schema «{pat}» è stato corretto più volte modificando lo stesso file.', { pat }) + ' ' + seen }; }
     case 'loop-trap': return { title: tr('Trappola: {cmd}', { cmd: l.key }), detail: tr('Gli agenti rilanciano lo stesso comando senza cambiare nulla e girano in tondo.') + ' ' + seen };
     case 'stale-trap': return { title: tr('File conteso: {file}', { file: l.key }), detail: tr('Ci lavorano più agenti insieme: diventa spesso un ricordo scaduto. Rileggerlo prima di modificarlo.') + ' ' + seen };
     case 'scar': { const s = scarParts(l); return { title: s.where ? tr('Cicatrice: {cmd} su {file}', { cmd: s.shape, file: s.where }) : tr('Cicatrice: {cmd}', { cmd: s.shape }), detail: tr('Dopo questa azione si sono visti i segni di un danno (probabile). La prossima volta, prima: {advice}.', { advice: s.advice }) + ' ' + seen }; }
@@ -550,4 +616,4 @@ function describe(l) {
   }
 }
 
-module.exports = { Bottega, digest, hints, elderLine, renderSection, lessonLines, sameCmd, cmdCore, projectKey, normDir, errorPattern, weightOf, isStrong, KINDS, HALF_LIFE, SCAR_HALF_LIFE, SCAR_WEIGHT, LESSON_WEIGHT };
+module.exports = { Bottega, digest, hints, elderLine, renderSection, sectionReport, lessonLines, fixParts, sameCmd, cmdCore, projectKey, normDir, errorPattern, weightOf, isStrong, KINDS, HALF_LIFE, SCAR_HALF_LIFE, SCAR_WEIGHT, LESSON_WEIGHT };

@@ -4,6 +4,25 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.18.0: chiuso a chiave
+
+Platypus legge le tue sessioni di Claude Code, scrive qualche riga nel `CLAUDE.md` quando glielo chiedi, apre cartelle e terminali, e ascolta su una porta locale. La 2.18 è una revisione di sicurezza di tutto questo, fatta come un'azienda tiene un registro dei rischi: un modello delle minacce, otto revisori, un verificatore che ha provato a smontare ogni problema e ogni correzione, e una prova per ogni correzione. Niente di quello che usi ogni giorno cambia aspetto; alcune cose che prima erano aperte ora sono chiuse a chiave.
+
+- **L'API dell'ufficio è chiusa a chiave.** Prima qualunque programma del computer (anche di un altro utente) poteva leggere lo stato dell'ufficio o rispondere a una richiesta di permesso attraverso la porta locale. Ora il motore risponde solo alla sua finestra e ai processi che dimostrano di appartenere alla stessa installazione: una chiave segreta resta nella cartella dei dati e non viaggia mai. Una pagina web non poteva già fare niente, e continua a non poterlo fare.
+- **Anche gli hook sono chiusi a chiave.** Claude Code raggiunge Platypus con una connessione locale cifrata e legata alla chiave di Platypus, così un programma che prende la porta mentre Platypus è chiuso non può né rispondere a un permesso né leggere quello che mandano gli hook. Gli hook già installati si aggiornano da soli all'avvio dell'ufficio.
+- **I nomi delle cartelle restano nomi.** Il nome di una cartella o di un progetto non può più diventare parte di un comando, e «riprendi» non lancia più un programma che un progetto porta nella sua cartella. Si aprono e si riprendono solo cartelle locali vere: niente percorsi di rete, niente file.
+- **Le lezioni restano dati.** Quello che Platypus impara dalle sessioni arriva all'agente e al `CLAUDE.md` attraverso un filtro solo: niente caratteri nascosti, niente Markdown che esce dal suo posto, niente import di file, niente commenti HTML. L'anteprima della sezione del `CLAUDE.md` elenca quello che è stato lasciato fuori o cambiato, e si scrive esattamente il testo dell'anteprima.
+- **I segreti restano fuori dallo storico.** I segreti si tolgono prima di tagliare un estratto, la forma dei comandi si ferma prima di tutto quello che sembra una password o un token, e dimenticare un progetto svuota anche la cache dei suoi testi.
+- **Più robusto con dati strani.** Righe di trascrizione rotte o enormi, tipi di agente che si chiamano come le parti interne di JavaScript, righe d'errore lunghissime: nessuna ferma più il motore o le statistiche.
+- **Il modello neurale facoltativo è fissato**: si scarica da una revisione precisa e si controlla con il suo SHA-256; un file diverso non si installa.
+- **Per chi sviluppa:**
+  - [`SECURITY.md`](SECURITY.md) dice come segnalare un problema in privato; il modello delle minacce e il registro dei rischi sono in [`docs/security/`](docs/security/) (in inglese), con i rischi accettati e la data in cui si rileggono (2027-05-31);
+  - `scripts/security-test.js` ha una prova per ogni correzione e gira con `npm test`;
+  - un job nuovo della CI fa `npm audit`, `cargo audit`, la ricerca di segreti nella storia, il controllo dei caratteri Unicode nascosti e un minuto di fuzzing; Dependabot propone gli aggiornamenti; `CODEOWNERS` copre i file che guidano gli agenti;
+  - gli strumenti per costruire le release hanno il loro lockfile in `tools/build` (`npm run dist:tools` ci fa `npm ci`).
+
+**Che cosa cambia rispetto a quello a cui eri abituato**: un indirizzo dell'ufficio scritto a mano nel browser mostra un avviso «chiuso a chiave» (aprilo dall'app, da «Apri nel browser» dell'icona o con `npm run web`); le sessioni di Claude Code già aperte quando hai aggiornato tengono gli hook vecchi, che Platypus ora rifiuta: chiudile e riaprile; gli hook del feedback ora sono comandi `curl` come gli altri (`--curl` non c'è più); Y, E e N non rispondono a un permesso che è in vista da meno di mezzo secondo, e un tasto tenuto premuto non risponde; un'opzione nuova, spenta di base, segue anche gli altri utenti Linux di WSL, root compreso (prima si seguivano tutti); l'esportazione dello storico rifiuta una cartella che ha già un'esportazione; la conferma di «dimentica questo progetto» ha una frase in più.
+
 ## 2.17.0: una mano sola
 
 Platypus è cresciuto un pezzo alla volta: l'ufficio, la mappa, il Libro, il Nonno, le opzioni. La 2.17 guarda tutto con occhi nuovi e gli dà una mano sola. L'ufficio è lo stesso ufficio anni 80 in pixel art; è più ordinato, più leggibile, e ci si orienta meglio. Una squadra di revisori ha passato 54 schermate in due lingue e quattro dimensioni di finestra, e quello che ha trovato è sistemato qui.

@@ -3,7 +3,7 @@
 // embedOptionsHtml(st), embedOptionsBind(box) e embedOptionsCollect(box, body).
 (function () {
   'use strict';
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const ENGINES = () => [['auto', tr('Automatico: Ollama, poi ONNX, poi lessicale')], ['tfidf', tr('Solo lessicale (TF-IDF)')], ['ollama', tr('Ollama (su questo computer)')], ['onnx', tr('Modello ONNX facoltativo')]];
   const STATES = () => ({ ready: tr('pronto'), 'not-found': tr('non trovato'), 'not-installed': tr('non installato'), error: tr('errore'), unknown: tr('non ancora controllato') });
   const NAMES = () => ({ tfidf: tr('Lessicale (TF-IDF)'), ollama: 'Ollama', onnx: 'ONNX' });
@@ -50,7 +50,7 @@
   async function bind(box) {
     const el = box.querySelector('.embedstate');
     if (!el) return;
-    const post = async body => { try { return await (await fetch('/api/embed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
+    const post = async body => { try { return await (await apiFetch('/api/embed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
     const show = r => {
       el.innerHTML = stateHtml(r);
       const b = el.querySelector('[data-do=embedclear]');

@@ -10,7 +10,9 @@ const path = require('path');
 const { relKey } = require('./worldmap');
 const { isTestCommand } = require('./releases');
 
-const MAX_SCAN = 60000, MAX_EXCERPT = 160, MAX_REFS = 30;
+const { scrub } = require('./store/privacy');
+
+const MAX_SCAN = 60000, MAX_EXCERPT = 160, MAX_REFS = 30, SCRUB_AHEAD = 340;
 
 // ---- pulizia del testo ----
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g;
@@ -62,7 +64,11 @@ function errorExcerpt(output) {
   // traceback di Python: conta l'ultima riga, l'eccezione
   if (/Traceback \(most recent call last\)/.test(String(output))) for (let i = lines.length - 1; i >= 0 && !pick; i--) if (PYEXC.test(lines[i])) pick = lines[i];
   pick = pick || lines.find(x => ERRSTART.test(x)) || lines.find(x => ERRLINE.test(x)) || lines.find(x => TESTLINE.test(x)) || lines.find(x => /^FAIL\b/.test(x)) || lines[0];
-  return pick.length > MAX_EXCERPT ? pick.slice(0, MAX_EXCERPT - 1) + '…' : pick;
+  if (pick.length <= MAX_EXCERPT) return pick;
+  // Prima di tagliare si tolgono i segreti (2.18, SEC-DATA-2): di un token a cavallo del taglio resterebbe l'inizio, che
+  // nessun filtro riconosce più. Si guarda un po' oltre il taglio (un token intero ci sta), non tutta la riga
+  const s = scrub(pick.slice(0, MAX_EXCERPT + SCRUB_AHEAD));
+  return s.length > MAX_EXCERPT ? s.slice(0, MAX_EXCERPT - 1) + '…' : s;
 }
 
 // ---- classificazione ----

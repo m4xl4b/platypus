@@ -4,7 +4,7 @@
 // "Dimentica" anche dal Libro: storeForgetConfirm(name, info) dà il testo della conferma, uguale nei due posti.
 (function () {
   'use strict';
-  const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   const size = n => (n == null ? '—' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
   const NAMES = () => ({ projects: tr('progetti'), lessons: tr('lezioni'), steps: tr('passi'), sessions: tr('sessioni'), feedback: tr('messaggi agli agenti'), experiments: tr('esperimenti'), risks: tr('azioni rischiose'), daily: tr('statistiche') });
   const FIELDS = () => [
@@ -27,6 +27,7 @@
     const b = (info && info.backups) || [];
     return tr('Dimenticare il progetto «{name}»? Tolgo dallo storico tutto quello che lo riguarda (lezioni, passi, sessioni, messaggi, statistiche), anche dai file della 2.12.', { name }) + '\n\n' +
       (b.length ? tr('Cancello anche le copie di sicurezza, che contengono tutti i progetti: {list}.', { list: b.join(', ') }) + '\n\n' : '') +
+      tr('Se una sessione di questo progetto è ancora aperta, il progetto torna nello storico appena lavora di nuovo: chiudila prima.') + '\n\n' +
       tr('Non si può annullare.');
   }
 
@@ -61,8 +62,8 @@
   async function bind(box) {
     const el = box.querySelector('.storestate');
     if (!el) return;
-    const post = async body => { try { return await (await fetch('/api/store', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
-    const load = async () => { let r = null; try { r = await (await fetch('/api/store')).json(); } catch {} show(r); };
+    const post = async body => { try { return await (await apiFetch('/api/store', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json(); } catch { return null; } };
+    const load = async () => { let r = null; try { r = await (await apiFetch('/api/store')).json(); } catch {} show(r); };
     const show = r => {
       el.innerHTML = stateHtml(r);
       const q = s => el.querySelector(s);

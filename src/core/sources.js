@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { StringDecoder } = require('string_decoder');
+const { watchableDir } = require('./localpath');
 
 function claudeDir() {
   return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -18,6 +19,7 @@ function claudeDir() {
 
 const RECENT_MS = 25 * 60 * 1000;    // file modificati di recente da seguire
 const TAIL_BYTES = 1024 * 1024;       // all'avvio leggiamo al massimo l'ultimo MB di ogni file
+const READ_BYTES = 4 * 1024 * 1024;   // quanto si legge in un colpo solo di un file cresciuto (come accountPrefix)
 // Su Windows aprire un file costa ~0,4 ms (antivirus), uno statSync ~12 µs, un readdirSync ~100 µs: con centinaia
 // di transcript e sottoagenti rileggere tutto a ogni giro teneva occupato il motore per decine o centinaia di ms
 // (P4 riga 9 di docs/plans/2.16-performance.md). Per questo i giri leggono solo quello che può essere cambiato.
@@ -28,6 +30,11 @@ const WATCH_DOUBT_MS = 10 * 60 * 1000; // dopo un evento perso, per quanto ogni 
 
 function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
+}
+
+// una riga di transcript è un oggetto: JSON valido di un altro tipo (null, numeri, stringhe, elenchi) si salta
+function isRecord(o) {
+  return !!o && typeof o === 'object' && !Array.isArray(o);
 }
 
 function pidAlive(pid) {
@@ -289,8 +296,12 @@ class TranscriptWatcher {
           // token e costi, ma anche quello che serve alla mappa e alla "mente" (esiti, richieste, compattazioni)
           if (l.indexOf('"usage"') < 0 && l.indexOf('"cost-state"') < 0 && (detached || (l.indexOf('"tool_result"') < 0 && l.indexOf('"type":"user"') < 0 && l.indexOf('"compact_boundary"') < 0 && l.indexOf('"queued_command"') < 0))) continue;
           let obj; try { obj = JSON.parse(l); } catch { continue; }
-          if (!rec.agentId && obj.timestamp && !rec.firstTs) rec.firstTs = Date.parse(obj.timestamp) || 0;
-          this.state.accountLine(obj.sessionId || rec.sessionId, rec.agentId, obj, rec.meta, detached);
+          if (!isRecord(obj)) continue;
+          // una riga con i campi del tipo sbagliato si salta da sola: le altre si contano lo stesso (SEC-FUZZ-2)
+          try {
+            if (!rec.agentId && obj.timestamp && !rec.firstTs) rec.firstTs = Date.parse(obj.timestamp) || 0;
+            this.state.accountLine(obj.sessionId || rec.sessionId, rec.agentId, obj, rec.meta, detached);
+          } catch { /* riga rotta */ }
         }
       }
     } catch { /* ignora */ } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
@@ -318,22 +329,31 @@ class TranscriptWatcher {
       rec.mtime = st.mtimeMs; // è cresciuto: torna fra i file guardati ogni 700 ms (pollLive)
       if (opts.poll) this.noteMissed(st.mtimeMs);
       fd = fs.openSync(p, 'r');
-      const len = st.size - rec.offset;
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, rec.offset);
-      rec.offset = st.size;
       if (!rec.dec) rec.dec = new StringDecoder('utf8'); // tiene i byte di un carattere UTF-8 spezzato fino alla lettura dopo
-      let text = rec.partial + rec.dec.write(buf);
-      const lines = text.split('\n');
-      rec.partial = lines.pop();
-      if (opts.skipFirstLine) lines.shift();
-      for (const l of lines) {
-        if (!l.trim()) continue;
-        let obj;
-        try { obj = JSON.parse(l); } catch { continue; }
-        const sid = obj.sessionId || rec.sessionId;
-        if (rec.journal) this.state.applyWorkflowEvent(rec.sessionId, rec.runId, obj, { replay: !!opts.replay });
-        else this.state.applyTranscriptLine(sid, rec.agentId, obj, { replay: !!opts.replay, meta: rec.meta });
+      // la crescita si legge a pezzi di READ_BYTES: mai un solo blocco di memoria grande quanto la crescita (SEC-FUZZ-2)
+      let skipFirst = !!opts.skipFirstLine;
+      while (rec.offset < st.size) {
+        const len = Math.min(READ_BYTES, st.size - rec.offset);
+        const buf = Buffer.alloc(len);
+        const n = fs.readSync(fd, buf, 0, len, rec.offset);
+        if (n <= 0) break; // file accorciato nel frattempo: ci pensa la lettura dopo
+        rec.offset += n;
+        const lines = (rec.partial + rec.dec.write(n < len ? buf.subarray(0, n) : buf)).split('\n');
+        rec.partial = lines.pop();
+        if (skipFirst) { lines.shift(); skipFirst = false; }
+        for (const l of lines) {
+          if (!l.trim()) continue;
+          let obj;
+          try { obj = JSON.parse(l); } catch { continue; }
+          // JSON valido ma non un oggetto (null, 5, "x", []): non è una riga di transcript
+          if (!isRecord(obj)) continue;
+          // una riga con i campi del tipo sbagliato si salta da sola: l'offset è già avanti, le altre non devono perdersi
+          try {
+            const sid = obj.sessionId || rec.sessionId;
+            if (rec.journal) this.state.applyWorkflowEvent(rec.sessionId, rec.runId, obj, { replay: !!opts.replay });
+            else this.state.applyTranscriptLine(sid, rec.agentId, obj, { replay: !!opts.replay, meta: rec.meta });
+          } catch { /* riga rotta */ }
+        }
       }
     } catch { /* file in scrittura o rimosso */ } finally {
       if (fd !== undefined) try { fs.closeSync(fd); } catch {}
@@ -467,7 +487,8 @@ function coworkRoots(extra = '') {
   } else {
     roots.push(path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'Claude'));
   }
-  for (const x of String(extra || '').split(/[;\n]/)) { const t = x.trim().replace(/^"|"$/g, ''); if (t) roots.push(t.replace(/^~(?=$|[\\/])/, home)); }
+  // SEC-DATA-3: le cartelle in più stanno su questo computer (o dentro WSL), mai in rete
+  for (const x of String(extra || '').split(/[;\n]/)) { const t = x.trim().replace(/^"|"$/g, ''); if (t && watchableDir(t)) roots.push(t.replace(/^~(?=$|[\\/])/, home)); }
   return [...new Set(roots)];
 }
 

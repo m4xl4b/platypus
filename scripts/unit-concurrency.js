@@ -25,8 +25,15 @@ function child(code, args = [], { env = process.env, onLine = null, stdin = fals
   const done = new Promise(res => c.on('exit', code => res({ code, out })));
   return { proc: c, done };
 }
+// i motori di queste prove sono altri processi: la sessione per la loro API si chiede con il gettone della loro cartella
+// dei dati (SEC-HTTP-1), una volta per porta, quando il motore risponde
+const SESSIONS = new Map();
+async function session(port, dir) {
+  if (!SESSIONS.has(port)) try { SESSIONS.set(port, await require(path.join(ROOT, 'src', 'core', 'secret')).openSession(port, dir)); } catch {}
+  return SESSIONS.has(port);
+}
 const get = (port, p, method = 'GET', body) => new Promise(resolve => {
-  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json' } }, res => {
+  const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...(SESSIONS.has(port) ? { 'X-Platypus-Session': SESSIONS.get(port) } : {}) } }, res => {
     let d = ''; res.on('data', c => { d += c; }); res.on('end', () => { try { resolve({ status: res.statusCode, json: JSON.parse(d) }); } catch { resolve({ status: res.statusCode, json: null }); } });
   });
   req.on('error', () => resolve({ status: 0, json: null }));
@@ -171,12 +178,13 @@ async function run(ok) {
     const pA = 47950 + Math.floor(Math.random() * 20), pB = pA + 30;
     const engines = [pA, pB].map(p => { const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: env(p), stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(e); let out = ''; e.stdout.on('data', d => { out += d; }); e.stderr.on('data', d => { out += d; }); return { e, port: p, out: () => out }; });
     let up = [];
-    for (let i = 0; i < 80; i++) { up = await Promise.all(engines.map(x => get(x.port, '/api/store'))); if (up.every(r => r.status === 200)) break; await sleep(200); }
+    for (let i = 0; i < 80; i++) { await Promise.all(engines.map(x => session(x.port, data))); up = await Promise.all(engines.map(x => get(x.port, '/api/store'))); if (up.every(r => r.status === 200)) break; await sleep(200); }
     // tutti e due scrivono, e uno compatta mentre l'altro applica la conservazione
     const [c1, c2] = await Promise.all([get(pA, '/api/store', 'POST', JSON.stringify({ action: 'compact' })), get(pB, '/api/store', 'POST', JSON.stringify({ action: 'retention' }))]);
     await Promise.all([get(pA, '/api/settings', 'POST', JSON.stringify({ storeKeepSteps: 60 })), get(pB, '/api/history?metric=all')]);
     const after = await Promise.all(engines.map(x => get(x.port, '/api/store')));
-    for (const x of engines) x.e.kill();
+    // fermati e usciti davvero, così le loro porte sono libere per le prove che vengono dopo
+    await Promise.all(engines.map(x => new Promise(r => { if (x.e.exitCode !== null || x.e.signalCode !== null) return r(); x.e.once('exit', r); x.e.kill(); setTimeout(r, 5000); })));
     await sleep(500);
     const logs = engines.map(x => x.out()).join('\n');
     ok(up.every(r => r.json && r.json.backend === 'sqlite' && r.json.notice === '') && c1.json && c1.json.ok && c2.json && c2.json.ok && after.every(r => r.status === 200 && r.json.backend === 'sqlite') && !/locked|SQLITE_BUSY|errore|Error/.test(logs),
@@ -196,19 +204,26 @@ async function run(ok) {
       const bot = new FileBottega(path.join(old, 'bottega'));
       bot.learn(proj, [{ kind: 'flaky-command', key: 'npm run e2e', sid: 's-vecchia', t: Date.now() - 3600000, agent: 'Claude', excerpt: 'FAIL e2e' }]);
       bot.stop();
-      const pC = 47990 + Math.floor(Math.random() * 9);
+      // una porta che non è mai quella dei due motori di prima (pA, pA + 30): con la stessa porta si riusava la loro
+      // sessione, che per questo motore non vale (401 a ogni richiesta), o si trovava la porta ancora occupata. Ed è fuori
+      // da 47910–47989, dove smoke-test avvia il suo motore subito dopo questa prova
+      const pC = pA + 60;
+      SESSIONS.delete(pC);
       const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: { ...env(pC), PLATYPUS_DATA_DIR: old }, stdio: ['ignore', 'pipe', 'pipe'] });
       kids.push(e);
       let costs = null, book = null, report = null;
       for (let i = 0; i < 60; i++) {
+        await session(pC, old);
         const c = await get(pC, '/api/stats/costs?days=3');
+        if (c.status === 401) SESSIONS.delete(pC); // una sessione che non vale più si chiede di nuovo
         const day = c.json && c.json.find && c.json.find(x => x.day === today);
         if (day && day.projects['progetto.vecchio']) { costs = day; break; }
         await sleep(250);
       }
       book = (await get(pC, '/api/bottega?cwd=' + encodeURIComponent(proj))).json;
       report = (await get(pC, '/api/report')).json;
-      e.kill();
+      // si aspetta che il motore sia uscito davvero: la porta deve essere libera per chi viene dopo
+      await new Promise(r => { if (e.exitCode !== null || e.signalCode !== null) return r(); e.once('exit', r); e.kill(); setTimeout(r, 5000); });
       ok(costs && costs.projects['progetto.vecchio'] === 4.25 && book && book.lessons && book.lessons.length === 1 && report && report.releases && report.releases.length === 1,
         `primo avvio su una cartella della 2.12: costi, report e Libro mostrano subito i dati di prima (${costs ? costs.projects['progetto.vecchio'] + ' $' : 'nessun costo'}, ${book && book.lessons ? book.lessons.length : 0} lezione, ${report && report.releases ? report.releases.length : 0} release)`);
     }

@@ -17,6 +17,7 @@ const { declareCollections } = require('./store/collections');
 const { ProjectKeys } = require('./store/project-key');
 const { importLegacy } = require('./store/legacy');
 const { retentionFromSettings } = require('./retention');
+const { tr } = require('../i18n');
 
 // le copie di sicurezza accanto a platypus.db: prima delle migrazioni, database messi da parte (con -wal e -shm), file della 2.12
 const BACKUP_RE = /^(platypus\.db\.(bak-\d+|broken-[\d-]+)(-wal|-shm)?|legacy-\d{8})$/;
@@ -187,7 +188,9 @@ class History {
   // 2026-11-19): platypus.db.bak-* (prima delle migrazioni), platypus.db.broken-* (database messi da parte) e
   // legacy-*/ (la copia dei file della 2.12). E il progetto esce anche dai file della 2.12 al loro posto (deciso da Max lo
   // stesso giorno): bottega/<chiave>.json, feedback/<chiave>[.1].jsonl e le sue voci in stats.json. Chi chiede conferma lo dice.
-  forgetProject(key, { state = null, bottega = null, stats = null } = {}) {
+  // embedder: la cache dei vettori del significato (embed/). Tiene solo hash e vettori, non divisi per progetto: si svuota
+  // tutta (SEC-DATA-5). Svuotarla aspetta le scritture in corso: chi risponde dopo aspetta this.forgetting.
+  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null } = {}) {
     if (typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key)) return null;
     const keys = this.keys.allKeys(key);
     const k = new Set(keys);
@@ -214,6 +217,8 @@ class History {
     try { removed.size = this.store.compact(); } catch (e) { this.log('store: ' + e.message); }
     removed.backups = this.deleteBackups();
     removed.legacy = this.forgetLegacy(keys, { sessions, names });
+    removed.embedCache = !!embedder;
+    this.forgetting = embedder ? Promise.resolve().then(() => embedder.clearCache()).catch(e => this.log('store: la cache dei vettori non si è svuotata (' + (e && e.message || e) + ')')) : Promise.resolve();
     this.log(`store: progetto dimenticato (${removed.documents} documenti, ${removed.stats} voci delle statistiche)`);
     return removed;
   }
@@ -268,8 +273,10 @@ class History {
       target = base;
       for (let i = 2; fs.existsSync(target); i++) target = `${base}-${i}`;
     }
-    const files = [];
-    for (const c of this.store.info().collections) files.push(this.store.export(c.name, target));
+    const files = [], names = this.store.info().collections.map(c => c.name);
+    // SEC-HTTP-2: un'esportazione non riscrive mai file che ci sono già (lo store li apre comunque con "wx")
+    if (names.some(n => fs.existsSync(path.join(target, n + '.jsonl')))) throw new Error(tr('in quella cartella c\'è già un\'esportazione: scegline un\'altra, o lascia il campo vuoto'));
+    for (const n of names) files.push(this.store.export(n, target));
     return { dir: target, files: files.map(f => ({ collection: f.collection, count: f.count, file: path.basename(f.file) })) };
   }
 

@@ -17,7 +17,11 @@ core.ready.then(({ port }) => {
   console.log(tr('Platypus in ascolto su {url}  (Ctrl+C per uscire)', { url }));
   if (process.argv.includes('--demo')) core.demo.start();
   if (!process.argv.includes('--no-open')) {
-    const cmd = process.platform === 'win32' ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
+    // il browser riceve nell'indirizzo, dopo #, un biglietto che vale una volta e per 30 secondi, e la pagina lo cambia
+    // con la sua sessione (SEC-HTTP-1): l'indirizzo passa dagli argomenti di un processo, che altri utenti possono leggere.
+    // Solo cifre esadecimali, niente da proteggere per la shell
+    const open = url + '#t=' + core.newTicket();
+    const cmd = process.platform === 'win32' ? `start "" "${open}"` : process.platform === 'darwin' ? `open "${open}"` : `xdg-open "${open}"`;
     exec(cmd, () => {});
   }
 }).catch(err => {

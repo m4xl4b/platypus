@@ -17,4 +17,11 @@ function isExternalUrl(u) {
   return !!x && (x.protocol === 'https:' || x.protocol === 'http:') && !!x.hostname && !x.username && !x.password;
 }
 
-module.exports = { isOwnUrl, isExternalUrl };
+// un messaggio IPC viene davvero dalla pagina dell'ufficio nella nostra finestra? Il mittente è la sua webContents e il
+// riquadro che manda è una pagina dell'ufficio: un iframe o una pagina d'altri non usa i comandi del guscio (SEC-SHELL-2)
+function fromOffice(e, win, port) {
+  const frame = e && e.senderFrame;
+  return !!(win && e && e.sender === win.webContents && frame && isOwnUrl(frame.url, port));
+}
+
+module.exports = { isOwnUrl, isExternalUrl, fromOffice };

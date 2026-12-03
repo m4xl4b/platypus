@@ -1,0 +1,11 @@
+{
+  "name": "platypus-build-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Release build tools of Platypus, pinned with their own lockfile (npm run dist:tools). Not part of the app.",
+  "license": "MIT",
+  "dependencies": {
+    "electron-builder": "26.18.0",
+    "resedit": "3.1.0"
+  }
+}

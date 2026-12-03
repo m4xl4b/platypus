@@ -37,11 +37,12 @@ async function run(ok) {
 
   // ---- Electron: le chiamate della pagina hanno tutte il loro gestore in main.js
   const used = [...preload.matchAll(/ipcRenderer\.(invoke|send|on)\('(office:\w+)'/g)].map(m => ({ how: m[1], ch: m[2] }));
-  const missing = used.filter(u => u.how === 'invoke' ? !main.includes(`ipcMain.handle('${u.ch}'`)
-    : u.how === 'send' ? !main.includes(`ipcMain.on('${u.ch}'`)
+  // (dalla 2.18 i gestori passano da handleOffice/onOffice, che controllano il mittente: SEC-SHELL-2)
+  const missing = used.filter(u => u.how === 'invoke' ? !main.includes(`handleOffice('${u.ch}'`)
+    : u.how === 'send' ? !main.includes(`onOffice('${u.ch}'`)
       : !main.includes(`webContents.send('${u.ch}'`));
   ok(used.length >= 10 && missing.length === 0, `Electron: ogni canale del preload ha il suo gestore in main.js${missing.length ? ' (mancano: ' + missing.map(u => u.ch).join(', ') + ')' : ''}`);
-  ok(/ipcMain\.handle\('office:getPower'/.test(main) && /powerMonitor\.isOnBatteryPower\(\)/.test(main),
+  ok(/handleOffice\('office:getPower'/.test(main) && /powerMonitor\.isOnBatteryPower\(\)/.test(main),
     'Electron: office:getPower risponde con powerMonitor.isOnBatteryPower()');
   ok(/powerMonitor\.on\('on-battery', \(\) => sendPower\(true\)\)/.test(main) && /powerMonitor\.on\('on-ac', \(\) => sendPower\(false\)\)/.test(main)
     && /webContents\.send\('office:power', \{ battery \}\)/.test(main),

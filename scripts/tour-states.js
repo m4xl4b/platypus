@@ -16,7 +16,7 @@
 const PRELUDE = `
 window.__T = {
   S: re => sessions().find(s => re.test(String(s.cwd || s.project))),
-  P: (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
+  P: (u, b) => apiFetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }),
   go: async sid => { for (let k = 0; k < 40 && transitioning; k++) await new Promise(r => setTimeout(r, 100)); goTo(sid); for (let k = 0; k < 40; k++) { await new Promise(r => setTimeout(r, 100)); if (!transitioning) break; } await new Promise(r => setTimeout(r, 300)); return true; },
   clean: () => { try { closeWorldMap(); } catch {} try { closeBottega(); } catch {} try { closeTeams(); } catch {} try { hideInfo(); } catch {}
     for (const id of ['settings', 'help', 'search']) { const e = document.getElementById(id); if (e) e.hidden = true; } try { setZoom(1); } catch {} },
@@ -30,9 +30,9 @@ const GO = re => `__T.go(__T.S(${re}).id)`;
 // un permesso finto (hook asincrono) per un sottoagente di isms-docs che la demo lascia fermo; il motore calcola il rischio
 const CMD = { 0: 'npm test', 1: 'npm install lodash', 2: 'git reset --hard', 3: 'git push origin main' };
 const AGENT_RE = '/Rimetti il branch|Put the branch back/';
+// (gli hook arrivano al motore solo su TLS con la loro chiave, SEC-HOOK-1: la pagina prepara il contenuto, lo manda tour.js)
 const permJs = lv => `(async () => { const s = __T.S(${PROJ.isms}); await __T.go(s.id); const a = __T.sub(s, ${AGENT_RE});
-  await __T.P('/platypus-hook', { session_id: s.id, hook_event_name: 'PermissionRequest', agent_id: a.id, agent_type: 'general-purpose', tool_name: 'Bash', tool_input: { command: ${JSON.stringify(CMD[lv])} }, _demo: true });
-  return true; })()`;
+  return JSON.stringify({ session_id: s.id, hook_event_name: 'PermissionRequest', agent_id: a.id, agent_type: 'general-purpose', tool_name: 'Bash', tool_input: { command: ${JSON.stringify(CMD[lv])} }, _demo: true }); })()`;
 const permUntil = lv => lv ? `__T.center(document.querySelector('.balloon.asking .risk.lv${lv}'))` : `__T.center(document.querySelector('.balloon.asking'))`;
 const permClose = `(async () => { const s = __T.S(${PROJ.isms}); const a = __T.sub(s, ${AGENT_RE}); await __T.P('/api/approve', { demo: true, sid: s.id, agentId: a.id, decision: 'deny' }); await new Promise(r => setTimeout(r, 1200)); return true; })()`;
 

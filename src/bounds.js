@@ -8,7 +8,12 @@ const MIN_VISIBLE_W = 120, MIN_VISIBLE_H = 40; // basta vedere un pezzo della ba
 // bounds: {x, y, width, height} (x/y possono mancare) · areas: [{x, y, width, height}] (workArea degli schermi)
 // → {x, y, width, height} con x/y tolti se la finestra non si vedrebbe, e dimensioni che stanno nello schermo
 function fitBounds(bounds, areas) {
-  const b = { ...(bounds || {}) };
+  // config.json si può scrivere a mano: si tengono solo numeri finiti, e misure positive (SEC-SHELL-5). Un valore
+  // strano non arriva a new BrowserWindow: si torna alla misura o alla posizione di base
+  const src = bounds && typeof bounds === 'object' && !Array.isArray(bounds) ? bounds : {};
+  const b = {};
+  for (const k of ['x', 'y']) if (Number.isFinite(src[k])) b[k] = Math.round(src[k]);
+  for (const k of ['width', 'height']) if (Number.isFinite(src[k]) && src[k] > 0) b[k] = Math.round(src[k]);
   if (!Array.isArray(areas) || !areas.length) return b;
   const main = areas[0];
   if (b.width > main.width) b.width = main.width;

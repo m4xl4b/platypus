@@ -2,7 +2,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const LOCALE = (window.AO_I18N && AO_I18N.locale) || 'it-IT';
-const esc = s => String(s ?? '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 const money = v => aoMoney(v || 0);
 const dec = (v, d) => v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 const tok = n => n >= 1e6 ? dec(n / 1e6, 1) + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' k' : String(n || 0);
@@ -56,7 +56,7 @@ function text() {
 
 async function load(day) {
   $('#day').value = day;
-  data = await (await fetch('/api/report?day=' + day)).json();
+  data = await (await apiFetch('/api/report?day=' + day)).json();
   const t = data.totals;
   $('#sub').textContent = new Date(day + 'T12:00:00').toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const h = data.honors;

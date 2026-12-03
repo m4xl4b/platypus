@@ -11,7 +11,8 @@ async function load() {
   T.env.allowRemoteModels = false;
   T.env.allowLocalModels = true;
   if (workerData.modelsDir) { T.env.cacheDir = workerData.modelsDir; T.env.localModelPath = workerData.modelsDir; }
-  return T.pipeline('feature-extraction', workerData.model, { dtype: workerData.dtype });
+  // la stessa revisione fissata con cui il modello è stato scaricato (index.js, SEC-SUPPLY-3): è lì che transformers.js lo cerca
+  return T.pipeline('feature-extraction', workerData.model, workerData.revision ? { dtype: workerData.dtype, revision: workerData.revision } : { dtype: workerData.dtype });
 }
 
 parentPort.on('message', async ({ id, texts }) => {

@@ -21,11 +21,14 @@
 // 3. ESTRATTI. scrub() toglie token, chiavi, password, stringhe di connessione, indirizzi e-mail e IBAN.
 
 const crypto = require('crypto');
-const { fail, isPlain } = require('./common');
+const { fail, isPlain, setOwn } = require('./common');
 
 const TYPES = ['string', 'id', 'number', 'boolean', 'path', 'excerpt', 'note'];
 const MAX_NOTE = 2000, MAX_STRING = 300, MAX_EXCERPT = 200, MAX_PATH = 400, MAX_ID = 128, MAX_LIST = 200, MAX_KEY = 128;
-const ID_RE = /^[A-Za-z0-9._:@#+-]+$/;
+// quanto testo guarda al massimo il filtro dei segreti (il campo più lungo che serve è una nota, MAX_NOTE), e quanto
+// testo grezzo guarda un estratto prima di compattare gli spazi
+const MAX_SCRUB = 2 * MAX_NOTE, MAX_RAW = 8 * MAX_SCRUB;
+const ID_RE =/^[A-Za-z0-9._:@#+-]+$/;
 
 // ---------------------------------------------------------------- dichiarazione dei campi
 function parseFieldSpec(spec, where) {
@@ -140,12 +143,16 @@ const IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b
 // toglie da un testo quello che non deve restare scritto da nessuna parte
 function scrub(text) {
   let s = String(text === undefined || text === null ? '' : text);
+  // le regole qui sopra costano il quadrato della lunghezza: un testo più lungo di MAX_SCRUB si taglia prima (SEC-FUZZ-3)
+  if (s.length > MAX_SCRUB) s = s.slice(0, MAX_SCRUB);
   for (const [re, to] of RULES) s = s.replace(re, to);
   return s.replace(IBAN_RE, m => (ibanOk(m) ? '[iban]' : m));
 }
 // un estratto di una riga: spazi compattati, segreti tolti, lunghezza limitata
 function excerpt(text, max = MAX_EXCERPT) {
-  const s = scrub(String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim());
+  // si taglia prima di ogni espressione regolare: il testo grezzo a MAX_RAW, quello da filtrare a qualche volta l'estratto
+  const raw = String(text === undefined || text === null ? '' : text);
+  const s = scrub((raw.length > MAX_RAW ? raw.slice(0, MAX_RAW) : raw).replace(/\s+/g, ' ').trim().slice(0, 4 * max + 64));
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
@@ -181,7 +188,7 @@ function guardValue(v, spec, where, problems) {
     if (!sub) { problems.push({ field: `${where}.${k}`.slice(0, 200), why: 'non dichiarato' }); continue; }
     if (any && k.length > MAX_KEY) { problems.push({ field: at, why: 'chiave troppo lunga' }); continue; }
     const x = guardValue(v[k], sub, at, problems);
-    if (x !== DROP) out[k] = x;
+    if (x !== DROP) setOwn(out, k, x);
   }
   return out;
 }
@@ -197,4 +204,4 @@ function guardDoc(doc, fields, problems) {
   return out;
 }
 
-module.exports = { TYPES, parseFields, parseFieldSpec, guardDoc, relPath, guardPath, scrub, excerpt, ibanOk, MAX_STRING, MAX_EXCERPT, MAX_PATH };
+module.exports = { TYPES, parseFields, parseFieldSpec, guardDoc, relPath, guardPath, scrub, excerpt, ibanOk, MAX_STRING, MAX_EXCERPT, MAX_PATH, MAX_SCRUB };

@@ -18,7 +18,7 @@ const { startCore } = require('./core');
 const autostart = require('./autostart');
 const { fitBounds, keepAsked } = require('./bounds');
 const { createMini } = require('./mini');
-const { isOwnUrl, isExternalUrl } = require('./urls');
+const { isOwnUrl, isExternalUrl, fromOffice } = require('./urls');
 const { tr, trn } = require('./i18n');
 
 // PLATYPUS_DATA_DIR (prove, loop in parallelo): anche i dati di Electron stanno lì, in electron/. Va fatto prima del
@@ -88,7 +88,8 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(pinState(), 'floating');
-  win.loadURL(`http://127.0.0.1:${core.port}/`);
+  // la pagina riceve la sua sessione nell'indirizzo, dopo # (SEC-HTTP-1): renderer/session.js la legge e la toglie
+  win.loadURL(officeUrl('/'));
   win.once('ready-to-show', () => win.show());
   // al 125% la finestra nasce più grande di quanto chiesto: si salva togliendo quella differenza (UI-BUG-8)
   const toSave = keepAsked(asked, win.getBounds());
@@ -109,13 +110,21 @@ function createWindow() {
   win.on('close', () => { quitting = true; });
   win.on('closed', () => { win = null; });
   // eventuali link esterni nel browser (solo http/https), mai dentro l'app
-  win.webContents.setWindowOpenHandler(({ url }) => { if (isExternalUrl(url)) shell.openExternal(url); return { action: 'deny' }; });
+  // (una pagina dell'ufficio, come il report, ci va con una sessione sua: senza resterebbe chiusa a chiave, SEC-HTTP-1)
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isOwnUrl(url, core.port)) { const u = new URL(url); shell.openExternal(browserUrl(u.pathname + u.search)); }
+    else if (isExternalUrl(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   // la finestra resta sulle pagine dell'ufficio: un'altra pagina avrebbe a disposizione l'API del preload
-  win.webContents.on('will-navigate', (e, url) => {
+  // anche quando ci arriva per un reindirizzamento del server (SEC-SHELL-2)
+  const stay = (e, url) => {
     if (isOwnUrl(url, core.port)) return;
     e.preventDefault();
     if (isExternalUrl(url)) shell.openExternal(url);
-  });
+  };
+  win.webContents.on('will-navigate', stay);
+  win.webContents.on('will-redirect', stay);
 }
 
 function showWindow() {
@@ -200,7 +209,11 @@ function powerState() {
 function sendPower(battery) { if (win && !win.isDestroyed()) win.webContents.send('office:power', { battery }); }
 
 // ---------------------------------------------------------------- report giornaliero
-function openReport() { shell.openExternal(`http://127.0.0.1:${core.port}/report`); }
+// un indirizzo dell'ufficio con una sessione nuova (SEC-HTTP-1): per la finestra e per le pagine aperte nel browser
+function officeUrl(p) { return `http://127.0.0.1:${core.port}${p}#s=${core.newSession()}`; }
+// per il browser: l'indirizzo passa dal sistema, quindi porta un biglietto che vale una volta, non la sessione (SEC-HTTP-1)
+function browserUrl(p) { return `http://127.0.0.1:${core.port}${p}#t=${core.newTicket()}`; }
+function openReport() { shell.openExternal(browserUrl('/report')); }
 // ---------------------------------------------------------------- hook di Claude Code
 function installHooks() {
   try {
@@ -260,7 +273,7 @@ function buildTrayMenu() {
       ? { label: tr('Scollega da Claude Code (rimuovi hook)'), click: uninstallHooks }
       : { label: tr('Collega a Claude Code (installa hook)…'), click: installHooks },
     { label: tr('Report di oggi'), click: openReport },
-    { label: tr('Apri nel browser'), click: () => shell.openExternal(`http://127.0.0.1:${core.port}/`) },
+    { label: tr('Apri nel browser'), click: () => shell.openExternal(browserUrl('/')) },
     { label: tr('Apri la cartella di Claude Code'), click: () => shell.openPath(core.base) },
     { type: 'separator' },
     { label: tr('Avvia all\'accesso al computer'), type: 'checkbox', checked: login, click: m => { autostart.setEnabled(app, m.checked); buildTrayMenu(); } },
@@ -322,15 +335,20 @@ function ensureStartMenuShortcut() {
 }
 
 // ---------------------------------------------------------------- IPC dalla pagina
-ipcMain.on('office:minimize', () => win && win.minimize());
-ipcMain.handle('office:toggleMaximize', () => toggleMaximize());
-ipcMain.handle('office:isMaximized', () => !!(win && win.isMaximized()));
-ipcMain.on('office:close', () => { quitting = true; app.quit(); });
-ipcMain.handle('office:togglePin', () => setPin(!pinState()));
-ipcMain.handle('office:getPin', () => pinState());
-ipcMain.on('office:setWidget', (_e, on) => setWidget(!!on));
-ipcMain.handle('office:getPower', () => powerState());
-ipcMain.on('office:counts', (_e, c) => {
+// ogni comando vale solo se arriva dalla pagina dell'ufficio nella nostra finestra (SEC-SHELL-2)
+const onOffice = (name, fn) => ipcMain.on(name, (e, ...a) => { if (core && fromOffice(e, win, core.port)) fn(e, ...a); });
+const handleOffice = (name, fn, no) => ipcMain.handle(name, (e, ...a) => (core && fromOffice(e, win, core.port) ? fn(e, ...a) : no));
+onOffice('office:minimize', () => win && win.minimize());
+handleOffice('office:toggleMaximize', () => toggleMaximize());
+handleOffice('office:isMaximized', () => !!(win && win.isMaximized()), false);
+onOffice('office:close', () => { quitting = true; app.quit(); });
+handleOffice('office:togglePin', () => setPin(!pinState()));
+handleOffice('office:getPin', () => pinState(), false);
+onOffice('office:setWidget', (_e, on) => setWidget(!!on));
+handleOffice('office:getPower', () => powerState(), null);
+// una sessione nuova per la pagina (SEC-HTTP-1)
+handleOffice('office:session', () => core.newSession(), '');
+onOffice('office:counts', (_e, c) => {
   const prevWaiting = counts.waiting;
   const changed = JSON.stringify(c) !== JSON.stringify(counts);
   counts = { ...counts, ...c };

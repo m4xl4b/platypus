@@ -29,9 +29,13 @@ function testPort(want, rnd) {
   if (Number.isInteger(n) && n >= 1024 && n <= 65435 && n !== 47800) return n; // 65435: più in là c'è port + 100
   return 47910 + Math.floor(rnd * 80);
 }
+// SEC-HTTP-1: l'API e gli stream vogliono una sessione. Per ogni motore di prova (per porta) la si prende una volta:
+// da core.newSession() se gira qui dentro, da openSession() se è un altro processo. Chi vuole provare senza, usa http a mano.
+const SESSIONS = new Map();
+const withSession = port => (SESSIONS.has(port) ? { 'X-Platypus-Session': SESSIONS.get(port) } : {});
 function sseFirst(port) {
   return new Promise(resolve => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/events' }, res => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/events', headers: withSession(port) }, res => {
       let d = '';
       res.on('data', c => {
         d += c;
@@ -45,9 +49,15 @@ function sseFirst(port) {
     req.setTimeout(5000, () => { req.destroy(); resolve({}); });
   });
 }
+// SEC-HOOK-1: gli hook arrivano solo su TLS e con la chiave degli hook della cartella dei dati di quel motore: le
+// richieste a /platypus-hook* passano da postHook (secret.js), come le manda curl dal comando installato
+const HOOKDIRS = new Map();
 function get(port, p, method = 'GET', body, extraHeaders = {}) {
+  if (method === 'POST' && p.startsWith('/platypus-hook') && HOOKDIRS.has(port)) {
+    return require(path.join(ROOT, 'src', 'core', 'secret')).postHook(port, p, body, HOOKDIRS.get(port)).catch(e => ({ status: 0, body: e.message }));
+  }
   return new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...extraHeaders } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...withSession(port), ...extraHeaders } }, res => {
       let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d }));
     });
     req.on('error', e => resolve({ status: 0, body: e.message }));
@@ -61,7 +71,7 @@ function shellEvents(port, headers = {}) {
   const events = [];
   let status = 0, req = null, buf = '';
   const ready = new Promise(resolve => {
-    req = http.get({ host: '127.0.0.1', port, path: '/api/shell/events', headers }, res => {
+    req = http.get({ host: '127.0.0.1', port, path: '/api/shell/events', headers: { ...withSession(port), ...headers } }, res => {
       status = res.statusCode;
       resolve();
       res.on('data', c => {
@@ -173,6 +183,7 @@ process.on('exit', code => {
   await require('./unit-test').fearStoreTests(ok); // 2.14: le azioni rischiose nello storico
   await require('./unit-test').scarTests(ok); // 2.14: le cicatrici
   await require('./unit-concurrency').run(ok); // processi veri: due che scrivono, uno ucciso, due motori
+  await require('./security-test').run(ok); // 2.18: una prova per ogni voce corretta del registro di sicurezza
 
   console.log('motore');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-test-'));
@@ -209,6 +220,8 @@ process.on('exit', code => {
   const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
   const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
   await core.ready;
+  SESSIONS.set(port, core.newSession());
+  HOOKDIRS.set(port, tmp);
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
   await sleep(2500);
   const st = JSON.parse((await get(port, '/api/state')).body);
@@ -236,7 +249,7 @@ process.on('exit', code => {
     const { apply } = require(path.join(__dirname, '..', 'src', 'core', 'state-patch'));
     const events = [];
     let buf = '';
-    const req1 = http.get({ host: '127.0.0.1', port, path: '/events' }, res => res.on('data', c => {
+    const req1 = http.get({ host: '127.0.0.1', port, path: '/events', headers: withSession(port) }, res => res.on('data', c => {
       buf += c;
       for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
         const block = buf.slice(0, i); buf = buf.slice(i + 2);
@@ -276,6 +289,7 @@ process.on('exit', code => {
     try {
       coreBad = startCore({ port: portBad, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
       await coreBad.ready;
+      SESSIONS.set(portBad, coreBad.newSession());
       stBad = JSON.parse((await get(portBad, '/api/state')).body); sseBad = await sseFirst(portBad);
     } finally { console.error = prevErr; if (coreBad) coreBad.stop(); }
     const aside = fs.readdirSync(tmpBad).filter(n => n.startsWith('platypus.db.broken-'));
@@ -289,7 +303,7 @@ process.on('exit', code => {
   const live = wfs.find(r => r.name === 'policy-review'), past = wfs.find(r => r.name === 'gap-analysis');
   ok(live && live.status === 'running' && live.phases.length === 4 && past && past.status === 'completed' && past.phases.some(p => p.failed), `demo: workflow in corso (${live && live.phases.map(p => p.done + '/' + p.total).join(' ')}) e uno finito con un fallimento`);
   ok(st.sessions.some(s => (s.messages || []).length), 'demo: un messaggio tra agenti (SendMessage)');
-  for (const p of ['/', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
+  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
     const r = await get(port, p);
     ok(r.status === 200, `GET ${p} → ${r.status}`);
   }
@@ -444,10 +458,13 @@ process.on('exit', code => {
   ok(pv.ok && pv.writable && /^## /.test(pv.markdown) && pv.path === cmdFile, 'CLAUDE.md: anteprima della sezione e percorso');
   const nc = await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd }));
   ok(nc.status === 400 && fs.readFileSync(cmdFile).equals(orig), 'CLAUDE.md: senza conferma non si scrive nulla');
-  const w1 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  // 2.18, SEC-PI-2: si scrive solo il testo dell'anteprima, riconosciuto dalla sua impronta
+  const ns = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  ok(!ns.ok && ns.error === 'changed' && fs.readFileSync(cmdFile).equals(orig), 'CLAUDE.md: senza l\'impronta dell\'anteprima non si scrive nulla');
+  const w1 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true, sha256: pv.sha256 }))).body);
   const after = fs.readFileSync(cmdFile);
   ok(w1.ok && w1.mode === 'append' && after.slice(0, orig.length).equals(orig) && after.includes('<!-- platypus:bottega:start -->') && after.includes('\r\n- '), 'CLAUDE.md: sezione aggiunta in fondo, il resto identico byte per byte (anche i CRLF)');
-  const w2 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true }))).body);
+  const w2 = JSON.parse((await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ cwd: fakeCwd, confirm: true, sha256: pv.sha256 }))).body);
   ok(w2.ok && w2.mode === 'replace' && fs.existsSync(cmdFile + '.platypus-backup') && fs.readFileSync(cmdFile).equals(after), 'CLAUDE.md: la seconda volta sostituisce la sezione, con la copia di sicurezza');
   const pd = JSON.parse((await get(port, `/api/bottega/claudemd?sid=${p1.id}`)).body);
   const wd = await get(port, '/api/bottega/claudemd', 'POST', JSON.stringify({ sid: p1.id, confirm: true }));
@@ -599,7 +616,12 @@ process.on('exit', code => {
   ok(fbS.status === 200 && fbSj.hookSpecificOutput.hookEventName === 'SessionStart' && /^Platypus \(project memory\)/.test(fbCtx) && /\n- .*vecchio\.ts.*doesn't exist/.test(fbCtx), 'lezioni a inizio sessione: arrivano in inglese anche con l\'ufficio in italiano → ' + fbS.status + ' «' + fbCtx.split('\n').slice(1, 2).join('') + '»');
   ok(core.feedbackLog.recent(fakeCwd).some(e => e.sid === 'fb-start-1' && e.feature === 'sessionLessons' && e.mode === 'on' && e.event === 'SessionStart'), 'lezioni a inizio sessione: il messaggio resta nel registro del progetto');
   fs.mkdirSync(fakeCwd, { recursive: true });
+  // 2.18, SEC-MD-3: non si ripetono le lezioni che la sezione contiene davvero; una sezione senza quelle lezioni non le spegne
   fs.writeFileSync(fbMd, '# Progetto\n\n<!-- platypus:bottega:start -->\n## Lezioni\n<!-- platypus:bottega:end -->\n');
+  const fbS1b = await fbStart('fb-start-1b');
+  ok(fbS1b.status === 200 && /vecchio\.ts/.test(fbS1b.body), 'lezioni a inizio sessione: una sezione che non le contiene non le spegne → ' + fbS1b.status);
+  const fbPv = JSON.parse((await get(port, '/api/bottega/claudemd?cwd=' + encodeURIComponent(fakeCwd))).body);
+  fs.writeFileSync(fbMd, '# Progetto\n\n<!-- platypus:bottega:start -->\n' + fbPv.markdown + '\n<!-- platypus:bottega:end -->\n');
   const fbS2 = await fbStart('fb-start-2');
   ok(fbS2.status === 204, 'lezioni a inizio sessione: se il CLAUDE.md ha già la sezione non si ripetono → ' + fbS2.status);
   if (fbMdWas) fs.writeFileSync(fbMd, fbMdWas); else fs.rmSync(fbMd, { force: true });
@@ -629,7 +651,7 @@ process.on('exit', code => {
   const fbL = await fbLoopIn();
   let fbLj = {}; try { fbLj = JSON.parse(fbL.body); } catch {}
   const fbLt = (fbLj.hookSpecificOutput && fbLj.hookSpecificOutput.additionalContext) || '';
-  ok(fbL.status === 200 && /^Platypus: this command failed 4 times in a row with the same error \(«FAIL src\/a\.test\.ts»\) and no edit in between\./.test(fbLt), 'giro in tondo, acceso: i tentativi di prima vengono dallo stato dell\'ufficio → ' + fbL.status + ' «' + fbLt.slice(0, 80) + '…»');
+  ok(fbL.status === 200 && /^Platypus: this command failed 4 times in a row with the same error and no edit in between\./.test(fbLt) && !/a\.test\.ts/.test(fbLt), 'giro in tondo, acceso: i tentativi di prima vengono dallo stato dell\'ufficio → ' + fbL.status + ' «' + fbLt.slice(0, 80) + '…»');
   ok(core.feedbackLog.recent(fakeCwd).some(e => e.sid === 'bottega-smoke-0001' && e.feature === 'loop' && e.mode === 'on' && e.event === 'PostToolUseFailure'), 'giro in tondo: il messaggio resta nel registro del progetto');
   ok((await fbLoopIn({ tool_use_id: 't6' })).status === 204, 'giro in tondo: lo stesso avviso non torna allo stesso agente');
   core.state.setSettings({ fbLoop: 'off' });
@@ -749,7 +771,7 @@ process.on('exit', code => {
   // gli hook di feedback dal pannello delle opzioni: prima le righe da vedere, poi si scrive solo con la conferma
   const fbSet = path.join(base, 'settings.json');
   const fbPrev = JSON.parse((await get(port, '/api/feedback/hooks')).body);
-  ok(fbPrev.ok && fbPrev.installed === false && fbPrev.path === fbSet && /"type": "http"/.test(fbPrev.text) && fbPrev.text.includes(`http://127.0.0.1:${port}/platypus-hook/feedback`), 'hook di feedback: anteprima delle righe, con la porta del server');
+  ok(fbPrev.ok && fbPrev.installed === false && fbPrev.path === fbSet && /"type": "command"/.test(fbPrev.text) && fbPrev.text.includes(`https://127.0.0.1:${port}/platypus-hook/feedback`) && /--pinnedpubkey/.test(fbPrev.text), 'hook di feedback: anteprima delle righe, con la porta del server e l\'impronta della chiave (SEC-HOOK-1)');
   const fbNo = await get(port, '/api/feedback/hooks', 'POST', JSON.stringify({ action: 'install' }));
   ok(fbNo.status === 400 && !fs.existsSync(fbSet), 'hook di feedback: senza conferma non si scrive niente → ' + fbNo.status);
   const fbYes = JSON.parse((await get(port, '/api/feedback/hooks', 'POST', JSON.stringify({ action: 'install', confirm: true }))).body);
@@ -764,7 +786,7 @@ process.on('exit', code => {
   ok(bad === 403, 'richieste da altri host rifiutate → ' + bad);
   // una pagina su un'altra porta di localhost (dev server, notebook) non deve poter usare le API dell'ufficio
   const fromOrigin = (origin, p, body) => new Promise(resolve => {
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'text/plain' } }, res => { res.resume(); resolve(res.statusCode); });
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'text/plain', ...withSession(port) } }, res => { res.resume(); resolve(res.statusCode); });
     req.on('error', () => resolve(0)); req.end(body);
   });
   const dirsBefore = core.state.settings.claudeDirs;
@@ -926,12 +948,14 @@ process.on('exit', code => {
   let cur = readS();
   ok(hooks.feedbackStatus({ base }) && hooks.status({ base }) && fi.events === 6 && countFb(cur) === 6 && cur.model === 'opus' && !hooks.feedbackOutdated({ base }), `hook di feedback installati a parte: ${countFb(cur)} eventi`);
   ok(others(cur) === before, 'gli hook che osservano e quelli dell\'utente restano identici');
-  ok(cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'http' && h.timeout === 3 && !h.async)) && cur.hooks.PostToolUseFailure.some(g => g.matcher === hooks.FEEDBACK_TOOLS && g.hooks.some(isFb)) && cur.hooks.PreToolUse.some(g => g.matcher === hooks.FEAR_TOOLS && /mcp__/.test(g.matcher) && g.hooks.some(isFb)), 'hook di feedback: http, sincroni, sui soli eventi previsti (dalla 2.14 anche PreToolUse, per la paura, con gli strumenti MCP)');
+  ok(cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /--pinnedpubkey/.test(h.command) && h.timeout === 3 && !h.async)) && cur.hooks.PostToolUseFailure.some(g => g.matcher === hooks.FEEDBACK_TOOLS && g.hooks.some(isFb)) && cur.hooks.PreToolUse.some(g => g.matcher === hooks.FEAR_TOOLS && /mcp__/.test(g.matcher) && g.hooks.some(isFb)), 'hook di feedback: comandi curl con l\'impronta della chiave (SEC-HOOK-1), sincroni, sui soli eventi previsti (dalla 2.14 anche PreToolUse, per la paura, con gli strumenti MCP)');
   hooks.installFeedback({ port: 47800, base });
   ok(countFb(readS()) === 6, 'installarli due volte non li raddoppia');
-  hooks.installFeedback({ port: 47800, base, curl: true });
+  // quelli "http" scritti prima della 2.18 si riconoscono ancora e vengono sostituiti, non raddoppiati
+  { const s0 = readS(); for (const gs of Object.values(s0.hooks)) for (const g of gs) g.hooks = g.hooks.map(h => (isFb(h) ? { type: 'http', url: 'http://127.0.0.1:47800/platypus-hook/feedback', timeout: 3 } : h)); fs.writeFileSync(path.join(base, 'settings.json'), JSON.stringify(s0, null, 2)); }
+  hooks.installFeedback({ port: 47800, base });
   cur = readS();
-  ok(countFb(cur) === 6 && cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /curl/.test(h.command) && isFb(h))), 'con curl: comandi al posto degli hook http, sempre sei');
+  ok(countFb(cur) === 6 && cur.hooks.Stop.some(g => g.hooks.some(h => h.type === 'command' && /curl/.test(h.command) && isFb(h))), 'sopra i vecchi hook http: comandi curl al loro posto, sempre sei');
   hooks.install({ port: 47800, base }); // reinstallare (o aggiornare) quelli che osservano non tocca quelli di feedback, nemmeno se sono comandi curl
   ok(countFb(readS()) === 6 && !hooks.outdated({ base }), 'reinstallare gli hook che osservano lascia quelli di feedback');
   hooks.uninstall({ base });
@@ -954,7 +978,13 @@ process.on('exit', code => {
     const child = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--parent-stdin'], { env, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
     const exited = new Promise(r => child.on('exit', code => r(code)));
     let up = false;
-    for (let k = 0; k < 75 && !up; k++) { up = (await get(sp, '/api/state')).status === 200; if (!up) await sleep(200); }
+    // un altro processo: la sessione si chiede con il gettone della sua cartella dei dati (SEC-HTTP-1)
+    const { openSession } = require(path.join(ROOT, 'src', 'core', 'secret'));
+    for (let k = 0; k < 75 && !up; k++) {
+      try { SESSIONS.set(sp, await openSession(sp, env.PLATYPUS_DATA_DIR)); } catch {}
+      up = SESSIONS.has(sp) && (await get(sp, '/api/state')).status === 200;
+      if (!up) await sleep(200);
+    }
     child.stdin.end();
     const code = await Promise.race([exited, sleep(5000).then(() => 'ancora acceso')]);
     if (code !== 0) try { child.kill(); } catch {}
@@ -963,15 +993,13 @@ process.on('exit', code => {
 
   console.log('finestra della sessione (Windows)');
   const osint = require(path.join(ROOT, 'src', 'core', 'osint'));
-  const script = osint.focusScriptWin(1234, ['idea64'], { name: 'dsg', path: 'c:\\users\\x\\dsg' });
-  ok(script.includes("$PROJ = 'dsg'") && script.includes("$PROJPATH = 'c:\\users\\x\\dsg'"), 'il progetto della sessione finisce nello script');
+  // il progetto della sessione arriva allo script dall'ambiente, mai nel testo (SEC-CMD-1; le prove sono in security-test.js)
+  const script = osint.focusScriptWin(1234, ['idea64']);
+  const fenv = osint.focusEnv({ name: 'dsg', path: 'c:\\users\\x\\dsg' });
+  ok(script.includes('$PROJ = [string]$env:PLATYPUS_FOCUS_NAME') && fenv.PLATYPUS_FOCUS_NAME === 'dsg' && fenv.PLATYPUS_FOCUS_PATH === 'c:\\users\\x\\dsg' && !script.includes('dsg'), 'il progetto della sessione arriva allo script dall\'ambiente');
   ok(/\[AOW\]::Windows/.test(script), 'sceglie tra tutte le finestre del processo, non solo la principale');
-  // un apice nel nome della cartella non deve poter chiudere la stringa PowerShell
-  const quoted = osint.focusScriptWin(1, ['x'], { name: "o'brien", path: "c:\\o'brien" });
-  const projLine = quoted.split('\n').find(l => l.startsWith('$PROJ '));
-  ok(projLine === "$PROJ = 'o''brien'", 'apici raddoppiati: ' + projLine);
   // senza cartella valida si torna al comportamento di sempre
-  ok(osint.focusScriptWin(1, ['x'], null).includes("$PROJ = ''"), 'senza progetto non si filtra per titolo');
+  ok(osint.focusEnv(null).PLATYPUS_FOCUS_NAME === '' && script.includes('if (-not $PROJ) { return 0 }'), 'senza progetto non si filtra per titolo');
   // la cartella passata a cmd.exe (per riaprire l'IDE): "&" e "," nel nome non devono diventare comandi
   for (const name of ['R&D', 'x&md,pl-proof']) {
     const dir = path.join(tmp, name);

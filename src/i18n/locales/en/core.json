@@ -104,6 +104,7 @@
   "Non riesco ad attivare {app}": "I can't bring {app} to the front",
   "Id di sessione non valido.": "Invalid session id.",
   "La cartella del progetto non esiste più.": "The project folder no longer exists.",
+  "Non posso riprendere una sessione in una cartella con «%» nel nome: aprila dal terminale.": "I can't resume a session in a folder with “%” in its name: open it from the terminal.",
   "Nessun terminale trovato.": "No terminal found.",
   "Cartella non trovata.": "Folder not found.",
   "PR aperta": "PR opened",
@@ -181,5 +182,6 @@
   "Qualcosa è andato storto nel motore di Platypus: {error}": "Something went wrong in the Platypus engine: {error}",
   "Non riesco a leggere le impostazioni di Claude Code: {error}": "I could not read the Claude Code settings: {error}",
   "Per cercare serve almeno un file, un comando o un errore.": "To search, give at least a file, a command or an error.",
-  "Non riesco a cercare nello storico: {error}": "I could not search the history: {error}"
+  "Non riesco a cercare nello storico: {error}": "I could not search the history: {error}",
+  "La cartella dei dati di Platypus ha un nome che non si può scrivere nel comando di un hook: {path}": "The Platypus data folder has a name that cannot be written in a hook command: {path}"
 }

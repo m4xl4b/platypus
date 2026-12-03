@@ -1,0 +1,9 @@
+# Files that steer agents or the build (2.18 security review, SEC-MD-4): a change to them asks for the owner's review.
+# It takes effect on pull requests when "Require review from Code Owners" is on in the branch rules.
+/.claude/            @m4xl4b
+/docs/plans/         @m4xl4b
+CLAUDE.md            @m4xl4b
+AGENTS.md            @m4xl4b
+/.github/            @m4xl4b
+/SECURITY.md         @m4xl4b
+/docs/security/      @m4xl4b

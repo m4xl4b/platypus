@@ -13,6 +13,15 @@
 const PAGE = 2000;
 const BUDGET_MS = 150;
 const MAX_LIMIT = 200;
+const MAX_WORD = 100;   // una parola più lunga non è il nome di un comando
+const SECRET_LEN = 20;  // da qui in su una parola con lettere e cifre insieme si tratta da segreto
+
+const { scrub } = require('./store/privacy');
+
+// Dopo queste parole viene un segreto o un utente, anche corto e senza cifre ("vault login Tr0ub4dor", "auth token abc"):
+// la forma si ferma lì. E questi programmi prendono utente e password come parole: di loro resta solo il nome (SEC-DATA-1)
+const CRED_WORD = /^(login|logon|signin|auth|authenticate|token|tokens|password|passwd|pass|secret|secrets|key|apikey|api-key|credential|credentials|unlock|decrypt)$/i;
+const CRED_PROG = /^(mysql|mariadb|psql|pg_dump|mongo|mongosh|redis-cli|sshpass|htpasswd|smbclient|ftp|sqlcmd|mssql-cli|curl|wget)$/i;
 
 // La forma di un comando, quella che resta nello storico: le prime parole semplici (lettere, cifre, . _ : @ + -), fino
 // al primo flag, percorso o valore, al massimo 4. "npm run test:e2e" resta così; "mysql -u root -phunter2" diventa
@@ -23,8 +32,13 @@ function cmdShape(core) {
     // la prima parola può essere uno script della cartella ("./run.sh", "../tools/x" no: un solo livello, senza altre barre)
     const ok = /^[A-Za-z0-9._:@+-]+$/.test(w) || (!out.length && /^\.{1,2}\/[A-Za-z0-9._:@+-]+$/.test(w));
     if (!w || w.startsWith('-') || !ok) break;
+    // un segreto scritto come parola ("vault login <token>") è un valore: la forma si ferma lì (SEC-DATA-1). Lo è una
+    // parola lunga che mescola lettere e cifre (non la prima, che è il programma) e quello che il filtro dei segreti toglie
+    if (w.length > MAX_WORD || (out.length && w.length >= SECRET_LEN && /[A-Za-z]/.test(w) && /[0-9]/.test(w))) break;
+    const shape = out.concat(w).join(' ');
+    if (scrub(shape) !== shape) break;
     out.push(w);
-    if (out.length >= 4) break;
+    if (out.length >= 4 || CRED_WORD.test(w) || (out.length === 1 && CRED_PROG.test(w.replace(/^.*\//, '')))) break;
   }
   return out.join(' ');
 }

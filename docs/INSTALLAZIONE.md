@@ -129,7 +129,7 @@ npm run hooks:status
 npm run hooks:uninstall
 ```
 
-Gli hook sono comandi `curl` verso `127.0.0.1:47800`, aggiunti a `~/.claude/settings.json` accanto alle tue impostazioni, che restano intatte (copia di sicurezza in `settings.json.platypus-backup`). `curl` c'è già su Windows 10/11, macOS e quasi tutte le distribuzioni Linux. Valgono per le sessioni di Claude Code aperte dopo l'installazione.
+Gli hook sono comandi `curl` verso `https://127.0.0.1:47800`, aggiunti a `~/.claude/settings.json` accanto alle tue impostazioni, che restano intatte (copia di sicurezza in `settings.json.platypus-backup`). Ogni comando controlla che dall'altra parte ci sia il tuo Platypus prima di mandare qualcosa (`--pinnedpubkey`, l'impronta di una chiave che sta nella cartella dei dati di Platypus) e legge la chiave degli hook da un file di quella cartella; se la porta è di un altro programma `curl` si ferma e Claude Code prosegue come sempre. Gli hook installati da una versione precedente si riscrivono una volta, al primo avvio dell'ufficio; le sessioni di Claude Code già aperte tengono quelli vecchi finché non le riapri, e fino ad allora l'ufficio le segue solo dai transcript. `curl` c'è già su Windows 10/11, macOS e quasi tutte le distribuzioni Linux. Valgono per le sessioni di Claude Code aperte dopo l'installazione.
 
 Se usi `CLAUDE_CONFIG_DIR`, avvia l'ufficio con la stessa variabile. Se cambi porta con `PLATYPUS_PORT`, reinstalla gli hook.
 
@@ -143,7 +143,7 @@ npm run hooks:status -- --feedback
 npm run hooks:uninstall -- --feedback
 ```
 
-- Sono hook `http` verso `http://127.0.0.1:47800/platypus-hook/feedback` su `SessionStart`, `PreToolUse` (dalla 2.14, per la paura; anche gli strumenti MCP), `PostToolUse`, `PostToolUseFailure`, `Stop` e `SubagentStop`, con un tempo massimo di 3 secondi. Se li hai installati con la 2.13, OPZ dice che sono di una versione precedente: toglili e installali di nuovo, altrimenti la paura non arriva mai all'agente. Se il tuo Claude Code è troppo vecchio per gli hook `http`, aggiungi `--curl` per installarli come comandi `curl`.
+- Sono comandi `curl` come gli altri hook (dalla 2.18; prima erano hook `http`), verso `https://127.0.0.1:47800/platypus-hook/feedback`, su `SessionStart`, `PreToolUse` (dalla 2.14, per la paura; anche gli strumenti MCP), `PostToolUse`, `PostToolUseFailure`, `Stop` e `SubagentStop`, con un tempo massimo di 3 secondi. Se li hai installati con la 2.13, OPZ dice che sono di una versione precedente: toglili e installali di nuovo, altrimenti la paura non arriva mai all'agente.
 - Installarli da solo non cambia niente: in OPZ → *Feedback agli agenti* ogni funzione parte *spenta*. *Ombra* registra che cosa Platypus avrebbe detto, senza dirlo; *accesa* lo dice. In questa versione tre funzioni si fermano all'ombra. Le tre che si possono accendere hanno anche *esperimento*: ogni sessione finisce a caso, metà e metà, in *accesa* o in *ombra*, e la scheda FEEDBACK del Libro confronta i due gruppi (con un intervallo al 95%, e "dati insufficienti" finché ci sono meno di 10 casi per gruppo).
 - Se Platypus è chiuso, o ci mette più di 300 ms a rispondere, Claude Code prosegue come sempre. Platypus non risponde mai al posto tuo a un permesso e non cambia mai l'input o l'output di uno strumento.
 - Per lasciare fuori un progetto: nel suo Libro spunta *Non parlare agli agenti di questo progetto*.
@@ -243,7 +243,7 @@ Un'eccezione: quando nella 2.13 usi *Dimentica questo progetto*, il progetto vie
 
 ### WSL (Claude Code dentro Linux su Windows)
 
-Se lanci Claude Code dentro WSL, i suoi transcript stanno nella distribuzione Linux, non in `%USERPROFILE%\.claude`. Platypus per Windows segue da solo le distribuzioni WSL **accese** (`\\wsl.localhost\<distribuzione>\home\<utente>\.claude`). Gli hook installati dentro WSL però non raggiungono `127.0.0.1` di Windows, a meno di attivare la [rete in modalità mirrored](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking). Senza, l'ufficio funziona leggendo i transcript.
+Se lanci Claude Code dentro WSL, i suoi transcript stanno nella distribuzione Linux, non in `%USERPROFILE%\.claude`. Platypus per Windows segue da solo le distribuzioni WSL **accese** (`\\wsl.localhost\<distribuzione>\home\<utente>\.claude`): di ognuna legge solo la cartella dell'utente predefinito. L'opzione «WSL: segui anche gli altri utenti Linux, root compreso» (spenta di base) legge le cartelle di tutti gli utenti. Gli hook installati dentro WSL però non raggiungono `127.0.0.1` di Windows, a meno di attivare la [rete in modalità mirrored](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking). Senza, l'ufficio funziona leggendo i transcript.
 
 In alternativa puoi avviare Platypus direttamente dentro WSL (`./start.sh`): con WSLg la finestra compare su Windows.
 

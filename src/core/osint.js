@@ -31,10 +31,16 @@ function winMatch(cwd) {
   const name = path.basename(String(cwd).replace(/[\\/]+$/, ''));
   return name ? { name: name.toLowerCase(), path: String(cwd).toLowerCase() } : null;
 }
-const psq = s => "'" + String(s).replace(/'/g, "''") + "'";
+// SEC-CMD-1: il nome e il percorso del progetto non entrano nel testo dello script. PowerShell chiude una stringa
+// tra apici anche con gli apici tipografici (U+2018, U+2019, U+201A, U+201B), che in un nome di cartella sono leciti:
+// i due valori passano nell'ambiente del processo e lo script li legge da lì, come dati.
+const FOCUS_NAME = 'PLATYPUS_FOCUS_NAME', FOCUS_PATH = 'PLATYPUS_FOCUS_PATH';
+function focusEnv(match) {
+  return { ...process.env, [FOCUS_NAME]: match ? match.name : '', [FOCUS_PATH]: match ? match.path : '' };
+}
 
 // risale dal processo di Claude Code fino alla prima finestra visibile (terminale, IDE o app)
-function focusScriptWin(pid, names, match) {
+function focusScriptWin(pid, names) {
   return `
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type @"
@@ -70,8 +76,8 @@ function Focus($h) {
   [AOW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AOW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
   [AOW]::SetForegroundWindow($h) | Out-Null
 }
-$PROJ = ${match ? psq(match.name) : "''"}
-$PROJPATH = ${match ? psq(match.path) : "''"}
+$PROJ = [string]$env:PLATYPUS_FOCUS_NAME
+$PROJPATH = [string]$env:PLATYPUS_FOCUS_PATH
 $TAB = [char]9
 # quanto il titolo di una finestra assomiglia al progetto della sessione (0 = per niente)
 function Score($title) {
@@ -128,14 +134,18 @@ Write-Output "NOTFOUND"
 `;
 }
 
-function run(cmd, args, timeoutMs = 8000) {
+function run(cmd, args, timeoutMs = 8000, env) {
   return new Promise(resolve => {
-    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true }, (err, stdout) => resolve({ err, out: String(stdout || '').trim() }));
+    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, ...(env ? { env } : {}) }, (err, stdout) => resolve({ err, out: String(stdout || '').trim() }));
   });
 }
 
+const { localPath } = require('./localpath'); // sta su questo computer? (solo dalla forma, senza toccare il disco)
+// SEC-SHELL-3: la cartella di una sessione arriva da fuori (transcript, hook). Prima di darla a un terminale o al
+// gestore dei file deve essere una cartella vera di questo computer: un file (.exe, .lnk, .desktop) verrebbe eseguito.
 function safeDir(d) {
-  return typeof d === 'string' && d.length < 500 && !/["\r\n`$]/.test(d) && fs.existsSync(d);
+  if (!localPath(d) || /["\r\n`$]/.test(d)) return false;
+  try { return fs.statSync(d).isDirectory(); } catch { return false; }
 }
 
 // argomenti per "cmd.exe" che lancia prog sulla cartella (serve a code.cmd, che senza cmd non parte):
@@ -149,7 +159,7 @@ function cmdArgs(prog, dir) {
 async function focusSession({ pid, kind, cwd }) {
   if (process.platform === 'win32') {
     const names = WIN_NAMES[kind] || WIN_NAMES.unknown;
-    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncoded(focusScriptWin(pid, names, winMatch(cwd)))]);
+    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', psEncoded(focusScriptWin(pid, names))], 8000, focusEnv(winMatch(cwd)));
     if (r.out.startsWith('OK:')) return { ok: true, how: 'window', app: r.out.slice(3) };
     // l'IDE si può sempre richiamare sulla cartella del progetto
     const ide = kind === 'ide' ? cmdArgs('code', cwd) : null;
@@ -273,10 +283,23 @@ async function macAppOf(pid) {
 // Windows: come lanciare "claude --resume <id>" nella cartella (cwd e id già validati: niente virgolette, id alfanumerico).
 // Windows Terminal usa ";" per separare i suoi sottocomandi anche dentro -d: una cartella con ";" nel nome
 // farebbe partire come comando il resto del nome. Per quelle si passa da cmd, dove la cartella sta tra virgolette.
+// SEC-CMD-2: cmd.exe cerca un programma prima nella cartella corrente e poi nel PATH, quindi un "claude.cmd" messo
+// nel progetto partirebbe al posto di Claude Code. Con NoDefaultCurrentDirectoryInExePath la cartella corrente non
+// si guarda: la variabile va sia nell'ambiente del figlio (la eredita il cmd aperto da "start") sia sulla riga del
+// cmd dentro Windows Terminal, che può dare alla scheda un ambiente suo. Sulla riga di cmd.exe "%NOME%" si espande
+// anche tra virgolette: una cartella con "%" passa solo da Windows Terminal (dove non sta su una riga di cmd), se no null.
+const NO_CWD_EXE = 'NoDefaultCurrentDirectoryInExePath';
 function resumeWin(cwd, id, hasWt) {
-  if (hasWt && !cwd.includes(';')) return { how: 'wt', cmd: 'wt.exe', args: ['-d', cwd, 'cmd', '/k', 'claude', '--resume', id], verbatim: false };
-  return { how: 'cmd', cmd: 'cmd.exe', args: ['/c', `start "Claude Code" /D "${cwd}" cmd /k claude --resume ${id}`], verbatim: true };
+  const env = { ...process.env, [NO_CWD_EXE]: '1' };
+  if (hasWt && !cwd.includes(';')) return { how: 'wt', cmd: 'wt.exe', args: ['-d', cwd, 'cmd', '/k', 'set', NO_CWD_EXE + '=1&&', 'claude', '--resume', id], verbatim: false, env };
+  if (cwd.includes('%')) return null;
+  return { how: 'cmd', cmd: 'cmd.exe', args: ['/c', `start "Claude Code" /D "${cwd}" cmd /k claude --resume ${id}`], verbatim: true, env };
 }
+
+// SEC-CMD-3: su macOS la riga viene scritta in una shell interattiva, dove tra virgolette doppie "!" richiama la
+// cronologia. Tra apici semplici non si espande niente; un apice nel nome si scrive '\''
+const shQuote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const resumeMacLine = (cwd, id) => `cd ${shQuote(cwd)} && claude --resume ${id}`;
 
 // apre un nuovo terminale nella cartella giusta con "claude --resume <id>"
 async function resumeSession({ cwd, id }) {
@@ -285,12 +308,12 @@ async function resumeSession({ cwd, id }) {
   if (process.platform === 'win32') {
     const wt = await run('where.exe', ['wt.exe'], 3000);
     const r = resumeWin(cwd, id, !wt.err && !!wt.out);
-    spawn(r.cmd, r.args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: r.verbatim }).unref();
+    if (!r) return { ok: false, reason: tr('Non posso riprendere una sessione in una cartella con «%» nel nome: aprila dal terminale.') };
+    spawn(r.cmd, r.args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: r.verbatim, env: r.env }).unref();
     return { ok: true, how: r.how };
   }
   if (process.platform === 'darwin') {
-    const cmd = `cd ${JSON.stringify(cwd)} && claude --resume ${id}`;
-    await run('osascript', ['-e', `tell application "Terminal" to do script ${JSON.stringify(cmd)}`, '-e', 'tell application "Terminal" to activate']);
+    await run('osascript', ['-e', `tell application "Terminal" to do script ${JSON.stringify(resumeMacLine(cwd, id))}`, '-e', 'tell application "Terminal" to activate']);
     return { ok: true, how: 'terminal' };
   }
   // Linux: il primo terminale disponibile
@@ -320,4 +343,4 @@ function openFolder(cwd) {
   return { ok: true };
 }
 
-module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, cmdArgs, resumeWin };
+module.exports = { focusSession, resumeSession, openFolder, focusScriptWin, focusEnv, winMatch, cmdArgs, resumeWin, safeDir, localPath, resumeMacLine };

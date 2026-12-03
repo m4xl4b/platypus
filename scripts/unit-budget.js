@@ -62,10 +62,11 @@ async function engine(cfg) {
   // nessuna chiamata in rete: niente meteo (città vuota, come il harness) e fetch che rifiuta; significato lessicale
   core = startCore({ port: cfg.port, base: cfg.claudeDir, includeCowork: false, settingsPath: cfg.settingsPath, fetch: async () => { throw new Error('offline'); } });
   await core.ready;
+  const session = { 'X-Platypus-Session': core.newSession() }; // l'API vuole una sessione (SEC-HTTP-1)
   core.demo.start();
   const t0 = Date.now();
   const sse = { bytes: 0, msgs: 0 };
-  sreq = http.get({ host: '127.0.0.1', port: cfg.port, path: '/events' }, r => {
+  sreq = http.get({ host: '127.0.0.1', port: cfg.port, path: '/events', headers: session }, r => {
     r.on('data', c => { sse.bytes += c.length; const s = c.toString('latin1'); let i = -1; while ((i = s.indexOf('\n\n', i + 1)) >= 0) sse.msgs++; });
   });
   sreq.on('error', () => {});
@@ -87,7 +88,7 @@ async function engine(cfg) {
   eld.disable();
   const tail = f => samples.slice(-3).reduce((x, y) => x + f(y), 0) / Math.min(3, samples.length);
   const stateBytes = await new Promise((res, rej) => {
-    http.get({ host: '127.0.0.1', port: cfg.port, path: '/api/state' }, r => { let n = 0; r.on('data', c => { n += c.length; }); r.on('end', () => res(n)); r.on('error', rej); }).on('error', rej);
+    http.get({ host: '127.0.0.1', port: cfg.port, path: '/api/state', headers: session }, r => { let n = 0; r.on('data', c => { n += c.length; }); r.on('end', () => res(n)); r.on('error', rej); }).on('error', rej);
   });
   process.send({
     ok: true, node: process.versions.node,

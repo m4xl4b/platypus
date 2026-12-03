@@ -95,9 +95,15 @@ function atomicWrite(dest, data, mode) {
   }
 }
 
+// l'impronta di una sezione: la riceve chi guarda l'anteprima e la rimanda quando chiede di scrivere
+const digestOf = section => crypto.createHash('sha256').update(String(section == null ? '' : section), 'utf8').digest('hex');
+
 // {ok, mode: 'replace'|'append'|null, backup: percorso|null, error: codice|null}
-function upsertSection(filePath, section) {
+// expect: l'impronta del testo visto in anteprima. Se la sezione da scrivere non è quel testo (le lezioni sono cambiate
+// nel frattempo) non si scrive niente: 'changed' (2.18, SEC-PI-2)
+function upsertSection(filePath, section, opts) {
   const fail = error => ({ ok: false, mode: null, backup: null, error });
+  if (opts && 'expect' in opts && opts.expect !== digestOf(section)) return fail('changed');
   if (!filePath || typeof filePath !== 'string') return fail('missing');
   const file = path.resolve(filePath), dir = path.dirname(file);
   if (!NAME.test(path.basename(file))) return fail('name');
@@ -127,21 +133,33 @@ function upsertSection(filePath, section) {
   return { ok: true, mode: plan.mode, backup, error: null };
 }
 
-// il CLAUDE.md di quella cartella ha già la sezione di Platypus? Una lettura sola, tenuta finché il file non cambia
-// (serve al feedback: le lezioni già scritte lì non si ripetono all'agente a inizio sessione)
-const sectionCache = new Map(); // cartella -> { sig, has }
-function hasSection(dir) {
+// La sezione di Platypus nel CLAUDE.md di quella cartella: il testo tra i due marcatori, '' se la sezione non c'è.
+// Una lettura sola, tenuta finché il file non cambia (serve al feedback: le lezioni già scritte lì non si ripetono
+// all'agente a inizio sessione). La sezione c'è con la stessa regola di planUpsert: un marcatore di apertura e uno di
+// chiusura, ognuno da solo sulla sua riga, in ordine. Un marcatore citato in mezzo a una riga, o uno solo, non basta:
+// altrimenti un repository spegnerebbe le lezioni di inizio sessione citandolo (2.18, SEC-MD-3)
+const MAX_SECTION = 64 * 1024;
+const sectionCache = new Map(); // percorso -> { sig, body }
+function sectionIn(text) {
+  const s = String(text || '');
+  const starts = [...s.matchAll(onLine(MARKERS.start))], ends = [...s.matchAll(onLine(MARKERS.end))];
+  if (starts.length !== 1 || ends.length !== 1 || count(s, MARKERS.start) !== 1 || count(s, MARKERS.end) !== 1) return '';
+  const a = starts[0].index + starts[0][0].length, b = ends[0].index;
+  return b < a ? '' : (s.slice(a, b).slice(0, MAX_SECTION) || '\n');
+}
+function sectionOf(dir) {
   try {
     const p = path.join(String(dir || ''), 'CLAUDE.md');
     const st = fs.statSync(p);
-    if (!st.isFile() || st.size > 2 * 1024 * 1024) return false;
+    if (!st.isFile() || st.size > 2 * 1024 * 1024) return '';
     const sig = st.mtimeMs + ':' + st.size, c = sectionCache.get(p);
-    if (c && c.sig === sig) return c.has;
-    const has = fs.readFileSync(p, 'utf8').includes(MARKERS.start);
+    if (c && c.sig === sig) return c.body;
+    const body = sectionIn(fs.readFileSync(p, 'utf8'));
     if (sectionCache.size > 200) sectionCache.clear();
-    sectionCache.set(p, { sig, has });
-    return has;
-  } catch { return false; }
+    sectionCache.set(p, { sig, body });
+    return body;
+  } catch { return ''; }
 }
+const hasSection = dir => !!sectionOf(dir);
 
-module.exports = { MARKERS, BACKUP_EXT, canWrite, planUpsert, upsertSection, hasSection };
+module.exports = { MARKERS, BACKUP_EXT, digestOf, canWrite, planUpsert, upsertSection, hasSection, sectionOf };

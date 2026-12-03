@@ -25,9 +25,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const interval = (cfg.interval || sc.interval || 5) * 1000;
 const result = { ok: false, scenario: cfg.name, seed: cfg.seed ?? null, versions: { node: process.versions.node }, phases: [], series: {} };
 
+const session = {}; // l'API vuole una sessione (SEC-HTTP-1): la dà il motore appena parte
 function get(p, onData) {
   return new Promise((res, rej) => {
-    const req = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: p }, r => {
+    const req = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: p, headers: session }, r => {
       let n = 0;
       r.on('data', c => { n += c.length; if (onData) onData(c); });
       r.on('end', () => res(n));
@@ -42,11 +43,12 @@ function get(p, onData) {
   const startEpoch = Date.now() - process.uptime() * 1000;
   const core = startCore({ includeCowork: false });
   await core.ready;
+  session['X-Platypus-Session'] = core.newSession();
   result.readyMs = Math.round(Date.now() - startEpoch);
   if (sc.demo) core.demo.start();
   // lo stream SSE, letto come lo legge la pagina: si contano byte e messaggi
   const sse = { bytes: 0, msgs: 0 };
-  const sreq = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: '/events' }, r => {
+  const sreq = http.get({ host: '127.0.0.1', port: Number(process.env.PLATYPUS_PORT), path: '/events', headers: session }, r => {
     r.on('data', c => { sse.bytes += c.length; const s = c.toString('latin1'); let i = -1; while ((i = s.indexOf('\n\n', i + 1)) >= 0) sse.msgs++; });
   });
   sreq.on('error', () => {});

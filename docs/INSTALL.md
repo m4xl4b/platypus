@@ -84,7 +84,7 @@ npm run hooks:install     # or: tray menu → Connect to Claude Code
 npm run hooks:uninstall
 ```
 
-The hooks are `curl` commands to `127.0.0.1:47800`, added to `~/.claude/settings.json`. Your settings stay intact, and a backup is saved in `settings.json.platypus-backup`. Without hooks the office still works from the transcripts, with a few seconds of delay and without answering permissions from the balloons.
+The hooks are `curl` commands to `https://127.0.0.1:47800`, added to `~/.claude/settings.json`. Each command checks that the listener is your own Platypus before it sends anything (`--pinnedpubkey`, the fingerprint of a key kept in the Platypus data folder) and reads a hook key from a file in that folder; if another program holds the port, `curl` stops and Claude Code goes on as usual. Hooks installed by an earlier version are rewritten once, the next time the office starts; Claude Code sessions already open keep the old ones until you reopen them, and until then the office follows them from the transcripts only. Your settings stay intact, and a backup is saved in `settings.json.platypus-backup`. Without hooks the office still works from the transcripts, with a few seconds of delay and without answering permissions from the balloons.
 
 ### Feedback to the agents
 
@@ -96,7 +96,7 @@ npm run hooks:status -- --feedback
 npm run hooks:uninstall -- --feedback
 ```
 
-- They are `http` hooks to `http://127.0.0.1:47800/platypus-hook/feedback` on `SessionStart`, `PreToolUse` (from 2.14, for the fear; also MCP tools), `PostToolUse`, `PostToolUseFailure`, `Stop` and `SubagentStop`, with a 3-second timeout. If you installed them with 2.13, OPT says they are from an earlier version: remove them and install them again, or the fear never reaches the agent. If your Claude Code is too old for `http` hooks, add `--curl` to install them as `curl` commands instead.
+- They are `curl` commands like the other hooks (from 2.18; before they were `http` hooks), to `https://127.0.0.1:47800/platypus-hook/feedback`, on `SessionStart`, `PreToolUse` (from 2.14, for the fear; also MCP tools), `PostToolUse`, `PostToolUseFailure`, `Stop` and `SubagentStop`, with a 3-second timeout. If you installed them with 2.13, OPT says they are from an earlier version: remove them and install them again, or the fear never reaches the agent.
 - Installing them changes nothing by itself: every feature in OPT → *Feedback to the agents* starts *off*. *Shadow* records what Platypus would have said without saying it; *on* says it. In this version three features stop at shadow. The three that can be turned on also have *experiment*: each session is assigned at random, half and half, to *on* or *shadow*, and the Book's FEEDBACK tab compares the two groups (with a 95% interval, and "not enough data" while there are fewer than 10 cases per group).
 - If Platypus is closed, or takes more than 300 ms to answer, Claude Code goes on as usual. Platypus never answers for you on a permission and never changes a tool's input or output.
 - To keep a project out of it: in its Book tick *Don't talk to this project's agents*.
@@ -193,7 +193,7 @@ One exception: when you use *Forget this project* in 2.13, the project is also r
 
 ## Special cases
 
-- **WSL**: on Windows the office also follows Claude Code inside *running* WSL distributions. Hooks inside WSL can't reach Windows' `127.0.0.1` unless WSL mirrored networking is on; without it, the office works from the transcripts. You can also run Platypus inside WSL (`./start.sh`, with WSLg).
+- **WSL**: on Windows the office also follows Claude Code inside *running* WSL distributions: for each one it reads the `.claude` folder of the distribution's default user only. The option "WSL: also follow the other Linux users, root included" (off by default) reads every user's folder. Hooks inside WSL can't reach Windows' `127.0.0.1` unless WSL mirrored networking is on; without it, the office works from the transcripts. You can also run Platypus inside WSL (`./start.sh`, with WSLg).
 - **More `.claude` folders**: OPT → *Other Claude Code folders*, or the `PLATYPUS_CLAUDE_DIRS` variable (separated by `;`).
 - **Cowork**: desktop-app Cowork sessions are found in the Claude app folder (on Windows `%APPDATA%\Claude\local-agent-mode-sessions`; the card shows the title chosen in the app, and sessions archived in the app are not followed). Cloud Cowork sessions (from phone or web) leave no files on your computer and can't be shown.
 - **Corporate proxy**: `npm config set proxy …` / `https-proxy …`, or `ELECTRON_MIRROR=<internal mirror> npm ci`. Browser mode downloads nothing.

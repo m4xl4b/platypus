@@ -3,7 +3,7 @@
 // Prova su una sessione vera di Claude Code (piano 2.11, docs/plans/2.11-real-check.md): quali risposte degli hook
 // arrivano davvero al modello. La lancia Max, non il loop: la sessione di prova usa il suo account.
 //
-//   node scripts/feedback-check.js [--curl] [--port 47811]
+//   node scripts/feedback-check.js [--port 47811]
 //
 // Prepara una cartella usa e getta con gli hook SOLO lì dentro (.claude/settings.json del progetto: il tuo
 // ~/.claude/settings.json non viene toccato) e avvia un Platypus di prova su un'altra porta, con dati temporanei e senza
@@ -15,10 +15,9 @@ const os = require('os');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const useCurl = args.includes('--curl');
 const pi = args.indexOf('--port');
 const port = (pi >= 0 && Number(args[pi + 1])) || 47811;
-const url = `http://127.0.0.1:${port}/platypus-hook/feedback`;
+const url = `https://127.0.0.1:${port}/platypus-hook/feedback`;
 
 const root = path.join(os.tmpdir(), 'platypus-feedback-check');
 const proj = path.join(root, 'project'), data = path.join(root, 'data');
@@ -26,11 +25,9 @@ fs.rmSync(root, { recursive: true, force: true });
 fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
 fs.mkdirSync(path.join(data, 'claude', 'projects'), { recursive: true });
 
-// gli hook della cartella di prova: http (quelli che userà la 2.11) oppure, con --curl, il comando degli hook di oggi
-const curl = process.platform === 'win32' ? 'curl.exe' : 'curl';
-const hook = useCurl
-  ? { type: 'command', command: `${curl} -s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" ${url}`, timeout: 3 }
-  : { type: 'http', url, timeout: 3 };
+// gli hook della cartella di prova: lo stesso comando che scrive l'installazione (curl su TLS con l'impronta della
+// chiave del motore di prova, SEC-HOOK-1), preso dall'anteprima
+const hook = JSON.parse(require(path.join(__dirname, '..', 'src', 'core', 'hooks')).feedbackPreview({ port, dir: data }).text).hooks.Stop[0].hooks[0];
 const tools = { matcher: '*', hooks: [hook] }, plain = { hooks: [hook] };
 const settings = { hooks: { SessionStart: [plain], PreToolUse: [tools], PostToolUse: [tools], PostToolUseFailure: [tools], Stop: [plain] } };
 fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), JSON.stringify(settings, null, 2) + '\n');
@@ -45,7 +42,7 @@ const core = startCore({ port, base: path.join(data, 'claude'), includeCowork: f
 core.ready.then(() => {
   console.log(`
 Platypus feedback check · listening on ${url}
-Hooks: ${useCurl ? 'command (curl)' : 'http'}, only inside the test folder.
+Hooks: command (curl, pinned TLS), only inside the test folder.
 
 1. Open another terminal in this folder (or open it in the Claude desktop app):
      ${proj}

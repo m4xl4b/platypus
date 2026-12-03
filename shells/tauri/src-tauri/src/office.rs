@@ -38,6 +38,7 @@ const PAGE_COMMANDS: &[&str] = &[
     "set_counts",
     "set_widget",
     "office_power",
+    "office_session",
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -175,6 +176,27 @@ impl Shell {
     pub fn origin(&self) -> String {
         format!("http://127.0.0.1:{}", self.port())
     }
+    /// An address of the office with a new session (SEC-HTTP-1), like `officeUrl` in src/main.js: for the window.
+    /// Without a session the page says it is locked.
+    pub fn office_url(&self, path: &str) -> String {
+        match crate::engine::new_session(self.port()) {
+            Some(s) => format!("{}{path}#s={s}", self.origin()),
+            None => format!("{}{path}", self.origin()),
+        }
+    }
+    /// An address of the office for the browser, like `browserUrl` in src/main.js. It goes through the system opener,
+    /// where other users may read it (process arguments on Linux and macOS): it carries a ticket that is valid once
+    /// and for 30 seconds, which the page trades for its session, never the session itself.
+    pub fn browser_url(&self, path: &str) -> String {
+        let ticket = crate::engine::post(self.port(), "/api/ticket", "{}")
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("ticket").and_then(|t| t.as_str()).map(str::to_string))
+            .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_hexdigit()));
+        match ticket {
+            Some(t) => format!("{}{path}#t={t}", self.origin()),
+            None => format!("{}{path}", self.origin()),
+        }
+    }
 }
 
 /// The language of the few messages the shell writes by itself before the engine runs: the office option
@@ -234,6 +256,7 @@ fn init_script(origin: &str) -> String {
     setCounts: function (c) {{ c = c || {{}}; call('set_counts', {{ sessions: num(c.sessions), agents: num(c.agents), busy: num(c.busy), waiting: num(c.waiting) }}); }},
     setWidget: function (on) {{ call('set_widget', {{ on: !!on }}); }},
     getPower: function () {{ return call('office_power').then(power, function () {{ return power(null); }}); }},
+    session: function () {{ return call('office_session').then(function (s) {{ return String(s || ''); }}, function () {{ return ''; }}); }},
     onGoto: function (cb) {{ cbs.goto.push(function (sid) {{ cb(String(sid)); }}); }}
   }}) }});
 }})();"#,
@@ -266,7 +289,8 @@ pub fn open_window(app: &AppHandle) -> tauri::Result<()> {
     }
     app.add_capability(cap)?;
 
-    let url: Url = format!("{origin}/").parse().expect("valid url");
+    // the page gets its session in the address, after # (SEC-HTTP-1): renderer/session.js reads it and removes it
+    let url: Url = shell.office_url("/").parse().expect("valid url");
     let opener = app.clone();
     let opener2 = app.clone();
     let mut b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
@@ -532,6 +556,14 @@ fn battery_from(ac_line_status: u8, battery_flag: u8) -> Option<bool> {
         1 => Some(false),
         _ => None,
     }
+}
+
+/// A new session for the page, when the engine refuses the one it has (renderer/session.js). Like the other
+/// commands it is reachable only from the office's own origin in our window (the capability in `open_window`).
+/// It talks to the engine, so it runs off the main thread.
+#[tauri::command(async)]
+pub fn office_session(app: AppHandle) -> String {
+    crate::engine::new_session(app.state::<Shell>().port()).unwrap_or_default()
 }
 
 /// Automatic checks only: the snapshot script sends back what it found (see `snapshot`). The page gets
