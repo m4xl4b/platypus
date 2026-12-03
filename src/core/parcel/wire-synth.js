@@ -41,7 +41,11 @@ function toMessages(objs) {
       const c = o.message.content;
       if (o.isCompactSummary) user([{ type: 'text', text: SUMMARY + (typeof c === 'string' ? c : '') }]);
       else user(typeof c === 'string' ? [{ type: 'text', text: c }] : c);
-    } else if (o.type === 'attachment' && Array.isArray(o.rendered)) user([{ type: 'text', text: renderAttachment(o) }]);
+    } else if (o.type === 'attachment' && Array.isArray(o.rendered) && o.renderedRole === 'user') {
+      // un allegato con ruolo user (la memoria, un file) parte dentro il messaggio user, con il suo testo (sessioni vere:
+      // dentro i blob); quelli con ruolo system non sono nei messaggi della richiesta
+      user(o.rendered.map(x => ({ type: 'text', text: x && typeof x.content === 'string' ? x.content : '' })));
+    }
   }
   return msgs.map(m => ({ role: m.role, content: m.content }));
 }
@@ -71,14 +75,13 @@ function makeShape(fixed, { servers = { github: 6, linear: 3 }, builtins = ['Bas
 //   prev         { id, hashes }: la richiesta da cui parte la prima (una ripresa); null = da zero
 //   prefix       messaggi che precedono la catena del file (il contesto del capo per un fork, la sessione ripresa)
 //   skipIds      i message.id copiati (la riga copiata di un fork): non sono chiamate
-//   link         'order' (id propri, la richiesta subito prima della chiamata) | 'requestId' (id = requestId)
-//   cc           'object' | 'array' (la forma di cacheControl)
-//   drop         Set degli indici di chiamata i cui blob nuovi non si scrivono da nessuna parte (hash che mancano)
+//   drop         Set degli indici di chiamata i cui messaggi nuovi si perdono: il loro hash (da lì in poi) non si trova
+//                né tra i blob né tra le righe (come gli hash che le sessioni vere non spiegano ancora)
 //   idPrefix     prefisso degli id delle richieste
 //   scratch      cartella (esistente) per il file di lavoro della scansione; senza, quella temporanea del sistema
 // Restituisce { lines, requests: [{ id, callId, hashes, msgs }], dropped: Set }
 function addWire(lines, opts = {}) {
-  const { shape, written = new Set(), prefix = [], skipIds = null, link = 'order', cc = 'object', drop = new Set(), idPrefix = 'areq_' } = opts;
+  const { shape, written = new Set(), prefix = [], skipIds = null, drop = new Set(), idPrefix = 'areq_' } = opts;
   let prev = opts.prev || null;
   const tmp = fs.mkdtempSync(path.join(opts.scratch || os.tmpdir(), 'platypus-wire-make-'));
   let S;
@@ -89,30 +92,51 @@ function addWire(lines, opts = {}) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   const byUuid = new Map(lines.filter(l => l.uuid).map(l => [l.uuid, l]));
   const at = new Map(lines.map((l, i) => [l.uuid, i]));
+  // i messaggi che il transcript ha già come righe (user; assistant per message.id; user di fila uniti) non hanno un
+  // blob (come in Claude Code 2.1.3xx): i loro hash, calcolati come li cerca wire.js, entrano in `written` (condiviso:
+  // un fork li trova nel file del capo)
+  {
+    const col = require('./wire').collector('', { kind: 'lines', lines: true });
+    let off = 0;
+    for (const l of lines) { const b = Buffer.byteLength(JSON.stringify(l)); col.feed(l, off, b); off += b + 1; }
+    col.done();
+    for (const h of col.ix.msgs.keys()) written.add(h);
+  }
   const before = new Map(); // indice della riga → righe da mettere prima
-  const requests = [], dropped = new Set();
+  const requests = [], dropped = new Set(), lost = new Map();
   let n = 0;
   S.calls.forEach((c, k) => {
     const objs = C.chainOf(S, c).map(li => byUuid.get(S.lines[li].u));
     const msgs = prefix.concat(toMessages(objs));
-    const hashes = msgs.map(hashOf);
+    // un messaggio perso (drop): da quella chiamata il suo hash non si trova da nessuna parte, finché resta nel contesto
+    let hashes = msgs.map(m => msgHash(m.role, m.content)).map(h => lost.get(h) || h);
     let keep = 0;
     if (prev) while (keep < prev.hashes.length && keep < hashes.length && prev.hashes[keep] === hashes[keep]) keep++;
+    if (drop.has(k)) {
+      for (let i = keep; i < hashes.length; i++) { const h2 = msgHash('lost', [{ type: 'text', text: hashes[i] }]); lost.set(hashes[i], h2); dropped.add(h2); hashes[i] = h2; }
+    }
     const base = prev && keep > 0 ? prev.id : null;
     const tail = hashes.slice(base ? keep : 0);
     const first = lines[at.get(S.lines[c.first].u)];
     const out = [];
     if (!written.has(shape.shapeHash)) { written.add(shape.shapeHash); out.push({ type: 'api-request-shape', shapeHash: shape.shapeHash, shape: shape.shape, timestamp: first.timestamp, sessionId: first.sessionId }); }
     tail.forEach((h, i) => {
-      if (written.has(h)) return;
-      if (drop.has(k)) { dropped.add(h); return; }
+      if (written.has(h) || dropped.has(h)) return;
       written.add(h);
-      out.push({ type: 'api-request-blob', hash: h, message: msgs[(base ? keep : 0) + i], timestamp: first.timestamp, sessionId: first.sessionId });
+      out.push({ type: 'api-request-blob', hash: h, message: msgs[(base ? keep : 0) + i], sessionId: first.sessionId });
     });
-    const id = link === 'requestId' ? first.requestId : idPrefix + String(++n).padStart(4, '0');
-    const last = hashes.length - 1;
-    const cacheControl = cc === 'array' ? [last] : { ttl: '5m', breakpoints: [{ at: 'tools' }, { at: 'system' }, { at: 'messages', index: last }] };
-    out.push({ type: 'api-request', id, base, keep: base ? keep : 0, tail, shapeHash: shape.shapeHash, params: { model: first.message.model, max_tokens: 32000, stream: true }, cacheControl, timestamp: first.timestamp, sessionId: first.sessionId });
+    // l'id: un uuid senza legame con la chiamata (come nelle sessioni vere: si collega per ordine)
+    const id = uuidOf(idPrefix + (++n));
+    const last = msgs.length - 1, lastBlock = last >= 0 ? Math.max(0, msgs[last].content.length - 1) : 0;
+    const cacheControl = [
+      { path: 'system.0', value: { type: 'ephemeral', ttl: '1h' } },
+      { path: 'system.1', value: { type: 'ephemeral', ttl: '1h', scope: 'global' } },
+      { path: 'messages.' + last + '.content.' + lastBlock, value: { type: 'ephemeral' } },
+    ];
+    const req = { type: 'api-request', id };
+    if (base) req.base = base; // senza base, la chiave manca (da zero)
+    Object.assign(req, { keep: base ? keep : 0, tail, shapeHash: shape.shapeHash, params: { model: first.message.model, max_tokens: 32000 }, cacheControl, requestDigest: hashOf(hashes.join(',')), thread: 'main', querySource: 'synthetic', version: 1, echoWireToolInputs: false, timestamp: first.timestamp, sessionId: first.sessionId });
+    out.push(req);
     const i = at.get(first.uuid);
     before.set(i, (before.get(i) || []).concat(out));
     requests.push({ id, callId: first.message.id, hashes, msgs, base, keep });
@@ -122,5 +146,11 @@ function addWire(lines, opts = {}) {
   lines.forEach((l, i) => { if (before.has(i)) result.push(...before.get(i)); result.push(l); });
   return { lines: result, requests, dropped };
 }
+const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
+const blocksOf = c => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []);
+// l'hash di un messaggio come Claude Code: sha256 del JSON a chiavi ordinate di { role, content }
+function msgHash(role, content) { return crypto.createHash('sha256').update(JSON.stringify(sortKeys({ role, content }))).digest('hex'); }
+// un uuid deterministico da un nome (le fixture si rigenerano uguali)
+function uuidOf(name) { const h = crypto.createHash('sha256').update(name).digest('hex'); return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32); }
 
-module.exports = { addWire, makeShape, toMessages, renderAttachment, hashOf, SUMMARY };
+module.exports = { addWire, makeShape, toMessages, renderAttachment, hashOf, msgHash, uuidOf, SUMMARY };

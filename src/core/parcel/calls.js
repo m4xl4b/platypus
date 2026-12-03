@@ -604,4 +604,4 @@ function textOf(file, S, bix) {
   return null;
 }
 
-module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS };
+module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT };

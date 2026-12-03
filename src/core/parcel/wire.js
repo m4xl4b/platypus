@@ -15,6 +15,13 @@
 // sottoagenti della stessa sessione, nelle altre sessioni del progetto (una ripresa, un blob scritto una volta per
 // progetto). Ogni file si indicizza solo quando serve (pigro), una volta, entro un tetto di byte.
 //
+// Confermato sulla struttura vera (2.19.1, con il permesso di Max, solo forme e conteggi): l'hash di un messaggio è
+// sha256 del JSON a chiavi ordinate di { role, content } (un contenuto testo come [{ type: 'text', text }]); base è
+// l'id di un'api-request precedente e keep è la sua lunghezza; senza base, keep 0 (da zero); id è un uuid senza legame
+// con la chiamata (si collega per ordine); cacheControl è [{ path: 'system.N' | 'messages.N.content.N', value }].
+// Un messaggio che c'è già nel transcript come riga (user; le righe di un assistant con lo stesso message.id; le righe
+// user di fila fra due assistant, unite, senza gli allegati) non ha un blob: si trova calcolando l'hash delle righe (msgs), una volta, quando la vista apre una chiamata.
+//
 // Limitato e riservato: degli indici si tengono solo posizioni nel file (offset, lunghezza), gli hash e le richieste;
 // il testo di un messaggio si rilegge dal file quando serve e se ne tengono solo i caratteri per categoria (numeri),
 // per hash, con un tetto (LRU). Nessun testo resta in memoria, niente va nello storico.
@@ -28,6 +35,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { lineAt } = require('./reader');
 const tk = require('./tokens');
 
@@ -40,9 +48,11 @@ const MAX_INDEX = 500000;               // posizioni (blob, forme, richieste) pe
 const MAX_SUMMARIES = 50000;            // riassunti numerici di messaggi tenuti (LRU), per sessione
 const MAX_SOURCES = 8;                  // file cercati oltre al proprio (ci si ferma al primo che ha l'hash)
 const MAX_SOURCE_BYTES = 128 * 1024 * 1024; // byte nuovi letti dagli altri file per richiesta (gli indici già fatti non contano)
+const LOCAL_BYTES = 4 * 1024 * 1024;   // righe del file proprio indicizzate per richiesta del riepilogo (~30 ms)
 const SRC_CACHE = 16;                   // indici di altri file tenuti (SourceCache), aggiornati solo nella parte aggiunta
 const HEAD = 2048;                      // i primi byte di una riga, dove stanno il tipo e l'hash
 const MEMO = 64;
+const MAX_RUN = 200;                    // righe user di fila unite in un messaggio, al massimo
 const MAX_NEG = 100000;                 // hash cercati senza trovarli, tenuti (negative cache)                        // liste di hash ricostruite tenute (le chiamate di fila si appoggiano alla precedente)
 const BLOCK_OVERHEAD = 4;               // come calls.js
 const IMAGE_TOKENS = 1500;              // come calls.js
@@ -137,8 +147,19 @@ function sig(v, d = 0) {
 
 // raccoglie le righe api-request* (e, nel file proprio, le chiamate dell'assistente per collegarle alle richieste).
 // Si può nutrire riga per riga da un'altra passata (calls.scan): feed(o, off, bytes); poi done()
-function collector(file, { kind = 'own', budget = null } = {}) {
-  const ix = { file, kind, blobs: new Map(), reqs: new Map(), shapes: new Map(), order: [], fork: null, types: {}, byCall: new Map(), calls: [], truncated: false };
+// lines: anche gli hash dei messaggi del transcript (righe user; righe assistant unite per message.id), con le loro
+// posizioni: { role, parts: [[offset, byte], …] }. Il testo serve solo per l'hash, non si tiene
+function collector(file, { kind = 'own', budget = null, lines = false } = {}) {
+  const ix = { file, kind, blobs: new Map(), msgs: new Map(), cats: new Map(), reqs: new Map(), shapes: new Map(), order: [], fork: null, types: {}, byCall: new Map(), calls: [], truncated: false };
+  let cur = null; // l'assistant in corso: { id, parts, blocks } (blocks null dopo done: si rileggono dalle parti)
+  // le righe user di fila fra due assistant, unite in un messaggio solo (gli allegati restano fuori): confermato sulle
+  // sessioni vere, spiega tutti gli hash che non sono un blob né una riga sola. Ogni prefisso di 2+ righe ha il suo hash,
+  // da un solo sha256 che cresce con la corsa (lineare, non quadratico; il testo non si tiene), fino a MAX_RUN righe
+  let urun = null; // { parts, h: lo sha256 di '{"content":[' + i blocchi finora, n: i blocchi }
+  const putCat = (text, cat) => { for (const [, f] of fpsOf(text)) if (!ix.cats.has(f) && room()) { ix.cats.set(f, cat); take(); } };
+  const putHash = (role, h, parts) => { if (!room()) return; if (!ix.msgs.has(h)) { ix.msgs.set(h, { role, parts: parts.slice(0, 2000) }); take(); } };
+  const putMsg = (role, content, parts) => putHash(role, msgHash(role, content), parts);
+  const endAsst = () => { if (cur && cur.blocks) putMsg('assistant', cur.blocks, cur.parts); cur = null; };
   const bud = budget || { entries: 0 };
   const room = () => bud.entries < MAX_INDEX;
   const take = () => { bud.entries++; };
@@ -173,6 +194,40 @@ function collector(file, { kind = 'own', budget = null } = {}) {
         return;
       }
       if (t === 'fork-context-ref') { ix.fork = { parentSessionId: str(o.parentSessionId) }; return; }
+      // le impronte dei testi che il transcript sa classificare: gli allegati (con il loro tipo), le righe meta e il
+      // riassunto. Servono a dare la categoria della 2.19 ai blocchi dei messaggi inviati (un allegato dentro un blob)
+      if (lines && t === 'attachment' && Array.isArray(o.rendered)) {
+        const at = o.attachment && typeof o.attachment === 'object' ? String(o.attachment.type || '') : '';
+        const texts = o.rendered.map(x => (x && typeof x.content === 'string' ? x.content : textOfContent(x && x.content)));
+        for (const tx of [...texts, texts.join('\n')]) putCat(tx, attachCat(at, tx));
+        return;
+      }
+      if (lines && t === 'user' && o.message && (o.isCompactSummary || o.isMeta)) {
+        for (const b of blocksOf(o.message.content)) if (b && b.type === 'text') putCat(b.text, o.isCompactSummary ? 'summary' : C().PLATYPUS_SIG.test(b.text || '') ? 'platypus' : 'reminders');
+      }
+      if (lines && (t === 'user' || t === 'assistant') && o.message && typeof o.message === 'object') {
+        if (t === 'user') {
+          endAsst();
+          const b = blocksOf(o.message.content);
+          putMsg('user', b, [[off, bytes]]);
+          if (!urun) urun = { parts: [], h: crypto.createHash('sha256').update('{"content":['), n: 0 };
+          if (urun.parts.length < MAX_RUN) {
+            // la stessa serializzazione di msgHash: {"content":[…blocchi a chiavi ordinate…],"role":"user"}
+            for (const x of b) urun.h.update((urun.n++ ? ',' : '') + JSON.stringify(sortKeys(x)));
+            urun.parts.push([off, bytes]);
+            if (urun.parts.length >= 2) putHash('user', urun.h.copy().update('],"role":"user"}').digest('hex'), urun.parts);
+          }
+        }
+        else {
+          const id = str(o.message.id) || str(o.requestId) || '#' + off;
+          urun = null;
+          if (cur && cur.id !== id) endAsst();
+          if (!cur) cur = { id, parts: [], blocks: [] };
+          if (!cur.blocks) cur.blocks = reread(file, cur.parts); // un file che cresce: il messaggio continua
+          cur.parts.push([off, bytes]);
+          cur.blocks.push(...blocksOf(o.message.content));
+        }
+      }
       if (t !== 'assistant' || ix.kind !== 'own') return;
       const m = o.message && typeof o.message === 'object' ? o.message : null;
       if (!m || /synthetic/i.test(String(m.model || '')) || o.isApiErrorMessage) return;
@@ -192,6 +247,8 @@ function collector(file, { kind = 'own', budget = null } = {}) {
       }
     },
     done() {
+      // l'ultimo assistant: il suo hash com'è ora; se il file cresce e il messaggio continua, si rifà
+      if (cur && cur.blocks) { putMsg('assistant', cur.blocks, cur.parts); cur.blocks = null; }
       if (ix.kind !== 'own') return ix;
       // il collegamento per id vale più di quello per posizione
       const byId = new Map();
@@ -219,7 +276,36 @@ function indexFile(file, { kind = 'own', budget = null, maxFile = MAX_FILE } = {
   ix.size = res.size; ix.truncated = res.truncated;
   return ix;
 }
-const markersOf = kind => (kind === 'own' ? ['"api-request', '"assistant"', '"fork-context-ref"'] : ['"api-request']);
+const markersOf = (kind, lines = false) => (kind === 'own' ? ['"api-request', '"assistant"', '"fork-context-ref"'] : kind === 'own-lines' ? ['"user"', '"assistant"', '"attachment"'] : lines ? ['"api-request', '"user"', '"assistant"', '"attachment"'] : ['"api-request']);
+// l'impronta di un testo, normalizzato (senza spazi ai bordi né <system-reminder> intorno): intero, e i primi e gli
+// ultimi 64 caratteri (un allegato può arrivare dentro un blocco con altro testo intorno). Solo hash, mai il testo
+const normText = t => String(t || '').trim().replace(/^<system-reminder>\s*/, '').replace(/\s*<\/system-reminder>$/, '').trim();
+const fpOf = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 32);
+function fpsOf(text) {
+  const s = normText(text);
+  if (s.length < 16) return [];
+  const out = [['full', fpOf('F' + s)]];
+  if (s.length > 64) out.push(['head', fpOf('H' + s.slice(0, 64))], ['tail', fpOf('T' + s.slice(-64))]);
+  return out;
+}
+// la categoria della 2.19 di un allegato (calls.js, ATTACH_CAT)
+function attachCat(type, text) {
+  const c = C();
+  let cat = c.ATTACH_CAT[type] || 'reminders';
+  if ((cat === 'hook-context' || cat === 'reminders') && c.PLATYPUS_SIG.test(text || '')) cat = 'platypus';
+  if (cat === 'your-prompt' && String(text || '').includes('<task-notification')) cat = 'reminders';
+  return cat;
+}
+const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
+const blocksOf = c => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []);
+// l'hash di un messaggio come lo scrive Claude Code (confermato sui blob veri)
+function msgHash(role, content) { return crypto.createHash('sha256').update(JSON.stringify(sortKeys({ role, content }))).digest('hex'); }
+// i blocchi di un messaggio, riletti dalle sue righe
+function reread(file, parts) {
+  const out = [];
+  for (const [off, bytes] of parts) { const o = lineAt(file, off, bytes); if (o && o.message) out.push(...blocksOf(o.message.content)); }
+  return out;
+}
 
 // gli indici degli altri file, fuori da Wire: per file, con dimensione, data e i primi byte. Un file che è solo
 // cresciuto (i primi byte sono gli stessi) si legge dal punto in cui ci si era fermati; uno cambiato si rifà.
@@ -227,6 +313,8 @@ class SourceCache {
   constructor(max = SRC_CACHE) { this.max = max; this.map = new Map(); }
   // { ix, read, partial } (read: i byte letti ora; partial: il file è letto solo in parte, entro maxBytes, e la
   // prossima volta si continua da lì); null se non si apre
+  // solo quello che c'è già, senza leggere (il riepilogo): l'indice com'è, anche se il file è cresciuto
+  peek(file, kind) { const e = this.map.get(kind + '|' + file); return e ? e.col.ix : null; }
   index(file, kind, { maxBytes = Infinity } = {}) {
     let st;
     try { st = fs.statSync(file); } catch { return null; }
@@ -238,8 +326,9 @@ class SourceCache {
     const from = e ? e.end : 0;
     const need = Math.min(st.size - from, MAX_FILE);
     if (need > 0 && !(maxBytes > 0)) return { ix: e ? e.col.ix : null, read: 0, partial: true };
-    const col = e ? e.col : collector(file, { kind, budget: { entries: 0 } });
-    const res = scanRaw(file, markersOf(kind), col.feed, { from, head: true, limit: need > maxBytes ? maxBytes : 0 });
+    // gli altri file e il proprio (own-lines): anche gli hash delle righe dei messaggi
+    const col = e ? e.col : collector(file, { kind, budget: { entries: 0 }, lines: true });
+    const res = scanRaw(file, markersOf(kind, true), col.feed, { from, head: true, limit: need > maxBytes ? maxBytes : 0 });
     if (!res) return null;
     col.done();
     col.ix.size = res.size; col.ix.truncated = col.ix.truncated || res.truncated;
@@ -313,7 +402,8 @@ function safeJson(v) { try { return JSON.stringify(v ?? '') || ''; } catch { ret
 
 // il riassunto numerico di un messaggio: per blocco la categoria (provvisoria per i risultati: lo strumento si sa solo
 // dentro la richiesta), i caratteri per tipo, le immagini, gli id per collegare chiamate e risultati. Niente testo.
-function summarise(message) {
+// catOf(impronta) → categoria: per i testi che il transcript sa classificare (allegati, righe meta, riassunto)
+function summarise(message, catOf = null) {
   if (!message || typeof message !== 'object') return null;
   const role = message.role === 'assistant' ? 'assistant' : 'user';
   const content = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : Array.isArray(message.content) ? message.content : [];
@@ -329,7 +419,11 @@ function summarise(message) {
     if (bl.type === 'tool_result') {
       const imgs = Array.isArray(bl.content) ? bl.content.filter(x => x && (x.type === 'image' || x.type === 'document')).length : 0;
       blocks.push({ cat: 'tool-results', chars: tk.charsOf(textOfContent(bl.content)), img: imgs, tuid: str(bl.tool_use_id) });
-    } else if (bl.type === 'text') blocks.push({ cat: wireTextCat(bl.text), chars: tk.charsOf(bl.text) });
+    } else if (bl.type === 'text') {
+      let cat = null, by = null;
+      if (catOf) for (const [k, f] of fpsOf(bl.text)) { const c = catOf(f); if (c) { cat = c; by = k; break; } }
+      blocks.push({ cat: cat || wireTextCat(bl.text), chars: tk.charsOf(bl.text), ...(by ? { by } : {}) });
+    }
     else if (bl.type === 'image' || bl.type === 'document') blocks.push({ cat: 'your-prompt', chars: {}, img: 1 });
   }
   return { role, blocks };
@@ -345,6 +439,15 @@ function breakpointsOf(cc, hashes = []) {
     if (typeof x === 'number' && Number.isInteger(x)) { list.push({ at, index: x, block: null, ttl: null }); return true; }
     if (x === true) { list.push({ at, index: null, block: null, ttl: null }); return true; }
     if (!x || typeof x !== 'object') return false;
+    // la forma vera (2.19.1): { path: 'system.N' | 'tools.N' | 'messages.N.content.M', value: { type, ttl?, scope? } }
+    if (x.path !== undefined) {
+      const p = Array.isArray(x.path) ? x.path.join('.') : String(x.path);
+      const m = /^(system|tools|messages)\.(\d+)(?:\.content\.(\d+))?$/.exec(p);
+      if (!m) return false;
+      const v = x.value && typeof x.value === 'object' ? x.value : {};
+      list.push({ at: m[1], index: Number(m[2]), block: m[3] != null ? Number(m[3]) : null, ttl: typeof v.ttl === 'string' ? v.ttl : null });
+      return true;
+    }
     const where = typeof x.at === 'string' ? x.at : typeof x.where === 'string' ? x.where : typeof x.kind === 'string' ? x.kind : at;
     let index = [x.index, x.messageIndex, x.message, x.msg, x.i].find(v => Number.isInteger(v));
     if (index === undefined && typeof x.hash === 'string') { const i = hashes.lastIndexOf(x.hash); if (i >= 0) index = i; }
@@ -427,9 +530,25 @@ class Wire {
     return this;
   }
   cand(i) {
-    if (i > 0 && this.local) return null;
     if (i === 1 && this.cands.length === 1 && !this.srcDone) {
       this.srcDone = true;
+      // primo: le righe del file proprio (i messaggi che non hanno un blob perché sono già nel transcript)
+      this.cands.push({ file: this.file, kind: 'own-lines', ix: undefined });
+    }
+    if (this.local) {
+      // il riepilogo: solo il file proprio. Le sue righe si indicizzano poco per volta (LOCAL_BYTES per richiesta, solo
+      // la parte nuova di un file che cresce): intanto vale la parte già letta
+      if (i !== 1) return null;
+      const c = this.cands[1];
+      if (c.ix === undefined || c.req !== this.reqNo) {
+        const r = this.srcCache.index(this.file, 'own-lines', { maxBytes: LOCAL_BYTES });
+        c.ix = r ? r.ix : null; c.req = this.reqNo;
+        if (r) { this.bytes += r.read; if (r.partial) this.capped = true; }
+      }
+      return c;
+    }
+    if (i === 2 && this.cands.length === 2 && !this.srcMore) {
+      this.srcMore = true;
       const list = this.srcList || sourcesFor(this.file, { forkParent: this.own.fork && this.own.fork.parentSessionId });
       for (const s of list.slice(0, MAX_SOURCES)) this.cands.push({ file: s.file, kind: s.kind || 'session', ix: undefined });
     }
@@ -450,17 +569,24 @@ class Wire {
     }
     return c;
   }
+  // dove sta un messaggio: un blob, o le righe di un transcript (own-lines, o gli altri file)
+  // (un file alla volta, i blob e le righe insieme: ci si ferma al primo file che ha il messaggio)
+  where(h) { return this.find(['blobs', 'msgs'], h); }
   find(map, key) {
-    if (this.own[map].has(key)) return { i: 0, kind: 'own', file: this.file, v: this.own[map].get(key) };
-    if (this.local) return null;
-    const nk = map + ':' + key;
+    const maps = Array.isArray(map) ? map : [map];
+    const look = (ix, i, kind, file) => { if (!ix) return null; for (const m of maps) if (ix[m] && ix[m].has(key)) return { i, kind, file, map: m, v: ix[m].get(key) }; return null; };
+    const mine = look(this.own, 0, 'own', this.file);
+    if (mine) return mine;
+    if (this.local) { const c = this.cand(1); return c ? look(c.ix, 1, c.kind, c.file) : null; }
+    const nk = maps.join('+') + ':' + key;
     if (this.neg.has(nk) && this.neg.get(nk) === this.signature()) return null;
-    this.searched = (this.searched || 0) + 1; // ricerche negli altri file (per le prove)
     for (let i = 1; ; i++) {
       const c = this.cand(i);
       if (!c) break;
-      if (c.ix && c.ix[map].has(key)) return { i, kind: c.kind, file: c.file, v: c.ix[map].get(key) };
+      const hit = look(c.ix, i, c.kind, c.file);
+      if (hit) return hit;
     }
+    this.searched = (this.searched || 0) + 1; // ricerche in tutti i file finite senza trovare (per le prove)
     // cercato dappertutto senza tetti: non c'è, finché i file non cambiano
     if (!this.capped) { if (this.neg.size > MAX_NEG) this.neg.clear(); this.neg.set(nk, this.signature()); }
     return null;
@@ -469,6 +595,7 @@ class Wire {
   signature() {
     if (this.sig != null) return this.sig;
     this.cand(1);
+    this.cand(2);
     this.sig = this.cands.slice(1).map(c => { try { const st = fs.statSync(c.file); return st.size + ':' + st.mtimeMs; } catch { return '-'; } }).join('|');
     return this.sig;
   }
@@ -505,12 +632,16 @@ class Wire {
   summary(h) {
     const hit = this.sums.get(h);
     if (hit) { this.sums.delete(h); this.sums.set(h, hit); return hit; }
-    const f = this.find('blobs', h);
+    const f = this.where(h);
     if (!f) return null;
+    if (f.map === 'msgs') return this.keepSum(h, { type: 'api-request-blob', message: { role: f.v.role, content: reread(f.file, f.v.parts) } });
     return this.keepSum(h, lineAt(f.file, f.v[0], f.v[1]));
   }
+  // la categoria di un'impronta, negli indici già letti (il proprio, le sue righe, gli altri file aperti)
+  catOf(f) { for (const c of this.cands) if (c.ix && c.ix.cats && c.ix.cats.has(f)) return c.ix.cats.get(f); return null; }
   keepSum(h, o) {
-    const s = o && o.type === 'api-request-blob' ? summarise(o.message) : null;
+    if (!this.local) this.cand(1); // le impronte del file proprio prima di classificare
+    const s = o && o.type === 'api-request-blob' ? summarise(o.message, f => this.catOf(f)) : null;
     if (!s) return null;
     this.sums.set(h, s);
     while (this.sums.size > this.maxSummaries) this.sums.delete(this.sums.keys().next().value);
@@ -523,8 +654,9 @@ class Wire {
     for (const h of hashes) {
       if (!room) break;
       if (this.sums.has(h)) continue;
-      const f = this.find('blobs', h);
+      const f = this.where(h);
       if (!f) continue;
+      if (f.map === 'msgs') { this.summary(h); room--; continue; }
       const l = byFile.get(f.file) || [];
       if (!l.length) byFile.set(f.file, l);
       l.push([h, f.v[0], f.v[1]]); room--;
@@ -574,7 +706,7 @@ class Wire {
     const why = r => (this.capped ? 'too-big' : this.local ? 'elsewhere' : r);
     if (!res.hashes) return { exact: false, reason: why('missing-base'), link: link.link };
     let missing = 0;
-    for (const h of res.hashes) if (!this.find('blobs', h)) missing++;
+    for (const h of res.hashes) if (!this.where(h)) missing++;
     const shapeOk = !req.shapeHash || !!this.find('shapes', req.shapeHash);
     const exact = !missing && shapeOk && !!req.shapeHash;
     return { exact, reason: exact ? null : why(missing ? 'missing-messages' : 'missing-shape'), missing, messages: res.hashes.length, link: link.link };
@@ -618,7 +750,7 @@ class Wire {
         let tool = '';
         if (b.cat === 'tool-results') { tool = toolOf.get(b.tuid) || '?'; tools[tool] = (tools[tool] || 0) + t; }
         else if (b.cat === 'tool-calls') tool = b.tool || '';
-        if (list) list.push({ msg: mi, bi, role: m.role, cat: b.cat, tool, id: b.id || b.tuid || null, chars: n, images: b.img || 0, tokens: t });
+        if (list) list.push({ msg: mi, bi, role: m.role, cat: b.cat, by: b.by || null, tool, id: b.id || b.tuid || null, chars: n, images: b.img || 0, tokens: t });
       });
       upTo.push(pos);
     });
@@ -689,14 +821,14 @@ class Wire {
 
   // ---------------------------------------------------------------- dove stanno gli hash (solo numeri)
   locate() {
-    const byKind = () => ({ own: 0, parent: 0, sibling: 0, child: 0, session: 0 });
+    const byKind = () => ({ own: 0, 'own-lines': 0, parent: 0, sibling: 0, child: 0, session: 0 });
     const tail = { hashes: 0, missing: 0, byKind: byKind() }, base = { refs: 0, missing: 0, byKind: byKind() }, shape = { refs: 0, missing: 0, byKind: byKind() };
     const seen = new Set(), seenShape = new Set();
     for (const r of this.own.reqs.values()) {
       for (const h of r.tail) {
         if (seen.has(h)) continue;
         seen.add(h); tail.hashes++;
-        const f = this.find('blobs', h);
+        const f = this.where(h);
         if (f) tail.byKind[f.kind] = (tail.byKind[f.kind] || 0) + 1; else tail.missing++;
       }
       if (r.base) { base.refs++; const f = this.request(r.base); if (f) base.byKind[f.kind] = (base.byKind[f.kind] || 0) + 1; else base.missing++; }
@@ -724,8 +856,8 @@ function open(file, opts = {}) {
   return new Wire(own, opts);
 }
 
-const LIMITS = Object.freeze({ MAX_SOURCES, MAX_SOURCE_BYTES, MAX_INDEX, MAX_SUMMARIES, SRC_CACHE, IMAGE_TOKENS });
-module.exports = { open, Wire, SourceCache, LIMITS, headOf, collector, indexFile, scanRaw, sourcesFor, summarise, wireTextCat, breakpointsOf, groupTools, FIXED_CPT, SUMMARY_PREFIX };
+const LIMITS = Object.freeze({ MAX_RUN, LOCAL_BYTES, MAX_SOURCES, MAX_SOURCE_BYTES, MAX_INDEX, MAX_SUMMARIES, SRC_CACHE, IMAGE_TOKENS });
+module.exports = { open, Wire, SourceCache, LIMITS, msgHash, headOf, collector, indexFile, scanRaw, sourcesFor, summarise, wireTextCat, breakpointsOf, groupTools, FIXED_CPT, SUMMARY_PREFIX };
 
 // da sola, per la conferma sulla struttura vera (solo con il permesso di Max): stampa per ogni file dato solo tipi,
 // forme, lunghezze e conteggi, mai un valore, un percorso o un testo.

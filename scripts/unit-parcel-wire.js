@@ -49,23 +49,41 @@ function body(ok, tmp) {
     ok(L.exact === ex.exact, `filo ${rel}: ${ex.exact} chiamate esatte (${L.exact})`);
   }
   const la = wires['wire-a.jsonl'].locate();
-  ok(la.tail.missing === 0 && la.sources.indexed === 0, 'filo: la sessione con tutti i blob non apre altri file');
+  const elsewhere = L => L.tail.byKind.parent + L.tail.byKind.sibling + L.tail.byKind.child + L.tail.byKind.session;
+  ok(la.tail.missing === 0 && la.tail.byKind['own-lines'] > la.tail.byKind.own && elsewhere(la) === 0 && la.sources.indexed === 1, `filo: come nelle sessioni vere, quasi tutti i messaggi sono righe del transcript (${la.tail.byKind['own-lines']}), pochi blob (${la.tail.byKind.own}); nessun altro file letto`);
   const lk = wires['wire-a/subagents/agent-wk1.jsonl'].locate();
   ok(lk.tail.byKind.parent === expect.files['wire-a/subagents/agent-wk1.jsonl'].inParent && lk.tail.missing === 0, `filo: fork, i messaggi del capo stanno nel file del capo (${lk.tail.byKind.parent})`);
   ok(lk.shape.byKind.parent === 1, 'filo: fork, la forma sta nel file del capo');
   ok(lk.linked === 2 && lk.calls === 3, 'filo: fork, la riga copiata del capo non ha una richiesta');
-  const l3 = wires['wire-a/subagents/agent-wn3.jsonl'].locate();
-  ok(l3.tail.byKind.sibling === 1 && l3.exact === 2, 'filo: lo stesso compito di un fratello, il blob sta nel file del fratello');
+  // un messaggio che sta solo nel file di un fratello: wn3 senza la sua prima riga (lo stesso compito di wn2)
+  {
+    const sib = path.join(tmp, 'sib');
+    fs.cpSync(PROJ, sib, { recursive: true });
+    const f3 = path.join(sib, 'wire-a', 'subagents', 'agent-wn3.jsonl');
+    const ls = readLines(f3);
+    const iu = ls.findIndex(l => l.type === 'user');
+    ls.splice(iu, 1);
+    writeLines(f3, ls);
+    const l3 = W.open(f3).locate();
+    ok(l3.tail.byKind.sibling === 1 && l3.exact === 2, 'filo: un messaggio che sta solo nel file di un fratello si trova lì');
+  }
   const lb = wires['wire-b.jsonl'].locate();
   ok(lb.base.byKind.session === 1 && lb.exact === 2, 'filo: ripresa, la prima base è una richiesta della sessione di prima');
   const lc = wires['wire-c.jsonl'].locate();
-  ok(lc.tail.missing === expect.files['wire-c.jsonl'].dropped && lc.links.id === 7, 'filo: blob persi contati; collegamento per requestId');
+  ok(lc.tail.missing === expect.files['wire-c.jsonl'].dropped && lc.links.order === 7 && lc.links.id === 0, 'filo: messaggi persi contati; le richieste si collegano per ordine (id: un uuid)');
   const wc = wires['wire-c.jsonl'];
   const callsC = wc.own.calls;
   const nulls = callsC.map(c => wc.split(c, { cpt: TRUTH }) === null);
   ok(JSON.stringify(nulls) === JSON.stringify([false, true, true, true, true, false, false]), 'filo: senza un blob la chiamata non è esatta (null) fino alla compattazione che lo toglie');
   ok(wc.status(callsC[1]).reason === 'missing-messages' && wc.status(callsC[1]).missing > 0, 'filo: status dice che mancano i blob, senza leggere i messaggi');
   ok(W.open(path.join(FIX, 'tool-loop.jsonl')) === null, 'filo: un transcript senza api-request → null (vale la 2.19)');
+  {
+    // la memoria (allegato con ruolo user) parte dentro il primo messaggio e la divisione esatta la riconosce; il contesto
+    // di Platypus (allegato con ruolo system) non è nei messaggi della richiesta
+    const wa = wires['wire-a.jsonl'];
+    const s0 = wa.split(wa.own.calls[0], { cpt: TRUTH });
+    ok(!!s0 && s0.input.memory > 0 && s0.input.platypus === 0 && s0.input['your-prompt'] > 0, 'filo: la memoria dentro un blob ha la sua categoria; gli allegati di sistema non partono');
+  }
 
   // ---------------------------------------------------------------- la divisione esatta contro i numeri veri
   console.log('filo: la divisione esatta');
@@ -92,13 +110,15 @@ function body(ok, tmp) {
     ok(all && worst < 0.01, `filo: senza pensiero, la somma esatta è il totale misurato (scarto massimo ${(worst * 100).toFixed(2)}%)`);
     const last = S.calls[S.calls.length - 1];
     const sp = w.split(last.id, { cpt: TRUTH, blocks: true });
-    ok(!!sp && sp.input.platypus > 0 && sp.input['your-prompt'] > 0 && sp.input['tool-results'] > 0 && sp.input['tool-calls'] > 0 && sp.input['history-text'] === 0, 'filo: le categorie (prompt, contesto di Platypus, chiamate, risultati)');
+    // gli allegati (qui il contesto di Platypus) non sono nei messaggi della richiesta: nelle sessioni vere i messaggi user
+    // sono solo le righe user. Dove partono resta da capire: nella divisione esatta non ci sono
+    ok(!!sp && sp.input.platypus === 0 && sp.input['your-prompt'] > 0 && sp.input['tool-results'] > 0 && sp.input['tool-calls'] > 0 && sp.input['history-text'] === 0, 'filo: le categorie (prompt, chiamate, risultati; gli allegati fuori dai messaggi)');
     ok(!!sp && sp.tools.Read > 0 && sp.tools['MCP github'] > 0, 'filo: i risultati per strumento, anche MCP');
     const truthRes = s.tok(fake('json', 4000)) + s.tok(fake('code', 5000));
     ok(!!sp && Math.abs(sp.tools.Read - truthRes) / truthRes < 0.01, 'filo: i token dei risultati di Read come quelli veri');
     ok(!!sp && sp.blocks.some(b => b.cat === 'tool-results' && /^toolu_/.test(b.id || '')) && sp.blocks.every(b => typeof b.chars === 'number'), 'filo: i blocchi con l\'id per collegarli a quelli della 2.19, solo numeri');
     ok(!!sp && Math.abs(sp.fixed.system + sp.fixed.tools - 11000) < 2, 'filo: la parte fissa dalla forma (prompt di sistema e strumenti)');
-    ok(!!sp && sp.cacheKnown && sp.cache.length === 3 && sp.cache[2].at === 'messages' && sp.cache[2].index === sp.messages - 1 && sp.cache[2].ttl === '5m', 'filo: i punti di cache della richiesta');
+    ok(!!sp && sp.cacheKnown && sp.cache.length === 3 && sp.cache[0].at === 'system' && sp.cache[0].ttl === '1h' && sp.cache[2].at === 'messages' && sp.cache[2].index === sp.messages - 1 && sp.cache[2].block != null && sp.cache[2].ttl === null, 'filo: i punti di cache (system.N, messages.N.content.N)');
     ok(!!sp && Math.abs(sp.cache[2].upTo - (sp.total - sp.rest)) < 1, 'filo: l\'ultimo punto di cache copre tutto il prompt');
     // il pensiero dei turni prima: i token non sono nel testo (vuoto), restano in rest
     const wa = wires['wire-a.jsonl'];
@@ -116,7 +136,7 @@ function body(ok, tmp) {
       const ix = W.indexFile(fk), ixa = W.indexFile(f);
       const secrets = [...ix.blobs.keys(), ...ix.reqs.keys(), ...ix.shapes.keys(), ...ixa.blobs.keys(), ...ixa.reqs.keys(), 'wire-', 'proj', 'fixtures', tmp, 'claude-opus', 'toolu_', 'msg_', 'mcp__', 'github', '5m'];
       const rows = out.trim().split('\n').map(l => JSON.parse(l));
-      ok(rows.length === 2 && rows[1].wire.tail.byKind.parent > 0 && rows[1].wire.types.cacheControl[0].startsWith('object{') && !secrets.some(s => out.includes(s)) && !probe.some(p => out.includes(p)), 'filo: locate da riga di comando, solo tipi, forme, lunghezze e conteggi');
+      ok(rows.length === 2 && rows[1].wire.tail.byKind.parent > 0 && rows[1].wire.types.cacheControl[0] === 'array<object{path,value}>' && !secrets.some(s => out.includes(s)) && !probe.some(p => out.includes(p)), 'filo: locate da riga di comando, solo tipi, forme, lunghezze e conteggi');
     }
 
     // tetti: un solo riassunto in memoria dà la stessa divisione
@@ -133,12 +153,21 @@ function body(ok, tmp) {
 
     // un nuovo tentativo: due richieste prima della stessa chiamata, vale l'ultima
     const lines = wr.lines.slice();
-    const i = lines.findIndex(l => l.type === 'api-request' && l.id === 'areq_0002');
-    lines.splice(i, 0, { type: 'api-request', id: 'retry-1', base: 'areq_0001', keep: 1, tail: [], shapeHash: lines[i].shapeHash });
+    const r2 = wr.requests[1].id;
+    const i = lines.findIndex(l => l.type === 'api-request' && l.id === r2);
+    lines.splice(i, 0, { type: 'api-request', id: 'retry-1', base: wr.requests[0].id, keep: 1, tail: [], shapeHash: lines[i].shapeHash });
     const rf = writeLines(path.join(tmp, 'p3', 'retry.jsonl'), lines);
     const wrr = W.open(rf);
     const S2 = C.scan(rf);
-    ok((wrr.own.byCall.get(S2.calls[1].id) || {}).req === 'areq_0002' && ![...wrr.own.byCall.values()].some(l => l.req === 'retry-1'), 'filo: un nuovo tentativo, la richiesta scritta per ultima');
+    ok((wrr.own.byCall.get(S2.calls[1].id) || {}).req === r2 && ![...wrr.own.byCall.values()].some(l => l.req === 'retry-1'), 'filo: un nuovo tentativo, la richiesta scritta per ultima');
+    // un id uguale al requestId della chiamata vale più dell'ordine (le sessioni vere non lo fanno: id è un uuid)
+    const lines2 = wr.lines.slice();
+    const j = lines2.findIndex(l => l.type === 'api-request' && l.id === r2);
+    const call2 = lines2.slice(j).find(l => l.type === 'assistant');
+    lines2.splice(j, 1, { ...lines2[j], id: call2.requestId }, { type: 'api-request', id: 'later-1', base: wr.requests[0].id, keep: 1, tail: [], shapeHash: lines2[j].shapeHash });
+    const wid = W.open(writeLines(path.join(tmp, 'p3', 'byid.jsonl'), lines2));
+    const lk2 = wid.own.byCall.get(call2.message.id) || {};
+    ok(lk2.req === call2.requestId && lk2.link === 'id', 'filo: un id uguale al requestId vale più della richiesta scritta per ultima');
 
     // il collettore nutrito da un'altra passata dà lo stesso indice
     const col = W.collector(f);
@@ -179,7 +208,7 @@ function body(ok, tmp) {
     const { ParcelHistory } = P('history');
     const main = path.join(PROJ, 'wire-a.jsonl');
     const svc = new Parcels({ locate: sid => sid === 'wire-a' ? { main, cwd: '' } : sid === 'old' ? { main: path.join(FIX, 'tool-loop.jsonl'), cwd: '' } : null });
-    const others = () => svc.wireSrc.map.size;
+    const others = () => [...svc.wireSrc.map.keys()].filter(k => !k.startsWith('own-lines|')).length; // altri file (non le righe del proprio)
     // il giro dello storico: analisi e righe senza il filo, nessun altro file letto, niente exact nei documenti
     const loc = svc.fileOf('wire-a', 'wk1');
     const an = svc.analysisOf(loc);
@@ -193,6 +222,20 @@ function body(ok, tmp) {
     ok(anMain.WL && anMain.WL.sums.size === 0 && anMain.W === undefined, 'filo: il riepilogo non legge i messaggi (nessuna divisione)');
     ok(sum.mcp && sum.mcp.groups.some(g => g.server === 'github' && g.tools === 6 && g.perCall > 0 && g.session.calls === 6) && sum.mcp.groups[sum.mcp.groups.length - 1].key === 'built-in', 'filo: il riepilogo ha il costo dei server MCP (dalla forma del file proprio)');
     ok(sum.start === anMain.A.calls[0].t && svc.summary('wire-a', 'main', { from: '3', limit: 2 }).start === sum.start, 'filo: start è la prima chiamata dell\'agente, su tutte le pagine');
+    // un riepilogo legge al massimo LOCAL_BYTES delle righe del file proprio (poi continua al riepilogo dopo)
+    {
+      const big = path.join(tmp, 'bigown', 'wire-a.jsonl');
+      fs.mkdirSync(path.dirname(big), { recursive: true });
+      const filler = Array.from({ length: 220 }, (_, i) => JSON.stringify({ type: 'user', uuid: 'F' + i, message: { role: 'user', content: 'f'.repeat(50000) + i } }));
+      fs.writeFileSync(big, filler.join('\n') + '\n' + fs.readFileSync(main, 'utf8'));
+      const sb = new Parcels({ locate: () => ({ main: big, cwd: '' }) });
+      const endOf = () => { const e = sb.wireSrc.map.get('own-lines|' + path.resolve(big)) || sb.wireSrc.map.get('own-lines|' + big); return e ? e.end : -1; };
+      sb.summary('big', 'main');
+      const e1 = endOf();
+      sb.summary('big', 'main');
+      const e2 = endOf();
+      ok(fs.statSync(big).size > 2 * W.LIMITS.LOCAL_BYTES && e1 > 0 && e1 <= W.LIMITS.LOCAL_BYTES && e2 > e1 && e2 <= 2 * W.LIMITS.LOCAL_BYTES, `filo: un riepilogo legge al massimo LOCAL_BYTES delle righe proprie (${e1}, poi ${e2})`);
+    }
     const sub = svc.summary('wire-a', 'wk1');
     ok(sub.wire && sub.wire.ready === 0 && others() === 0, 'filo: un fork nel riepilogo non cerca nel file del capo');
     ok(sub.mcp === null, 'filo: un fork, la forma sta nel file del capo: il riepilogo non la cerca (mcp null)');
@@ -241,12 +284,13 @@ function body(ok, tmp) {
     const firstCall = w0.own.calls.find(c => w0.own.byCall.has(c));
     ok(w0.begin().status(firstCall).reason === 'too-big', 'filo: oltre il tetto il motivo è too-big');
     const wl = W.open(fk, { local: true });
-    ok(wl.status(firstCall).reason === 'elsewhere' && wl.srcCache.map.size === 0, 'filo: solo il file proprio: elsewhere, nessun altro file aperto');
+    ok(wl.status(firstCall).reason === 'elsewhere' && [...wl.srcCache.map.keys()].every(k => k.startsWith('own-lines|')), 'filo: solo il file proprio: elsewhere, nessun altro file aperto');
     // il tetto conta i byte letti: il capo entra, il resto no; alla richiesta dopo, l'indice del capo non costa niente
-    const w1 = W.open(fk, { maxSourceBytes: parentSize + 10 });
-    ok(w1.status(firstCall).exact && w1.bytes === parentSize && w1.indexed === 1, 'filo: il tetto di byte conta il file del capo letto');
+    const forkSize = fs.statSync(fk).size;
+    const w1 = W.open(fk, { maxSourceBytes: parentSize + forkSize + 10 });
+    ok(w1.status(firstCall).exact && w1.bytes === parentSize + forkSize && w1.indexed === 2, 'filo: il tetto di byte conta le righe del file proprio e il file del capo letti');
     ok(w1.begin().status(firstCall).exact && w1.bytes === 0, 'filo: alla richiesta dopo l\'indice del capo si riusa (0 byte letti)');
-    const w3 = W.open(path.join(PROJ, 'wire-a', 'subagents', 'agent-wn3.jsonl'), { maxSourceBytes: parentSize + 10 });
+    const w3 = W.open(path.join(PROJ, 'wire-a', 'subagents', 'agent-wn3.jsonl'), { maxSourceBytes: fs.statSync(path.join(PROJ, 'wire-a', 'subagents', 'agent-wn3.jsonl')).size + parentSize + 10 });
     const c3 = w3.own.calls[0];
     ok(!w3.status(c3).exact && w3.capped && w3.status(c3).reason === 'too-big', 'filo: il fratello oltre il tetto non si legge (too-big)');
     const src = W.sourcesFor(fk).map(s => [path.relative(PROJ, s.file).replace(/\\/g, '/'), s.kind]);
@@ -258,7 +302,7 @@ function body(ok, tmp) {
     fs.mkdirSync(many, { recursive: true });
     for (let i = 0; i < 14; i++) fs.writeFileSync(path.join(many, 's' + i + '.jsonl'), '{}\n');
     ok(W.sourcesFor(path.join(many, 's0.jsonl')).length === 8, 'filo: al massimo 8 altri file');
-    ok(W.LIMITS.MAX_SOURCES === 8 && W.LIMITS.MAX_SOURCE_BYTES === 128 * 1024 * 1024 && W.LIMITS.IMAGE_TOKENS === C.IMAGE_TOKENS, 'filo: i tetti (8 file, 128 MB per richiesta) e i token per immagine come in calls.js');
+    ok(W.LIMITS.LOCAL_BYTES === 4 * 1024 * 1024 && W.LIMITS.MAX_SOURCES === 8 && W.LIMITS.MAX_SOURCE_BYTES === 128 * 1024 * 1024 && W.LIMITS.IMAGE_TOKENS === C.IMAGE_TOKENS, 'filo: i tetti (8 file, 128 MB per richiesta) e i token per immagine come in calls.js');
     // un fork fuori da subagents/: il capo si trova da parentSessionId (fork-context-ref)
     const pf = path.join(tmp, 'pf');
     fs.mkdirSync(pf, { recursive: true });
@@ -386,6 +430,80 @@ function body(ok, tmp) {
     ok(B({ system: true, messages: [4] }).list.length === 2, 'filo: cacheControl come { system, messages }');
     ok(B([{ hash: 'h2' }], ['h1', 'h2', 'h3']).list[0].index === 1, 'filo: un punto dato per hash');
     ok(!B('weird').known && !B([{ foo: 1 }]).known && !B({}).known, 'filo: una forma sconosciuta = non so');
+    // la forma vera di cacheControl (2.19.1): [{ path, value }]
+    const real = B([{ path: 'system.0', value: { type: 'ephemeral', ttl: '1h' } }, { path: 'system.1', value: { type: 'ephemeral', ttl: '1h', scope: 'global' } }, { path: 'messages.7.content.2', value: { type: 'ephemeral' } }]);
+    ok(real.known && real.list.length === 3 && real.list[0].at === 'system' && real.list[0].ttl === '1h' && real.list[2].at === 'messages' && real.list[2].index === 7 && real.list[2].block === 2 && real.list[2].ttl === null, 'filo: cacheControl come [{ path, value }] (system.N, messages.N.content.N)');
+    ok(!B([{ path: 'other.1', value: {} }]).known && B([{ path: ['messages', 3, 'content', 0], value: { type: 'ephemeral' } }]).list[0].index === 3, 'filo: un path sconosciuto = non so; un path come array');
+    // l'hash di un messaggio: sha256 del JSON a chiavi ordinate di { role, content }, un testo come blocco (un vettore
+    // fatto a mano, indipendente dal codice)
+    const crypto = require('crypto');
+    const vec = crypto.createHash('sha256').update('{"content":[{"text":"hi","type":"text"}],"role":"user"}').digest('hex');
+    ok(W.msgHash('user', [{ type: 'text', text: 'hi' }]) === vec && W.msgHash('user', [{ text: 'hi', type: 'text' }]) === vec, 'filo: l\'hash di un messaggio come quello di Claude Code (chiavi ordinate)');
+    // le righe del transcript come messaggi: un assistant su più righe (stesso message.id), anche se il file cresce a metà
+    {
+      const lf = path.join(tmp, 'lines.jsonl');
+      const a1 = { type: 'assistant', uuid: 'x1', message: { id: 'm9', role: 'assistant', content: [{ type: 'text', text: 'one' }] } };
+      const a2 = { type: 'assistant', uuid: 'x2', message: { id: 'm9', role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a' } }] } };
+      const u1 = { type: 'user', uuid: 'x3', message: { role: 'user', content: 'plain text' } };
+      fs.writeFileSync(lf, JSON.stringify(u1) + '\n' + JSON.stringify(a1) + '\n');
+      const lc = new W.SourceCache();
+      lc.index(lf, 'own-lines');
+      fs.appendFileSync(lf, JSON.stringify(a2) + '\n');
+      const ixl = lc.index(lf, 'own-lines').ix;
+      const merged = W.msgHash('assistant', [...a1.message.content, ...a2.message.content]);
+      ok(ixl.msgs.has(W.msgHash('user', [{ type: 'text', text: 'plain text' }])) && ixl.msgs.has(merged) && ixl.msgs.get(merged).parts.length === 2, 'filo: le righe come messaggi (user con testo; assistant unito per message.id anche se il file cresce a metà)');
+      ok(!JSON.stringify([...ixl.msgs.values()]).includes('plain text'), 'filo: dell\'indice delle righe restano solo hash e posizioni');
+      // le righe user di fila fra due assistant: un messaggio solo, senza gli allegati in mezzo (regola delle sessioni vere)
+      const rf2 = path.join(tmp, 'runs.jsonl');
+      const r1 = { type: 'user', uuid: 'y1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'result' }] } };
+      const at1 = { type: 'attachment', uuid: 'y2', attachment: { type: 'date' }, rendered: [{ content: 'a reminder' }], renderedRole: 'system' };
+      const r2m = { type: 'user', uuid: 'y3', isMeta: true, message: { role: 'user', content: 'meta note' } };
+      const r3 = { type: 'user', uuid: 'y4', message: { role: 'user', content: 'and a prompt' } };
+      const as2 = { type: 'assistant', uuid: 'y5', message: { id: 'm10', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } };
+      const r4 = { type: 'user', uuid: 'y6', message: { role: 'user', content: 'after' } };
+      fs.writeFileSync(rf2, [r1, at1, r2m, as2, r4].map(o => JSON.stringify(o)).join('\n') + '\n');
+      const rc = new W.SourceCache();
+      rc.index(rf2, 'own-lines');
+      // il file cresce: una riga user arriva dopo, ma prima c'era già un assistant (non si unisce a r1)
+      fs.appendFileSync(rf2, JSON.stringify(r3) + '\n');
+      const rix = rc.index(rf2, 'own-lines').ix;
+      const run2 = W.msgHash('user', [...r1.message.content, { type: 'text', text: 'meta note' }]);
+      const withAtt = W.msgHash('user', [...r1.message.content, { type: 'text', text: 'a reminder' }, { type: 'text', text: 'meta note' }]);
+      const across = W.msgHash('user', [{ type: 'text', text: 'after' }, { type: 'text', text: 'and a prompt' }]);
+      ok(rix.msgs.has(run2) && rix.msgs.get(run2).parts.length === 2 && !rix.msgs.has(withAtt), 'filo: righe user di fila (anche meta) unite in un messaggio, gli allegati fuori');
+      ok(rix.msgs.has(across), 'filo: una riga user che arriva con il file che cresce si unisce a quelle di prima (dopo l\'ultimo assistant)');
+      // la categoria dei blocchi inviati dalle impronte del transcript: un allegato dentro un blocco (intero, avvolto in
+      // <system-reminder>, o con altro testo prima), una riga meta, il riassunto; il resto come prima
+      const memText = 'Project rules: keep queries parameterised and add an index for every new filter you introduce in the code.';
+      const af = path.join(tmp, 'fp.jsonl');
+      fs.writeFileSync(af, [
+        { type: 'attachment', uuid: 'z1', attachment: { type: 'instructions' }, rendered: [{ content: memText }], renderedRole: 'user' },
+        { type: 'user', uuid: 'z2', isMeta: true, message: { role: 'user', content: 'Caveat: the messages below were generated by the user while running local commands.' } },
+        { type: 'user', uuid: 'z3', isCompactSummary: true, message: { role: 'user', content: 'Summary of the earlier part of the conversation, long enough to fingerprint.' } },
+      ].map(o => JSON.stringify(o)).join('\n') + '\n');
+      const fc = new W.SourceCache();
+      const cats = fc.index(af, 'own-lines').ix.cats;
+      const catOf = x => cats.get(x) || null;
+      const sm = W.summarise({ role: 'user', content: [
+        { type: 'text', text: memText },
+        { type: 'text', text: '<system-reminder>\n' + memText + '\n</system-reminder>' },
+        { type: 'text', text: 'As you answer, use this context:\n' + memText },
+        { type: 'text', text: 'Caveat: the messages below were generated by the user while running local commands.' },
+        { type: 'text', text: 'Summary of the earlier part of the conversation, long enough to fingerprint.' },
+        { type: 'text', text: 'Please fix the slow query.' },
+      ] }, catOf);
+      ok(sm.blocks.map(b => b.cat).join() === 'memory,memory,memory,reminders,summary,your-prompt' && sm.blocks[2].by === 'tail' && sm.blocks[0].by === 'full', 'filo: i blocchi inviati prendono la categoria del transcript (allegato intero, avvolto o con un prefisso; meta; riassunto)');
+      ok(![...cats.keys()].some(k => memText.includes(k)) && JSON.stringify(sm).indexOf('Project rules') < 0, 'filo: delle impronte restano solo hash');
+      // una corsa lunghissima di righe user: un hash per prefisso fino a MAX_RUN righe, con un solo sha256 che cresce
+      // (uguale a msgHash), poi basta
+      const lr = path.join(tmp, 'longrun.jsonl');
+      const MR = W.LIMITS.MAX_RUN;
+      const ul = i => ({ type: 'user', uuid: 'L' + i, message: { role: 'user', content: i % 2 ? 'line ' + i : [{ type: 'tool_result', tool_use_id: 't' + i, content: [{ type: 'text', text: 'r' + i }] }] } });
+      fs.writeFileSync(lr, Array.from({ length: MR + 20 }, (_, i) => JSON.stringify(ul(i))).join('\n') + '\n');
+      const lix = new W.SourceCache().index(lr, 'own-lines').ix;
+      const pre = k => W.msgHash('user', Array.from({ length: k }, (_, i) => ul(i).message.content).flatMap(c => (typeof c === 'string' ? [{ type: 'text', text: c }] : c)));
+      ok(MR === 200 && lix.msgs.has(pre(2)) && lix.msgs.has(pre(MR)) && !lix.msgs.has(pre(MR + 1)) && lix.msgs.size === (MR + 20) + (MR - 1), 'filo: una corsa di righe user: un hash per prefisso fino a 200 righe (incrementale, uguale a msgHash), poi basta');
+    }
     const T = W.wireTextCat;
     ok(T(W.SUMMARY_PREFIX.source.slice(1) + ' x') === 'summary' || T('This session is being continued from a previous conversation that ran out of context.') === 'summary', 'filo: il riassunto');
     ok(T('<system-reminder>\nUserPromptSubmit hook additional context:\nPlatypus: x</system-reminder>') === 'platypus', 'filo: il contesto di Platypus');

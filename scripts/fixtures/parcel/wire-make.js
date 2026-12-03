@@ -20,11 +20,11 @@ const writeLines = (f, lines) => { fs.mkdirSync(path.dirname(f), { recursive: tr
 
 // il progetto sintetico di K5, in dir (di solito scripts/fixtures/parcel/wire/proj):
 //   wire-a.jsonl                 sessione con un MCP, una compattazione, tre sottoagenti
-//   wire-a/subagents/agent-wk1   un fork: base nulla, i messaggi del capo nel tail, i loro blob nel file del capo
+//   wire-a/subagents/agent-wk1   un fork: base nulla, i messaggi del capo nel tail, trovati tra le righe del capo
 //   wire-a/subagents/agent-wn2   un sottoagente
-//   wire-a/subagents/agent-wn3   lo stesso compito di wn2: il blob del primo messaggio sta nel file del fratello
+//   wire-a/subagents/agent-wn3   lo stesso compito di wn2 (la prova sostituisce la sua prima riga: la trova nel file di wn2)
 //   wire-b.jsonl                 una ripresa di wire-a: la prima base è l'ultima richiesta di wire-a
-//   wire-c.jsonl                 blob persi (chiamata 2): non esatte fino alla compattazione; id = requestId; cacheControl array
+//   wire-c.jsonl                 messaggi persi (chiamata 2): non esatte fino alla compattazione
 // Restituisce l'attesa (expect.json): per file le richieste con il digest dei loro hash, quante esatte, dove stanno.
 function makeProject(dir, { t0 = Date.parse('2026-11-21T10:00:00Z') } = {}) {
   const written = new Set();
@@ -42,6 +42,8 @@ function makeProject(dir, { t0 = Date.parse('2026-11-21T10:00:00Z') } = {}) {
   const A = new Synth({ truth: TRUTH, fixed: 12000, t0, sid: 'wire-a' });
   A.prompt('Find the slow query in the orders module and fix it.');
   A.attach('hook_additional_context', ['Platypus: the tests took twice as long today.']);
+  // la memoria (CLAUDE.md) come allegato con ruolo user: parte dentro il primo messaggio (un blob)
+  A.attach('instructions', 'Project rules for the orders module: keep queries parameterised, add an index for every new filter, and write a test for each slow query you fix.');
   let ids = A.call([{ thinking: 200 }, { tool: 'Read', input: { file_path: '/work/demo/src/orders.js' } }]);
   A.results([{ id: ids[0], text: fake('code', 6000) }]);
   ids = A.call([{ tool: 'mcp__github__tool_0', input: { q: 'slow query orders' } }]);
@@ -107,7 +109,7 @@ function makeProject(dir, { t0 = Date.parse('2026-11-21T10:00:00Z') } = {}) {
   ids = Cs.call([{ tool: 'mcp__linear__tool_1', input: { q: 'closed' } }]);
   Cs.results([{ id: ids[0], text: fake('json', 1800) }]);
   Cs.call([{ text: 'Done.' }]);
-  const wc = addWire(Cs.lines, { shape: makeShape(Cs.fixed, { servers: { linear: 3 } }), written, link: 'requestId', cc: 'array', drop: new Set([1]), idPrefix: 'areq_c' });
+  const wc = addWire(Cs.lines, { shape: makeShape(Cs.fixed, { servers: { linear: 3 } }), written, drop: new Set([1]), idPrefix: 'areq_c' });
   writeLines(path.join(dir, 'wire-c.jsonl'), wc.lines);
   rec('wire-c.jsonl', wc, { dropped: wc.dropped.size });
   return expect;
