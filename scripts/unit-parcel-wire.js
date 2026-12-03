@@ -212,6 +212,24 @@ function body(ok, tmp) {
     ok(codes.includes(W.open(path.join(PROJ, 'wire-a', 'subagents', 'agent-wk1.jsonl'), { local: true }).status(an.A.calls[0].id).reason), 'filo: i motivi sono codici da tradurre');
   }
 
+  // ---------------------------------------------------------------- la demo (K8): il filo, tre server MCP, alcune chiamate non esatte
+  console.log('filo: la demo');
+  {
+    const { buildDemo, DEMO_MCP, DEMO_LOST } = P('demo');
+    const { Parcels } = P('index');
+    const out = buildDemo(path.join(tmp, 'demo'), { a: { sid: 'demo-wire-a', cwd: '/work/demo' } });
+    const svc = new Parcels();
+    for (const [k, v] of Object.entries(out)) svc.register(k, v);
+    const s = svc.summary('demo-wire-a', 'main', { limit: 2000 });
+    const servers = s.mcp ? s.mcp.groups.filter(g => g.server).map(g => g.server).sort() : [];
+    ok(JSON.stringify(servers) === JSON.stringify(Object.keys(DEMO_MCP).sort()) && s.mcp.groups.some(g => g.key === 'built-in'), 'filo: nella demo il costo di tre server MCP finti e degli strumenti nativi');
+    const notReady = s.calls.filter(c => !c.exactReady).map(c => c.n);
+    ok(s.wire && notReady.length >= 2 && notReady[0] === DEMO_LOST + 1 && s.calls.length - notReady.length > 30, `filo: nella demo alcune chiamate restano stimate (${notReady.join(', ')}), le altre esatte`);
+    const ce = svc.call('demo-wire-a', 'main', 10), cn = svc.call('demo-wire-a', 'main', notReady[0]);
+    ok(ce.exact && ce.call.labels['tool-results'] === 'exact' && !cn.exact && cn.exactWhy === 'missing-messages', 'filo: nella demo una chiamata esatta e una stimata, aperte');
+    ok(fs.readdirSync(path.join(tmp, 'demo', 'a')).length === 1, 'filo: la demo non lascia file di lavoro');
+  }
+
   // ---------------------------------------------------------------- tetti sugli altri file
   console.log('filo: tetti e candidati');
   {

@@ -4,12 +4,19 @@
 //   la prima: una compattazione, un Read pesante che paga l'affitto per 30 chiamate, il contesto di Platypus;
 //   la seconda: un capo che manda tre lettere ai suoi sottoagenti (gli stessi della demo) e riceve tre risposte sottili.
 // Si scrivono all'avvio della demo e si cancellano quando si ferma.
+// Dalla 2.19.1 (K5–K6) la prima sessione ha anche la richiesta sul filo, come Claude Code 2.1.3xx: gli strumenti di tre
+// server MCP finti (nomi generici) oltre a quelli nativi, e alcune chiamate senza un messaggio (un blob perso), così la
+// vista mostra sia la divisione esatta sia quella stimata.
 
 const fs = require('fs');
 const path = require('path');
 const { Synth, fake } = require('./synth');
 
 const TRUTH = { en: 3.7, it: 3.1, code: 2.8, json: 2.4, b64: 1.6 };
+// i server MCP finti della demo: nomi generici, nessun servizio vero
+const DEMO_MCP = { docs: ['search', 'fetch_page'], tracker: ['list_issues', 'get_issue', 'create_issue', 'update_issue'], calendar: ['list_events'] };
+// la chiamata della prima sessione i cui messaggi nuovi si perdono: non esatte da lì fino alla compattazione
+const DEMO_LOST = 31;
 
 function write(file, lines) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -65,7 +72,8 @@ function buildDemo(dir, { a, d }) {
     const span = sessionA(a, 1).t - 1; // quanto dura, per farla finire un minuto e mezzo fa (t0 = 0 vale "nessun t0")
     const s = sessionA(a, now - span - 90000);
     const main = path.join(dir, 'a', a.sid + '.jsonl');
-    write(main, s.lines);
+    fs.mkdirSync(path.dirname(main), { recursive: true });
+    write(main, s.wire({ servers: DEMO_MCP, drop: new Set([DEMO_LOST]), scratch: path.dirname(main) }).lines);
     out[a.sid] = { main, cwd: a.cwd };
   }
   if (d && d.subs && d.subs.length) {
@@ -97,4 +105,4 @@ function buildDemo(dir, { a, d }) {
   return out;
 }
 
-module.exports = { buildDemo };
+module.exports = { buildDemo, DEMO_MCP, DEMO_LOST };
