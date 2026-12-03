@@ -67,15 +67,122 @@
   const sumIn = c => CATS.reduce((a, k) => a + ((c.input && c.input[k]) || 0), 0);
   const money = v => (window.aoMoney ? aoMoney(v, v > 0 && v < 0.1 ? 3 : 2) : String(v));
 
+  // ---------------------------------------------------------------- l'asse del tempo (K1 di docs/plans/2.19.1-parcel-clarity.md)
+  // Funzioni pure, senza canvas: le prova scripts/unit-parcel-view.js (in una vm, da window.PlatypusParcel.axis).
+  // Le barre stanno per indice (una larghezza per chiamata) e il tempo sta sotto, come etichette: le chiamate arrivano a
+  // raffiche di secondi separate da pause di minuti o di ore, e su una scala vera del tempo le raffiche diventerebbero
+  // un'unica striscia e le pause il grosso del grafico. Una pausa lunga diventa invece un'interruzione dell'asse, con la
+  // sua durata scritta dentro.
+  // La soglia è la durata solita della cache dei prompt: dopo una pausa più lunga la chiamata dopo riscrive la cache.
+  const PAUSE_MS = 5 * 60000;
+  const dayOf = t => new Date(t).toDateString();
+  function fmtTime(t, withDate) {
+    const d = new Date(t), hm = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+    return withDate ? d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) + ' ' + hm : hm;
+  }
+  // una durata leggibile: 42 min, 1 h 5 min, 2 g 3 h
+  function dur(ms) {
+    const m = Math.max(0, Math.round(ms / 60000));
+    if (m < 60) return tr('{n} min', { n: m });
+    if (m < 1440) return m % 60 ? tr('{h} h {m} min', { h: Math.floor(m / 60), m: m % 60 }) : tr('{h} h', { h: m / 60 });
+    return tr('{d} g {h} h', { d: Math.floor(m / 1440), h: Math.floor((m % 1440) / 60) });
+  }
+  // le pause: { i: la chiamata dopo la pausa, ms } dove fra due chiamate con un orario passano almeno min ms
+  function pausesOf(calls, min = PAUSE_MS) {
+    const out = [];
+    for (let i = 1; i < calls.length; i++) {
+      const a = calls[i - 1].t, b = calls[i].t;
+      if (a > 0 && b > 0 && b - a >= min) out.push({ i, ms: b - a });
+    }
+    return out;
+  }
+  // dove sta ogni barra, in px da sinistra (prima dello zoom): una larghezza uguale per chiamata, più uno spazio per pausa.
+  // o.tail: il tempo dall'ultima chiamata a adesso (sessione in corso): se è una pausa, ha il suo spazio in fondo.
+  // o.endW: posto per il segno di "adesso". Restituisce { x, bw, breaks: [{ i, ms, x0, x1 }], end }.
+  function layout(calls, width, o = {}) {
+    const n = calls.length, pauses = o.pauses || [], tail = o.tail >= (o.min || PAUSE_MS) ? o.tail : 0, endW = o.endW || 0;
+    const nb = pauses.length + (tail ? 1 : 0);
+    const gap = nb ? Math.max(0, Math.min(o.gap || 24, (width - endW) * 0.3 / nb)) : 0;
+    const bw = Math.max(0.05, (width - endW - nb * gap) / Math.max(1, n));
+    const x = new Array(n), breaks = [];
+    let pos = 0, p = 0;
+    for (let i = 0; i < n; i++) {
+      if (p < pauses.length && pauses[p].i === i) { breaks.push({ i, ms: pauses[p].ms, x0: pos, x1: pos + gap }); pos += gap; p++; }
+      x[i] = pos; pos += bw;
+    }
+    if (tail) { breaks.push({ i: n, ms: tail, x0: pos, x1: pos + gap }); pos += gap; }
+    return { x, bw, breaks, end: pos };
+  }
+  // l'ultima barra che comincia prima di u (ricerca binaria su x crescenti); -1 se nessuna
+  function idxAt(xs, u) {
+    let lo = 0, hi = xs.length - 1, r = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (xs[m] <= u) { r = m; lo = m + 1; } else hi = m - 1; }
+    return r;
+  }
+  // etichette su una riga senza sovrapposizioni: prima le più importanti (pri), poi le altre dove c'è posto.
+  // items: { x, w, pri, align: left|center|right, g? } (g: un gruppo, al più un'etichetta per gruppo). Restituisce le tenute, con l.
+  function placeLabels(items, x0, x1, pad = 6) {
+    const kept = [], groups = new Set();
+    const order = items.map((it, k) => ({ ...it, k })).sort((a, b) => b.pri - a.pri || a.k - b.k);
+    for (const it of order) {
+      if (it.x < x0 - 0.5 || it.x > x1 + 0.5 || it.w > x1 - x0) continue;
+      if (it.g != null && groups.has(it.g)) continue;
+      const l0 = it.align === 'left' ? it.x : it.align === 'right' ? it.x - it.w : it.x - it.w / 2;
+      const l = Math.max(x0, Math.min(x1 - it.w, l0));
+      if (kept.some(o => l < o.l + o.w + pad && o.l < l + it.w + pad)) continue;
+      it.l = l; kept.push(it);
+      if (it.g != null) groups.add(it.g);
+    }
+    return kept.sort((a, b) => a.l - b.l);
+  }
+  // gli orari sotto le barre: l'inizio e la fine della sessione (o "adesso" quando è in corso), la prima chiamata dopo ogni
+  // pausa e il primo orario di ogni giorno, poi tutti quelli che ci stanno, mai due volte lo stesso minuto.
+  // xs: il centro di ogni barra sullo schermo; o: { x0, x1, pauses, live, nowX, first, last, w(s), fmt(t, conData) }
+  function timeTicks(calls, xs, o = {}) {
+    const n = calls.length, after = new Set((o.pauses || []).map(p => p.i)), fmt = o.fmt || fmtTime, wOf = o.w || (s => s.length * 8);
+    const timed = calls.filter(c => c.t > 0);
+    const multi = timed.length > 1 && dayOf(timed[0].t) !== dayOf(timed[timed.length - 1].t);
+    const x0 = o.x0 == null ? -Infinity : o.x0, x1 = o.x1 == null ? Infinity : o.x1;
+    const items = [];
+    let prevLab = '', prevDay = '';
+    for (let i = 0; i < n; i++) {
+      const t = calls[i].t;
+      if (!(t > 0)) continue;
+      const day = dayOf(t), newDay = multi && day !== prevDay;
+      prevDay = day;
+      const hm = fmt(t, multi && (newDay || i === 0));
+      const same = hm === prevLab;
+      prevLab = hm;
+      if (xs[i] < x0 || xs[i] > x1) continue;
+      let text = hm, pri = 1, kind = 'time', align = 'center';
+      if (i === 0 && o.first !== false) { text = tr('inizio {t}', { t: hm }); pri = 5; kind = 'start'; align = 'left'; }
+      else if (i === n - 1 && o.last !== false && !o.live) { text = tr('fine {t}', { t: hm }); pri = 5; kind = 'end'; align = 'right'; }
+      else if (after.has(i) || newDay || i === n - 1) pri = 3;
+      else if (same) continue;
+      items.push({ x: xs[i], w: wOf(text), pri, align, i, t, text, kind });
+    }
+    if (o.live && o.nowX != null) { const text = tr('adesso'); items.push({ x: o.nowX, w: wOf(text), pri: 6, align: 'right', i: n, t: 0, text, kind: 'now' }); }
+    return placeLabels(items, x0, x1);
+  }
+  // la sessione è in corso? lo dice worldmap.js quando lo sa; altrimenti: non è una registrazione e l'ultima chiamata è recente
+  function isLive(d, w, now = Date.now()) {
+    if (w && w.replay) return false;
+    if (w && typeof w.live === 'boolean') return w.live;
+    const pg = d.page || {}, last = d.calls[d.calls.length - 1];
+    if (pg.total != null && pg.from + pg.count < pg.total) return false;
+    return !!(last && last.t > 0 && now - last.t < 30 * 60000);
+  }
+
   // ---------------------------------------------------------------- montaggio
   function mount(box, api) {
     P.box = box; P.api = api; esc = api.esc;
     P.drawSig = ''; P.openKey = ''; P.heavyKey = ''; P.hover = null;
     const keys = CATS.slice().reverse().map(k => `<span title="${esc(CAT[k].help)}"><i data-bg="${CAT[k].col}"></i>${esc(CAT[k].name)}</span>`).join('');
     box.innerHTML = `
-      <div class="wm-ptl"><div class="wm-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim">${esc(tr('sopra quello che parte, sotto quello che torna; clic su una barra per aprirla'))}</span></div>
+      <div class="wm-ptl"><div class="wm-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim">${esc(tr('clic su una barra per aprirla'))}</span></div>
+        <p class="pk-how">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione.'))}</p>
         <canvas tabindex="0" aria-label="${esc(tr('Le chiamate a Claude, una barra ciascuna: frecce per scorrere'))}"></canvas><div class="wm-tip" hidden></div>
-        <div class="pk-keys">${keys}<span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span></div></div>
+        <div class="pk-keys">${keys}<span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span></div></div>
       <div class="wm-pside">
         <div class="wm-popen"><div class="wm-cap">${esc(tr('PACCO APERTO'))} <span class="dim pk-which"></span></div><div class="pk-body"></div>
           <div class="pk-text" hidden><div class="pk-th"><span class="pk-tl"></span><button type="button" class="pk-tx">${esc(tr('CHIUDI'))}</button></div><pre></pre></div></div>
@@ -84,7 +191,7 @@
       <p class="pk-legend"></p>`;
     applyDyn(box);
     const cv = box.querySelector('.wm-ptl canvas');
-    cv.addEventListener('mousemove', ev => { const r = cv.getBoundingClientRect(); const x = ev.clientX - r.left, y = ev.clientY - r.top; P.hover = { x, y, n: callAt(x) }; });
+    cv.addEventListener('mousemove', ev => { const r = cv.getBoundingClientRect(); const x = ev.clientX - r.left, y = ev.clientY - r.top; const n = callAt(x); P.hover = { x, y, n, b: n == null ? breakAt(x) : null }; });
     cv.addEventListener('mouseleave', () => { P.hover = null; });
     cv.addEventListener('click', ev => {
       if (api.justPanned(cv)) return;
@@ -168,52 +275,81 @@
   }
 
   // ---------------------------------------------------------------- linea dei pacchi (canvas)
-  // la chiamata sotto una x del grafico, secondo l'ultimo disegno
+  // la chiamata (o la pausa) sotto una x del grafico, secondo l'ultimo disegno
+  function unitAt(x) { const g = P.bars; return g && x >= g.x0 && x <= g.x1 ? (x - g.z.x) / g.z.k - g.padL : null; }
   function callAt(x) {
-    const g = P.bars;
-    if (!g || x < g.x0 || x > g.x1) return null;
-    const i = Math.floor(((x - g.z.x) / g.z.k - g.padL) / g.bw);
-    return i >= 0 && i < g.calls.length ? g.calls[i].n : null;
+    const g = P.bars, u = unitAt(x);
+    if (u == null) return null;
+    const i = idxAt(g.L.x, u);
+    return i >= 0 && u < g.L.x[i] + Math.max(g.L.bw, 1 / g.z.k) ? g.calls[i].n : null;
+  }
+  function breakAt(x) {
+    const g = P.bars, u = unitAt(x);
+    if (u == null) return null;
+    const k = g.L.breaks.findIndex(b => u >= b.x0 && u < b.x1);
+    return k >= 0 ? k : null;
   }
   // un passo "tondo" per le righe orizzontali: al più cinque, e almeno 20 px fra una e l'altra
   function step(max, px) { for (const s of [1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5, 2e5, 25e4, 5e5, 1e6]) if (max / s <= Math.min(5, px / 20)) return s; return 1e6; }
+  const hoverSig = () => (P.hover ? (P.hover.n != null ? P.hover.n : 'b' + P.hover.b) + ',' + Math.round(P.hover.x) + ',' + Math.round(P.hover.y) : '-');
 
   function drawLine(d) {
     const cv = P.box.querySelector('.wm-ptl canvas');
-    const z = P.api.zoomOf(), sel = shownN();
-    const sig = [P.dataN, cv.clientWidth, cv.clientHeight, z.k, z.x, P.hover ? P.hover.n + ',' + Math.round(P.hover.x) + ',' + Math.round(P.hover.y) : '-', sel].join('|');
+    const z = P.api.zoomOf(), sel = shownN(), calls = d.calls, n = calls.length, last = calls[n - 1], pg = d.page || {};
+    const live = isLive(d, where()), now = Date.now();
+    // in diretta la pausa in fondo e "adesso" cambiano col tempo: un disegno al minuto basta
+    const sig = [P.dataN, cv.clientWidth, cv.clientHeight, z.k, z.x, hoverSig(), sel, live ? Math.floor(now / 60000) : '-'].join('|');
     if (sig === P.drawSig) return;
     P.drawSig = sig;
     const { ctx, w, h } = P.api.fitCanvas(cv);
     ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, w, h);
     ctx.font = '16px VT, monospace'; ctx.textBaseline = 'alphabetic';
-    const calls = d.calls;
-    const padL = 44, padR = 8, top = 18, outH = Math.max(18, Math.round(h * 0.16)), gap = 6, bottom = 14;
-    const inH = Math.max(20, h - top - outH - gap - bottom);
-    const base = top + inH, outTop = base + gap;
-    const n = calls.length, bw = (w - padL - padR) / n;
+    // dall'alto: la riga delle unità e delle compattazioni, le barre di quello che parte, l'asse del tempo, le barre di
+    // quello che torna, la riga del ritorno
+    const padL = 44, padR = 8, top = 18, axisH = 20, gap = 4, bottom = 16;
+    const outH = Math.max(18, Math.round(h * 0.16));
+    const inH = Math.max(20, h - top - axisH - gap - outH - bottom);
+    const base = top + inH, outTop = base + axisH + gap, outBot = outTop + outH;
+    const W = w - padL - padR;
+    const lastPage = pg.total == null || pg.from + pg.count >= pg.total;
     let maxTot = 0, maxOut = 0;
     for (const c of calls) { maxTot = Math.max(maxTot, c.total || 0, sumIn(c)); maxOut = Math.max(maxOut, c.output || 0); }
     // il limite del contesto come la bolla (limitOf in worldmap.js): il modello dell'ultima chiamata e il massimo visto
-    const model = d.model || (calls[n - 1] && calls[n - 1].model);
+    const model = d.model || (last && last.model);
     const lim = window.PlatypusModels ? PlatypusModels.contextLimit(model, maxTot) : (maxTot > 200000 ? 1000000 : 200000);
     // un limite molto più alto dei pacchi schiaccerebbe tutto in fondo: allora resta fuori scala, con una freccia
     const limIn = lim <= maxTot * 2.5;
     const yMax = Math.max(1, limIn ? Math.max(lim * 1.04, maxTot * 1.06) : maxTot * 1.12);
     const Y = v => base - v / yMax * inH;
-    const X = i => (padL + i * bw) * z.k + z.x;
-    const bwz = bw * z.k, wd = Math.max(1, bwz >= 4 ? bwz - 1 : bwz);
-    P.bars = { calls, padL, bw, z: { k: z.k, x: z.x }, x0: padL, x1: w - padR };
+    const pauses = pausesOf(calls);
+    const L = layout(calls, W, { pauses, tail: live && last.t > 0 ? now - last.t : 0, endW: live ? 6 : 0 });
+    const X = u => (padL + u) * z.k + z.x;
+    const bwz = L.bw * z.k, wd = Math.max(1, bwz >= 4 ? bwz - 1 : bwz);
+    P.bars = { calls, padL, L, z: { k: z.k, x: z.x }, x0: padL, x1: w - padR };
     // righe dei token
     const st = step(yMax, inH);
     ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1; ctx.fillStyle = C.lav; ctx.textAlign = 'right';
     for (let v = st; v < yMax; v += st) { const y = Math.round(Y(v)) + 0.5; ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke(); ctx.fillText(tok(v), padL - 4, y + 4); }
     ctx.fillText('0', padL - 4, base + 4);
-    ctx.save(); ctx.beginPath(); ctx.rect(padL, 0, w - padL - padR, h); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.rect(padL, 0, W, h); ctx.clip();
+    // le pause: l'asse si interrompe, con la durata scritta dentro (in verticale, se ci sta)
+    for (const b of L.breaks) {
+      const a = X(b.x0), e = X(b.x1);
+      if (e < padL || a > w - padR || e - a < 1) continue;
+      ctx.fillStyle = PAL.tint.panel; ctx.fillRect(Math.round(a), top, Math.max(1, Math.round(e - a)), outBot - top);
+      const cx = Math.round((a + e) / 2);
+      ctx.strokeStyle = C.lav; ctx.lineWidth = 1;
+      for (const dx of [-3, 2]) { ctx.beginPath(); ctx.moveTo(cx + dx - 2, base + 6); ctx.lineTo(cx + dx + 2, base - 2); ctx.stroke(); }
+      if (e - a >= 14) {
+        const full = tr('pausa {d}', { d: dur(b.ms) }), short = dur(b.ms);
+        const txt = ctx.measureText(full).width <= inH - 12 ? full : ctx.measureText(short).width <= inH - 12 ? short : '';
+        if (txt) { ctx.save(); ctx.translate(cx + 5, base - 9); ctx.rotate(-Math.PI / 2); ctx.fillStyle = C.lgrey; ctx.textAlign = 'left'; ctx.fillText(txt, 0, 0); ctx.restore(); }
+      }
+    }
     // le barre: le categorie una sopra l'altra, in pixel interi (niente fessure fra una e l'altra)
-    const i0 = Math.max(0, Math.floor((-z.x / z.k - padL) / bw) - 1), i1 = Math.min(n - 1, Math.ceil(((w - z.x) / z.k - padL) / bw) + 1);
+    const i0 = Math.max(0, idxAt(L.x, -z.x / z.k - padL - L.bw)), i1 = Math.min(n - 1, idxAt(L.x, (w - z.x) / z.k - padL) + 1);
     for (let i = i0; i <= i1; i++) {
-      const c = calls[i], x = Math.floor(X(i)), inp = c.input || {};
+      const c = calls[i], x = Math.floor(X(L.x[i])), inp = c.input || {};
       let acc = 0, yPrev = base;
       for (const k of CATS) {
         const v = inp[k] || 0;
@@ -234,46 +370,66 @@
         else { ctx.fillStyle = C.green; ctx.fillRect(x, oy, wd, Math.max(1, out / maxOut * outH)); }
       }
     }
-    // le compattazioni: il dente di sega che cade
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = C.white;
-    let lastLab = -1e9;
+    // le compattazioni: il dente di sega che cade, con quanto pesava il pacco prima e quanto dopo
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = C.white; ctx.lineWidth = 1;
+    const cmp = [];
     for (let i = i0; i <= i1; i++) {
       if (!calls[i].compact) continue;
-      const x = Math.floor(X(i)) - 1.5;
-      ctx.beginPath(); ctx.moveTo(x, top - 4); ctx.lineTo(x, base); ctx.stroke();
-      const lab = tr('compattazione'), tw = ctx.measureText(lab).width;
-      if (x - lastLab > tw + 12) { ctx.fillStyle = C.white; ctx.textAlign = 'left'; ctx.fillText(lab, Math.min(x + 3, w - padR - tw), top - 4); lastLab = x; }
+      const x = Math.floor(X(L.x[i])) - 1.5;
+      ctx.beginPath(); ctx.moveTo(x, top - 2); ctx.lineTo(x, base); ctx.stroke();
+      const before = i > 0 ? calls[i - 1].total : 0, after = calls[i].total || 0;
+      const full = before ? tr('compattazione {a} → {b}', { a: tok(before), b: tok(after) }) : tr('compattazione'), short = before ? tok(before) + '→' + tok(after) : '';
+      cmp.push({ x: x + 3, w: ctx.measureText(full).width + 4, pri: 2, align: 'left', g: i, text: full });
+      if (short) cmp.push({ x: x + 3, w: ctx.measureText(short).width + 4, pri: 1, align: 'left', g: i, text: short });
     }
     ctx.setLineDash([]);
+    // la riga in alto: l'unità a sinistra (sempre), il limite fuori scala a destra, le compattazioni dove c'è posto
+    const unitTxt = tr('↑ token che partono, per chiamata'), limTxt = tr('limite del contesto {n}', { n: tok(lim) });
+    const row = [{ x: padL, w: ctx.measureText(unitTxt).width, pri: 9, align: 'left', text: unitTxt, col: C.lgrey }, ...cmp.map(c => ({ ...c, col: C.white }))];
+    if (!limIn) row.push({ x: w - padR, w: ctx.measureText('↑ ' + limTxt).width + 4, pri: 8, align: 'right', text: '↑ ' + limTxt, col: C.red });
+    ctx.textAlign = 'left';
+    for (const it of placeLabels(row, padL, w - padR)) plate(ctx, it.text, it.l + 2, 13, it.col);
     // la parte fissa cambiata (un server MCP aggiunto, la memoria modificata): un segno sotto la barra
     const changed = new Set(((d.fixed && d.fixed.changes) || []).map(x => x.n));
-    for (let i = i0; i <= i1; i++) if (changed.has(calls[i].n)) { ctx.fillStyle = C.lav; ctx.fillRect(Math.floor(X(i)) + wd / 2 - 2, base + 1, 4, 4); }
+    for (let i = i0; i <= i1; i++) if (changed.has(calls[i].n)) { ctx.fillStyle = C.lav; ctx.fillRect(Math.floor(X(L.x[i])) + wd / 2 - 2, base + 1, 4, 4); }
+    // l'asse del tempo: una tacca e un orario sotto le barre che ci stanno; l'inizio, la fine o "adesso"
+    const xs = L.x.map(u => X(u) + wd / 2), endX = X(L.end);
+    const ticks = timeTicks(calls, xs, { x0: padL, x1: w - padR, pauses, live, nowX: endX, first: !pg.from, last: lastPage, w: s => ctx.measureText(s).width });
+    ctx.textAlign = 'left';
+    for (const t of ticks) {
+      const strong = t.kind === 'start' || t.kind === 'end' || t.kind === 'now';
+      ctx.fillStyle = strong ? C.lgrey : C.lav;
+      ctx.fillRect(Math.round(t.x), base, 1, strong ? 6 : 3);
+      ctx.fillStyle = C.lgrey; ctx.fillText(t.text, Math.round(t.l), base + axisH - 3);
+    }
+    // l'inizio e la fine della sessione, in tutta l'altezza; "adesso" quando è in corso
+    ctx.fillStyle = C.lgrey;
+    if (!pg.from && xs.length) ctx.fillRect(Math.floor(X(L.x[0])) - 2, top, 1, outBot - top);
+    if (live || lastPage) ctx.fillRect(Math.round(endX) + (live ? -1 : 1), top, 1, outBot - top);
     // la chiamata aperta e quella sotto il mouse
     const si = calls.findIndex(c => c.n === sel);
-    if (si >= 0) { ctx.strokeStyle = C.white; ctx.lineWidth = 1; ctx.strokeRect(Math.floor(X(si)) - 1.5, top - 0.5, wd + 3, outTop + outH - top + 1); }
+    if (si >= 0) { ctx.strokeStyle = C.white; ctx.lineWidth = 1; ctx.strokeRect(Math.floor(X(L.x[si])) - 1.5, top - 0.5, wd + 3, outBot - top + 1); }
     const hi = P.hover && P.hover.n != null ? calls.findIndex(c => c.n === P.hover.n) : -1;
-    if (hi >= 0) { ctx.fillStyle = PAL.light.faint; ctx.fillRect(Math.floor(X(hi)) - 1, top, wd + 2, outTop + outH - top); }
+    if (hi >= 0) { ctx.fillStyle = PAL.light.faint; ctx.fillRect(Math.floor(X(L.x[hi])) - 1, top, wd + 2, outBot - top); }
     ctx.restore();
-    // il limite del contesto, come la bolla
-    // la scritta a sinistra: lì le barre sono ancora basse, e in alto a destra ci sono le compattazioni
+    // il limite del contesto, come la bolla (fuori scala: in alto a destra, con la freccia)
     ctx.textAlign = 'left';
-    const limTxt = tr('limite del contesto {n}', { n: tok(lim) });
     if (limIn) {
       const y = Math.round(Y(lim)) + 0.5;
       ctx.strokeStyle = C.red; ctx.setLineDash([6, 3]); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke(); ctx.setLineDash([]);
-      plate(ctx, limTxt, padL + 4, y - 3, C.red);
-    } else plate(ctx, '↑ ' + limTxt, padL + 4, top - 4, C.red);
+      plate(ctx, limTxt, padL + 4, y + 13, C.red); // sotto la linea: sopra c'è la riga delle unità
+    }
     // la scala del ritorno
     ctx.fillStyle = C.green; ctx.textAlign = 'right';
     ctx.fillText(tok(maxOut), padL - 4, outTop + 10);
-    ctx.textAlign = 'left';
-    ctx.fillText(tr('ritorno (scala sua)'), padL + 4, outTop + outH + bottom - 2);
-    // il numero delle chiamate ai due capi della parte visibile
+    ctx.textAlign = 'left'; ctx.fillStyle = C.lgrey;
+    ctx.fillText(tr('↓ token che tornano, per chiamata (scala sua)'), padL, outBot + bottom - 2);
+    // il numero dell'ultima chiamata visibile
     ctx.fillStyle = C.lav; ctx.textAlign = 'right';
-    const lastVis = calls[Math.min(n - 1, Math.max(0, Math.floor(((w - padR - z.x) / z.k - padL) / bw)))];
-    if (lastVis) ctx.fillText('#' + lastVis.n, w - padR, outTop + outH + bottom - 2);
+    const lastVis = calls[Math.max(0, Math.min(n - 1, idxAt(L.x, (w - padR - z.x) / z.k - padL)))];
+    if (lastVis) ctx.fillText('#' + lastVis.n, w - padR, outBot + bottom - 2);
     ctx.textAlign = 'left';
-    tooltip(d, w, h, lim);
+    tooltip(d, w, h, lim, L, pauses);
   }
   // una scritta su una targhetta scura: si legge anche sopra le barre e le compattazioni
   function plate(ctx, s, x, y, col) {
@@ -281,15 +437,28 @@
     ctx.fillStyle = PAL.tint.bg; ctx.fillRect(x - 2, y - 12, tw + 4, 15);
     ctx.fillStyle = col; ctx.fillText(s, x, y);
   }
-  function tooltip(d, w, h, lim) {
+  function tooltip(d, w, h, lim, L, pauses) {
     const tip = P.box.querySelector('.wm-ptl .wm-tip');
-    const c = P.hover && P.hover.n != null ? d.calls.find(x => x.n === P.hover.n) : null;
-    if (!c) { tip.hidden = true; return; }
-    const yp = (c.input && c.input['your-prompt']) || 0, pl = (c.input && c.input.platypus) || 0;
-    const html = `<b>${esc(tr('chiamata {n}', { n: c.n }))}</b> · ${esc(hhmm(c.t))}${c.compact ? ' · <span class="pk-c">' + esc(tr('dopo una compattazione')) + '</span>' : ''}<br>` +
-      `${esc(tr('parte'))} ${num(c.total, 'measured')} · ${esc(pct(c.total, lim))} ${esc(tr('del limite'))}<br>` +
-      `${esc(tr('il tuo prompt'))} ${num(yp, labelOf(c, 'your-prompt'))} (${esc(pct(yp, c.total))})` + (pl ? ` · ${esc(CAT.platypus.name)} ${num(pl, labelOf(c, 'platypus'))}` : '') + '<br>' +
-      `${esc(tr('torna'))} ${num(c.output, 'measured')}`;
+    const calls = d.calls, t0 = calls[0].t, t1 = calls[calls.length - 1].t, multi = t0 > 0 && t1 > 0 && dayOf(t0) !== dayOf(t1);
+    const when = t => (t > 0 ? fmtTime(t, multi) : '');
+    let html = '';
+    if (P.hover && P.hover.n == null && P.hover.b != null && L.breaks[P.hover.b]) {
+      // una pausa: quanto è durata, da quando a quando, e che cosa vuol dire per la cache
+      const b = L.breaks[P.hover.b], a = calls[b.i - 1], e = calls[b.i];
+      html = `<b>${esc(tr('pausa di {d}', { d: dur(b.ms) }))}</b> · ${esc(when(a && a.t))} → ${esc(e ? when(e.t) : tr('adesso'))}<br>` +
+        esc(tr('La cache dei prompt dura di solito 5 minuti: dopo una pausa più lunga la chiamata successiva la scrive di nuovo, e scriverla costa più che leggerla.'));
+    } else {
+      const i = P.hover && P.hover.n != null ? calls.findIndex(x => x.n === P.hover.n) : -1, c = calls[i];
+      if (!c) { tip.hidden = true; return; }
+      const yp = (c.input && c.input['your-prompt']) || 0, pl = (c.input && c.input.platypus) || 0;
+      const pz = pauses.find(p => p.i === i), before = i > 0 ? calls[i - 1].total : 0;
+      html = `<b>${esc(tr('chiamata {n}', { n: c.n }))}</b> · ${esc(when(c.t))}` +
+        (pz ? ' · ' + esc(tr('dopo una pausa di {d}', { d: dur(pz.ms) })) : '') +
+        (c.compact ? ' · <span class="pk-c">' + esc(before ? tr('dopo una compattazione: {a} → {b}', { a: tok(before), b: tok(c.total) }) : tr('dopo una compattazione')) + '</span>' : '') + '<br>' +
+        `${esc(tr('parte'))} ${num(c.total, 'measured')} · ${esc(pct(c.total, lim))} ${esc(tr('del limite'))}<br>` +
+        `${esc(tr('il tuo prompt'))} ${num(yp, labelOf(c, 'your-prompt'))} (${esc(pct(yp, c.total))})` + (pl ? ` · ${esc(CAT.platypus.name)} ${num(pl, labelOf(c, 'platypus'))}` : '') + '<br>' +
+        `${esc(tr('torna'))} ${num(c.output, 'measured')}`;
+    }
     if (tip._h !== html) { tip.innerHTML = html; tip._h = html; }
     tip.hidden = false;
     tip.style.left = Math.max(0, Math.min(w - 240, P.hover.x + 12)) + 'px';
@@ -442,7 +611,7 @@
       (d.fixed ? ' · ' + tr('parte fissa {f}', { f: tok(d.fixed.tokens) }) + ' Δ' : '') + part);
   }
   // quello che cambia il disegno senza dati nuovi: il mouse, la chiamata aperta, i blocchi arrivati
-  function sig() { return (P.hover ? P.hover.n + ',' + Math.round(P.hover.x) + ',' + Math.round(P.hover.y) : '-') + '|' + P.sel + '|' + P.seq; }
+  function sig() { return hoverSig() + '|' + P.sel + '|' + P.seq; }
 
-  window.PlatypusParcel = { mount, draw, sig };
+  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur } };
 })();

@@ -540,11 +540,11 @@ body.tiny .podlabel small { display: none; }
 /* 2.19 · la vista PACCO (parcel.js): la linea dei pacchi in alto, sotto il pacco aperto e i più pesanti; niente linea del tempo */
 #worldmap .wm-parcel { display: none; }
 #worldmap.view-parcel .wm-body:not(.wm-parcel), #worldmap.view-parcel .wm-time, #worldmap.view-parcel .wm-head > .wm-phase { display: none; }
-#worldmap.view-parcel .wm-parcel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.25fr) auto; }
+#worldmap.view-parcel .wm-parcel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr) auto; } /* 2.19.1: il dente di sega ha l'asse del tempo, serve altezza */
 #worldmap .wm-ptl, #worldmap .wm-popen, #worldmap .wm-pheavy {
   position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; border: var(--bw-2) solid var(--bg2); background: var(--bg);
 }
-#worldmap .wm-ptl canvas { cursor: pointer; }
+#worldmap .wm-ptl canvas { cursor: pointer; } #worldmap .wm-ptl .wm-tip { word-break: normal; overflow-wrap: anywhere; }
 #worldmap .wm-pside { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--sp-8); min-height: 0; min-width: 0; }
 #worldmap .wm-parcel.pk-empty .wm-pside, #worldmap .wm-parcel.pk-empty .pk-legend { display: none; }
 #worldmap .wm-parcel.pk-empty { grid-template-rows: minmax(0, 1fr); }
@@ -552,6 +552,8 @@ body.tiny .podlabel small { display: none; }
 #worldmap .pk-keys i, #worldmap .pk-r i, #worldmap .pk-3 i, #worldmap .pk-b i, #worldmap .pk-heavy i { display: inline-block; width: 8px; height: 8px; margin-right: var(--sp-4); }
 #worldmap .pk-keys .pk-lim { color: var(--red); } #worldmap .pk-keys .pk-cmp { color: var(--ink); }
 #worldmap .pk-keys .pk-lim::before { content: '- - '; } #worldmap .pk-keys .pk-cmp::before { content: '¦ '; }
+#worldmap .pk-keys .pk-pau { color: var(--dim); } #worldmap .pk-keys .pk-pau::before { content: '// '; color: var(--lav); }
+#worldmap .pk-how { margin: 0; padding: var(--sp-4) var(--sp-8) 0; color: var(--ink); line-height: 16px; }
 #worldmap .pk-body, #worldmap .pk-hbody { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-8); line-height: 16px; }
 #worldmap .pk-body .gs, #worldmap .pk-hbody .gs { margin-bottom: var(--sp-8); }
 #worldmap .pk-body .gt, #worldmap .pk-hbody .gt { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--green); border-bottom: var(--bw-2) dashed var(--bg2); margin-bottom: var(--sp-4); }

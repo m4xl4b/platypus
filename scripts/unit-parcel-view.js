@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+'use strict';
+// Prove della linea dei pacchi (2.19.1, K1 di docs/plans/2.19.1-parcel-clarity.md): l'asse del tempo del dente di sega.
+// renderer/parcel.js gira in una vm con una finestra finta (niente canvas: le funzioni dell'asse sono pure) e la prova
+// usa window.PlatypusParcel.axis su un elenco finto di chiamate: le pause oltre la soglia, la disposizione delle barre con
+// le interruzioni, gli orari sotto le barre (inizio, fine, adesso, dopo una pausa, senza sovrapposizioni, la data quando la
+// sessione passa la mezzanotte) e quando la sessione è in corso. Si può lanciare anche da sola: node scripts/unit-parcel-view.js
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+
+function load() {
+  const fill = (s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p && k in p ? String(p[k]) : m));
+  const ctx = {
+    AO_I18N: { locale: 'it-IT' },
+    tr: fill, trn: (a, b, n, p) => fill(n === 1 ? a : b, { n, ...p }),
+    C: new Proxy({}, { get: (_, k) => String(k) }),
+    PAL: { tint: { bg: 'bg', panel: 'panel', raised: 'raised' }, light: { faint: 'faint' } },
+    Intl, Date, Math, console,
+  };
+  ctx.window = ctx; // come nel browser: window è l'oggetto globale
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'renderer', 'parcel.js'), 'utf8'), ctx, { filename: 'parcel.js' });
+  return ctx.window.PlatypusParcel && ctx.window.PlatypusParcel.axis;
+}
+
+// le chiamate finte: raffiche a 30 s, una pausa di 42 min, una di 4 min (sotto soglia), una chiamata senza orario
+const MIN = 60000;
+const T0 = new Date(2026, 11, 3, 9, 0, 0).getTime(); // ora locale: la prova non dipende dal fuso
+function calls(spec) {
+  const out = []; let t = T0, n = 1;
+  for (const s of spec) {
+    if (s.gap) { t += s.gap; continue; }
+    for (let k = 0; k < s.burst; k++) { out.push({ n: n++, t: s.noTime && k === 0 ? 0 : t }); t += 30000; }
+  }
+  return out;
+}
+
+function run(ok) {
+  const A = load();
+  ok(!!A && typeof A.pausesOf === 'function' && typeof A.layout === 'function' && typeof A.timeTicks === 'function',
+    'parcel.js: le funzioni dell\'asse del tempo si caricano in una vm (window.PlatypusParcel.axis)');
+  if (!A) return;
+
+  // ---- le pause
+  const cs = calls([{ burst: 10 }, { gap: 42 * MIN }, { burst: 6 }, { gap: 4 * MIN }, { burst: 5 }, { gap: 3 * 3600000 }, { burst: 4, noTime: true }]);
+  const ps = A.pausesOf(cs);
+  ok(A.PAUSE_MS === 5 * MIN && ps.length === 1 && ps[0].i === 10 && Math.abs(ps[0].ms - (42 * MIN + 30000)) < 1,
+    'pacco, asse: una pausa oltre i 5 minuti si trova (la chiamata dopo, la durata); 4 minuti no; una chiamata senza orario non fa pausa: ' + JSON.stringify(ps));
+  const ps2 = A.pausesOf(cs, 3 * MIN);
+  ok(ps2.length === 2 && ps2[1].i === 16, 'pacco, asse: la soglia si può cambiare (3 min: anche la pausa di 4 minuti)');
+  ok(A.dur(42 * MIN) === '42 min' && A.dur(65 * MIN) === '1 h 5 min' && A.dur(120 * MIN) === '2 h' && A.dur(50 * 3600000) === '2 g 2 h',
+    'pacco, asse: le durate si leggono (42 min, 1 h 5 min, 2 h, 2 g 2 h): ' + [A.dur(42 * MIN), A.dur(65 * MIN), A.dur(120 * MIN), A.dur(50 * 3600000)].join(' · '));
+
+  // ---- la disposizione: barre per indice, uno spazio per pausa
+  const c2 = calls([{ burst: 10 }, { gap: 42 * MIN }, { burst: 10 }]);
+  const p2 = A.pausesOf(c2);
+  const L = A.layout(c2, 500, { pauses: p2 });
+  const widths = L.x.slice(1).map((x, i) => x - L.x[i]);
+  ok(L.breaks.length === 1 && L.breaks[0].i === 10 && L.breaks[0].x1 - L.breaks[0].x0 === 24 && Math.abs(L.end - 500) < 1e-6 && Math.abs(L.bw - (500 - 24) / 20) < 1e-9,
+    'pacco, asse: le barre hanno tutte la stessa larghezza e la pausa ha il suo spazio (24 px), e il totale è la larghezza: ' + JSON.stringify(L.breaks));
+  ok(widths.filter(w => Math.abs(w - L.bw) > 1e-9).length === 1 && Math.abs(L.x[10] - L.x[9] - L.bw - 24) < 1e-9,
+    'pacco, asse: solo fra la chiamata 10 e la 11 c\'è lo spazio della pausa');
+  ok(A.idxAt(L.x, L.x[10] - 1) === 9 && A.idxAt(L.x, L.x[10]) === 10 && A.idxAt(L.x, -5) === -1,
+    'pacco, asse: la ricerca della barra sotto una x funziona anche dopo una pausa');
+  // in corso: dall'ultima chiamata a adesso sono passati 12 minuti, una pausa anche quella, in fondo
+  const Lt = A.layout(c2, 500, { pauses: p2, tail: 12 * MIN, endW: 6 });
+  ok(Lt.breaks.length === 2 && Lt.breaks[1].i === 20 && Lt.breaks[1].ms === 12 * MIN && Math.abs(Lt.end - 494) < 1e-6,
+    'pacco, asse: con la sessione in corso, una pausa fino a adesso ha il suo spazio in fondo, prima del segno di "adesso"');
+  const Ls = A.layout(c2, 500, { pauses: p2, tail: 2 * MIN });
+  ok(Ls.breaks.length === 1, 'pacco, asse: due minuti dall\'ultima chiamata non sono una pausa');
+  // tante pause in poco spazio: gli spazi si stringono, le barre restano
+  const many = []; for (let k = 0; k < 40; k++) many.push({ n: k + 1, t: T0 + k * 10 * MIN });
+  const Lm = A.layout(many, 300, { pauses: A.pausesOf(many) });
+  ok(Lm.breaks.length === 39 && Lm.bw > 0 && Lm.breaks.reduce((s, b) => s + b.x1 - b.x0, 0) <= 300 * 0.3 + 1e-6,
+    'pacco, asse: con 39 pause in 300 px gli spazi delle pause non superano un terzo della larghezza');
+
+  // ---- gli orari sotto le barre
+  const w8 = s => s.length * 8;
+  const xs = L.x.map(x => x + L.bw / 2);
+  const tk = A.timeTicks(c2, xs, { x0: 0, x1: 500, pauses: p2, w: w8 });
+  const kinds = tk.map(t => t.kind), byI = new Map(tk.map(t => [t.i, t]));
+  ok(kinds[0] === 'start' && kinds[kinds.length - 1] === 'end' && /^inizio 09:00$/.test(tk[0].text) && /^fine /.test(tk[tk.length - 1].text),
+    'pacco, asse: il primo orario dice l\'inizio e l\'ultimo la fine: ' + tk.map(t => t.text).join(' | '));
+  ok(byI.has(10) && byI.get(10).text === new Date(c2[10].t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
+    'pacco, asse: la prima chiamata dopo la pausa ha il suo orario');
+  ok(tk.every((t, k) => k === 0 || t.l >= tk[k - 1].l + tk[k - 1].w) && tk.every(t => t.l >= 0 && t.l + t.w <= 500),
+    'pacco, asse: gli orari non si sovrappongono e restano dentro il grafico');
+  ok(new Set(tk.filter(t => t.kind === 'time').map(t => t.text)).size === tk.filter(t => t.kind === 'time').length,
+    'pacco, asse: mai due volte lo stesso minuto');
+  // stretto: restano inizio e fine, prima di tutto il resto
+  const tn = A.timeTicks(c2, c2.map((c, i) => 4 + i * 9.8), { x0: 0, x1: 200, pauses: p2, w: w8 });
+  ok(tn.length >= 2 && tn[0].kind === 'start' && tn[tn.length - 1].kind === 'end',
+    'pacco, asse: in poco spazio inizio e fine vincono sugli altri orari: ' + tn.map(t => t.text).join(' | '));
+  // in corso: niente "fine", c'è "adesso" in fondo
+  const tl = A.timeTicks(c2, xs, { x0: 0, x1: 520, pauses: p2, live: true, nowX: 515, w: w8 });
+  ok(tl.some(t => t.kind === 'now' && t.text === 'adesso') && !tl.some(t => t.kind === 'end'),
+    'pacco, asse: con la sessione in corso l\'asse finisce con "adesso", non con la fine');
+  // una pagina di mezzo: né inizio né fine (non sono l'inizio e la fine della sessione)
+  const tm = A.timeTicks(c2, xs, { x0: 0, x1: 500, pauses: p2, first: false, last: false, w: w8 });
+  ok(!tm.some(t => t.kind === 'start' || t.kind === 'end'), 'pacco, asse: una pagina di mezzo non segna inizio e fine');
+  // fuori vista (zoom): nessun orario fuori dal grafico
+  const tz = A.timeTicks(c2, xs.map(x => x * 4 - 600), { x0: 0, x1: 500, pauses: p2, w: w8 });
+  ok(tz.every(t => t.x >= 0 && t.x <= 500) && !tz.some(t => t.kind === 'start'), 'pacco, asse: con lo zoom gli orari fuori vista non si scrivono');
+  // passata la mezzanotte: la data compare all'inizio e sul primo orario del giorno dopo
+  const night = [{ n: 1, t: new Date(2026, 11, 3, 23, 50).getTime() }, { n: 2, t: new Date(2026, 11, 3, 23, 55).getTime() }, { n: 3, t: new Date(2026, 11, 4, 0, 20).getTime() }, { n: 4, t: new Date(2026, 11, 4, 0, 21).getTime() }];
+  const pn = A.pausesOf(night), Ln = A.layout(night, 600, { pauses: pn });
+  const tnight = A.timeTicks(night, Ln.x.map(x => x + Ln.bw / 2), { x0: 0, x1: 600, pauses: pn, w: w8 });
+  const t3 = tnight.find(t => t.i === 2);
+  ok(/dic/.test(tnight[0].text) && t3 && /4 dic/.test(t3.text) && !/dic/.test((tnight.find(t => t.i === 1) || { text: '' }).text),
+    'pacco, asse: una sessione che passa la mezzanotte mostra la data all\'inizio e al cambio di giorno: ' + tnight.map(t => t.text).join(' | '));
+
+  // ---- le etichette su una riga (compattazioni): una per gruppo, la lunga se ci sta, se no la corta
+  const lab = A.placeLabels([{ x: 10, w: 150, pri: 2, align: 'left', g: 1 }, { x: 10, w: 60, pri: 1, align: 'left', g: 1 }, { x: 170, w: 250, pri: 2, align: 'left', g: 2 }, { x: 170, w: 60, pri: 1, align: 'left', g: 2 }, { x: 60, w: 40, pri: 1, align: 'left', g: 3 }], 0, 400);
+  ok(lab.length === 2 && lab[0].g === 1 && lab[0].w === 150 && lab[1].g === 2 && lab[1].w === 60 && lab[1].l === 170,
+    'pacco, asse: due etichette vicine non si coprono: la lunga se ci sta, se no la corta, una per gruppo, e quella che non ci sta resta fuori: ' + JSON.stringify(lab.map(l => [l.g, l.w, Math.round(l.l)])));
+
+  // ---- in corso o no
+  const d = { calls: c2, page: { from: 0, count: 20, total: 20 } }, lastT = c2[19].t;
+  ok(A.isLive(d, {}, lastT + 2 * MIN) && !A.isLive(d, {}, lastT + 3 * 3600000) && !A.isLive(d, { replay: true }, lastT) &&
+    A.isLive(d, { live: true }, lastT + 3 * 3600000) && !A.isLive({ calls: c2, page: { from: 0, count: 10, total: 20 } }, {}, lastT),
+    'pacco, asse: in corso se lo dice la mappa; se no, se l\'ultima chiamata è recente; mai in una registrazione o in una pagina vecchia');
+}
+
+module.exports = { run };
+
+if (require.main === module) {
+  let bad = 0;
+  run((cond, msg) => { if (!cond) bad++; console.log((cond ? 'ok   ' : 'FAIL ') + msg); });
+  if (bad) { console.log(bad + ' prove fallite'); process.exit(1); }
+  console.log('Tutto a posto.');
+}
