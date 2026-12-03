@@ -183,7 +183,8 @@ async function run(ok) {
     const [c1, c2] = await Promise.all([get(pA, '/api/store', 'POST', JSON.stringify({ action: 'compact' })), get(pB, '/api/store', 'POST', JSON.stringify({ action: 'retention' }))]);
     await Promise.all([get(pA, '/api/settings', 'POST', JSON.stringify({ storeKeepSteps: 60 })), get(pB, '/api/history?metric=all')]);
     const after = await Promise.all(engines.map(x => get(x.port, '/api/store')));
-    for (const x of engines) x.e.kill();
+    // fermati e usciti davvero, così le loro porte sono libere per le prove che vengono dopo
+    await Promise.all(engines.map(x => new Promise(r => { if (x.e.exitCode !== null || x.e.signalCode !== null) return r(); x.e.once('exit', r); x.e.kill(); setTimeout(r, 5000); })));
     await sleep(500);
     const logs = engines.map(x => x.out()).join('\n');
     ok(up.every(r => r.json && r.json.backend === 'sqlite' && r.json.notice === '') && c1.json && c1.json.ok && c2.json && c2.json.ok && after.every(r => r.status === 200 && r.json.backend === 'sqlite') && !/locked|SQLITE_BUSY|errore|Error/.test(logs),
@@ -204,8 +205,9 @@ async function run(ok) {
       bot.learn(proj, [{ kind: 'flaky-command', key: 'npm run e2e', sid: 's-vecchia', t: Date.now() - 3600000, agent: 'Claude', excerpt: 'FAIL e2e' }]);
       bot.stop();
       // una porta che non è mai quella dei due motori di prima (pA, pA + 30): con la stessa porta si riusava la loro
-      // sessione, che per questo motore non vale (401 a ogni richiesta), o si trovava la porta ancora occupata
-      const pC = pA + 20;
+      // sessione, che per questo motore non vale (401 a ogni richiesta), o si trovava la porta ancora occupata. Ed è fuori
+      // da 47910–47989, dove smoke-test avvia il suo motore subito dopo questa prova
+      const pC = pA + 60;
       SESSIONS.delete(pC);
       const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: { ...env(pC), PLATYPUS_DATA_DIR: old }, stdio: ['ignore', 'pipe', 'pipe'] });
       kids.push(e);
@@ -220,7 +222,8 @@ async function run(ok) {
       }
       book = (await get(pC, '/api/bottega?cwd=' + encodeURIComponent(proj))).json;
       report = (await get(pC, '/api/report')).json;
-      e.kill();
+      // si aspetta che il motore sia uscito davvero: la porta deve essere libera per chi viene dopo
+      await new Promise(r => { if (e.exitCode !== null || e.signalCode !== null) return r(); e.once('exit', r); e.kill(); setTimeout(r, 5000); });
       ok(costs && costs.projects['progetto.vecchio'] === 4.25 && book && book.lessons && book.lessons.length === 1 && report && report.releases && report.releases.length === 1,
         `primo avvio su una cartella della 2.12: costi, report e Libro mostrano subito i dati di prima (${costs ? costs.projects['progetto.vecchio'] + ' $' : 'nessun costo'}, ${book && book.lessons ? book.lessons.length : 0} lezione, ${report && report.releases ? report.releases.length : 0} release)`);
     }
