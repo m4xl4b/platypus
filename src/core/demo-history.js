@@ -7,6 +7,7 @@
 //   isms-docs        stabile
 // Dalla 2.14 anche la paura: azioni rischiose, paure mancate (in calo su portale-clienti, in aumento su mes-clone) e
 // cicatrici, più il messaggio "fear" in esperimento (con il messaggio l'agente aggiunge prudenza più spesso).
+// Dalla 2.19 i numeri del pacco per sessione (quote, affitto, compattazioni per ora), senza documenti `parcels`.
 // e il "giro in tondo" è in esperimento, con un effetto visibile (probabilmente utile più spesso con i messaggi).
 // Numeri a caso ma sempre gli stessi (seme fisso), così le prove li possono controllare.
 
@@ -38,6 +39,7 @@ function seedDemoHistory(store, now = Date.now()) {
   const pick = a => a[Math.floor(r() * a.length)];
   // la paura (2.14) ha il suo generatore: così i numeri di prima restano identici
   const rf = rng(20261120), pickF = a => a[Math.floor(rf() * a.length)];
+  const rp = rng(20261203); // il pacco (2.19)
   const sessions = store.collection('sessions'), steps = store.collection('steps'), feedback = store.collection('feedback'), experiments = store.collection('experiments'), projects = store.collection('projects');
   const risks = store.collection('risks');
   let nSessions = 0, nSteps = 0, nFeedback = 0, nRisks = 0;
@@ -86,6 +88,16 @@ function seedDemoHistory(store, now = Date.now()) {
               }
             }
             sessions.patch(sid, { risky_actions: n, missed_fears: missed, scars });
+          }
+          // il pacco (2.19, C9): i numeri per sessione, con il loro generatore (i numeri di prima restano identici)
+          {
+            const toolShare = along(p.shape, f, 58, 38) + (rp() - 0.5) * 8, fixedShare = 9 + rp() * 6;
+            sessions.patch(sid, {
+              fixed_share: Math.round(fixedShare * 100) / 100, tool_results_share: Math.round(toolShare * 100) / 100,
+              context_rent: Math.round(along(p.shape, f, 9e6, 4e6) * (0.6 + rp() * 0.8)),
+              compactions_per_hour: Math.round(Math.max(0, along(p.shape, f, 0.9, 0.3) + (rp() - 0.5) * 0.4) * 100) / 100,
+              prompt_share: Math.round((0.3 + rp() * 0.9) * 100) / 100,
+            });
           }
           if (p.shape !== 'steady') { experiments.put({ _id: sid + ':sessionLessons', project: key, t, sid, feature: 'sessionLessons', group: lessonsGroup }); }
           // i messaggi del giro in tondo, in esperimento: con i messaggi l'agente cambia strada più spesso

@@ -10,10 +10,21 @@
 // sessioni dietro; "dati insufficienti" sotto MIN_SESSIONS per parte.
 
 const DAY = 86400000;
-// le metriche: per sessione (dai riassunti), e il feedback (dai messaggi). "più è basso, meglio è" per tutte tranne lessons
-const SESSION_METRICS = ['loops', 'stuck', 'surprises', 'flaky', 'claims', 'stale', 'lessons', 'errors', 'actions', 'cost', 'risky_actions', 'missed_fears', 'scars'];
+// le metriche: per sessione (dai riassunti), e il feedback (dai messaggi). "più è basso, meglio è" per quelle in
+// LOWER_IS_BETTER; lessons è meglio se sale; per le altre (azioni, costo, le due quote del pacco qui sotto) né l'uno né l'altro.
+// Il pacco (2.19, C9), dai numeri per sessione che parcel/history.js mette nel riassunto:
+//   fixed_share           % dell'input di tutte le chiamate della sessione che è la parte fissa (prompt di sistema,
+//                         strumenti, elenchi): dipende dalla lunghezza della sessione, quindi né meglio né peggio
+//   tool_results_share    % dell'input che sono risultati degli strumenti: più è bassa, meglio è (si legge meno o meglio)
+//   context_rent          l'affitto della sessione: i token dei blocchi della conversazione (tutto tranne parte fissa e
+//                         memoria) sommati su ogni chiamata in cui hanno viaggiato. Più è basso, meglio è
+//   compactions_per_hour  compattazioni per ora di lavoro (fette di 5 minuti con almeno una chiamata): più è basso, meglio è
+//   prompt_share          % dell'input del capo che sono le parole di chi lavora: quanto è sottile il prompt nel pacco;
+//                         informativa, né meglio né peggio
+const PARCEL_METRICS = ['fixed_share', 'tool_results_share', 'context_rent', 'compactions_per_hour', 'prompt_share'];
+const SESSION_METRICS = ['loops', 'stuck', 'surprises', 'flaky', 'claims', 'stale', 'lessons', 'errors', 'actions', 'cost', 'risky_actions', 'missed_fears', 'scars', ...PARCEL_METRICS];
 const METRICS = [...SESSION_METRICS, 'feedback'];
-const LOWER_IS_BETTER = new Set(['loops', 'stuck', 'surprises', 'flaky', 'claims', 'stale', 'errors', 'risky_actions', 'missed_fears', 'scars']);
+const LOWER_IS_BETTER = new Set(['loops', 'stuck', 'surprises', 'flaky', 'claims', 'stale', 'errors', 'risky_actions', 'missed_fears', 'scars', 'tool_results_share', 'context_rent', 'compactions_per_hour']);
 const MIN_SESSIONS = 5;   // per ognuna delle due parti del confronto
 const WINDOW_WEEKS = 4;
 const MAX_RANGE = 2 * 366 * DAY;
@@ -121,4 +132,4 @@ function reportTrend(store, at) {
   return { metrics, recent: t.recent.sessions, before: t.before.sessions, min: MIN_SESSIONS };
 }
 
-module.exports = { query, queryAll, trend, reportTrend, REPORT_METRICS, bucketStart, addDays, METRICS, SESSION_METRICS, LOWER_IS_BETTER, MIN_SESSIONS, WINDOW_WEEKS, DAY };
+module.exports = { query, queryAll, trend, reportTrend, REPORT_METRICS, bucketStart, addDays, METRICS, SESSION_METRICS, PARCEL_METRICS, LOWER_IS_BETTER, MIN_SESSIONS, WINDOW_WEEKS, DAY };

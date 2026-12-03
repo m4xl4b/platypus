@@ -177,6 +177,8 @@ process.on('exit', code => {
   require('./unit-tokens').run(ok); // 2.17 (V3): colori solo in tokens.css e palette.js, niente stili in linea (SEC-XSS-3)
   require('./unit-mini').run(ok); // 2.17 (V6): la mini di Electron torna com'era (R3-1, R3-2)
   require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
+  require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
+  require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -274,8 +276,8 @@ process.on('exit', code => {
   }
   // lo storico: il motore apre il database accanto alle opzioni e lo dice nello stato (S9 di docs/plans/2.13-storage.md)
   const hist0 = await core.historyReady(), sse0 = await sseFirst(port);
-  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 8,
-    'storico: il motore apre platypus.db accanto alle opzioni, con le sue otto collezioni, e non ha avvisi da dare');
+  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 9,
+    'storico: il motore apre platypus.db accanto alle opzioni, con le sue nove collezioni, e non ha avvisi da dare');
   {
     // un database rovinato non ferma niente: l'ufficio parte lo stesso e lo dice
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
@@ -408,6 +410,13 @@ process.on('exit', code => {
     ok(mySteps.length === 4 && mySteps.every(x => x.project && x.outcome === 'error') && mySteps.filter(x => x.cmd === 'npm test' && x.action === 'verify').length === 3 && mySteps.some(x => x.action === 'read' && x.target === 'src/vecchio.ts') && hs.collection('sessions').get('bottega-smoke-0001') !== null &&
       hs.collection('steps').count({ session: { $in: demoIds } }) === 0 && hs.collection('sessions').count({ _id: { $in: demoIds } }) === 0,
       `storico: ${mySteps.length} passi e il riassunto della sessione aperta; niente della demo`);
+    // il pacco nello storico (2.19, C9): le quattro chiamate della sessione aperta, solo numeri; niente della demo
+    core.parcelHistory.sweep(core.state, { now: Date.now() + 3600000 });
+    core.history.summarize(core.state, { counts: core.sessionCounts }); core.history.flush();
+    const myParcels = hs.collection('parcels').find({ session: 'bottega-smoke-0001' });
+    const mySum = hs.collection('sessions').get('bottega-smoke-0001');
+    ok(myParcels.length === 4 && myParcels.every(x => x.agent === 'main' && x.project && x.total === 10) && hs.collection('parcels').count({ session: { $in: demoIds } }) === 0 && mySum && Number.isFinite(mySum.tool_results_share) && Number.isFinite(mySum.context_rent),
+      `storico: il pacco delle ${myParcels.length} chiamate della sessione aperta, i suoi numeri nel riassunto (risultati degli strumenti ${mySum && mySum.tool_results_share}%); niente della demo`);
     const sumS = hs.collection('sessions').get('bottega-smoke-0001');
     ok(sumS && sumS.surprises >= 1 && sumS.loops >= 1 && Number.isFinite(sumS.claims) && Number.isFinite(sumS.stale) && Number.isFinite(sumS.stuck) && Number.isFinite(sumS.flaky) && sumS.lessons === 0,
       `storico: il riassunto della sessione ha i conteggi (sorprese ${sumS && sumS.surprises}, giri in tondo ${sumS && sumS.loops}, bloccato ${sumS && sumS.stuck}, instabili ${sumS && sumS.flaky}, affermazioni senza prove ${sumS && sumS.claims}, memorie vecchie ${sumS && sumS.stale})`);
@@ -426,9 +435,9 @@ process.on('exit', code => {
     const hy1 = JSON.parse((await get(port, '/api/history?metric=loops&bucket=day')).body);
     const hyBad = await get(port, '/api/history?metric=boh');
     const lastWeek = hy.metrics && hy.metrics.loops.buckets[hy.metrics.loops.buckets.length - 1];
-    ok(hy.ok && Object.keys(hy.metrics).length === 14 && hy.metrics.missed_fears && hy.metrics.loops.buckets.length === 26 && lastWeek.sessions >= 1 && lastWeek.sum >= 1 && hy.metrics.loops.trend.verdict === 'not-enough' && Array.isArray(hy.metrics.feedback.buckets) &&
+    ok(hy.ok && Object.keys(hy.metrics).length === 19 && hy.metrics.missed_fears && hy.metrics.tool_results_share && hy.metrics.context_rent.trend && hy.metrics.loops.buckets.length === 26 && lastWeek.sessions >= 1 && lastWeek.sum >= 1 && hy.metrics.loops.trend.verdict === 'not-enough' && Array.isArray(hy.metrics.feedback.buckets) &&
       hy1.ok && hy1.bucket === 'day' && hy1.buckets.length >= 176 && hy1.buckets.length <= 182 && hyBad.status === 400,
-      `storico, /api/history: 14 metriche (con le tre della paura), 26 settimane, la sessione aperta nell'ultima (giri in tondo ${lastWeek && lastWeek.sum}); per giorno; una metrica sconosciuta rifiutata (${hy.ok && Object.keys(hy.metrics).length} metriche, ${hy.metrics && hy.metrics.loops.buckets.length} settimane, ${hy1.buckets && hy1.buckets.length} giorni, ${hy.metrics && hy.metrics.loops.trend.verdict}, ${hyBad.status})`);
+      `storico, /api/history: 19 metriche (con le tre della paura e le cinque del pacco), 26 settimane, la sessione aperta nell'ultima (giri in tondo ${lastWeek && lastWeek.sum}); per giorno; una metrica sconosciuta rifiutata (${hy.ok && Object.keys(hy.metrics).length} metriche, ${hy.metrics && hy.metrics.loops.buckets.length} settimane, ${hy1.buckets && hy1.buckets.length} giorni, ${hy.metrics && hy.metrics.loops.trend.verdict}, ${hyBad.status})`);
     const rr = await core.retention();
     ok(rr && rr.limitBytes === 200 * 1048576 && rr.trimmedForSize === 0 && Object.values(rr.removed).every(n => n === 0) && hs.collection('steps').count({ session: 'bottega-smoke-0001' }) === 4 && JSON.parse(hs.getMeta('retentionLast')).at === rr.at,
       'storico: la conservazione gira nel motore e lascia stare i passi recenti');
@@ -889,13 +898,13 @@ process.on('exit', code => {
     const rk = JSON.parse((await get(port, '/api/risks')).body), rkm = JSON.parse((await get(port, '/api/risks?missed=1&limit=5')).body), rk404 = await get(port, '/api/risks?project=nonesiste');
     ok(rk.ok && Array.isArray(rk.risks) && rk.demo === false && rkm.ok && rkm.risks.every(x => x.missed) && rk404.status === 404, `paura, /api/risks: risponde (${rk.risks.length} eventi), filtra le paure mancate, 404 per un progetto sconosciuto`);
     const fkKey = core.history.keys.keyNow(fakeCwd);
-    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 8 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
+    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 9 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
       `storico, /api/store: ${si.backend}, ${si.sizeBytes} byte, ${si.collections.length} collezioni, ${si.projects.length} progetti`);
     const cp = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'compact' }))).body);
     const exDir = path.join(tmp, 'esportazione');
     const ex = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: exDir }))).body);
     const exRel = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: 'relativa' }));
-    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 8 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
+    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 9 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
     const noConfirm = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'forget', cwd: fakeCwd }));
     // con la demo accesa: il suo Libro è finto e non si dimentica
     core.demo.start({ scale: 0.02 }); await sleep(800);

@@ -6,11 +6,12 @@
 //   projects     i progetti: chiave, alias, remote senza credenziali, nome della cartella      per sempre (finché "dimentica")
 //   lessons      le lezioni del Libro della bottega                                            180 giorni se di poco peso
 //   steps        un fatto per ogni azione: quando, chi, che cosa, su che cosa, com'è finita    90 giorni
-//   sessions     il riassunto di ogni sessione                                                 365 giorni
+//   sessions     il riassunto di ogni sessione (con i numeri del pacco per sessione, 2.19)      365 giorni
 //   feedback     i messaggi agli agenti (2.11) e che cosa è successo dopo                      365 giorni
 //   experiments  il gruppo assegnato a ogni sessione per ogni funzione del feedback (S11)      365 giorni
 //   risks        le azioni rischiose (2.14): regola, livello, prudenze, com'è finita            365 giorni
 //   daily        le statistiche per giorno e per settimana (lo stats.json di prima)            per sempre (sono piccole)
+//   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -63,6 +64,9 @@ const COLLECTIONS = {
       stuck: 'number', flaky: 'number', // fasi bloccate e comandi instabili (S12)
       risky_actions: 'number', missed_fears: 'number', scars: 'number', // la paura (2.14, R9): azioni di livello 2+, paure mancate, danni
       cost: 'number', tokens: 'number',
+      // il pacco (2.19, C9): i numeri per sessione, dalle chiamate scritte in `parcels` (parcel/history.js). Quote in
+      // percentuale dell'input di tutte le chiamate; l'affitto in token; le compattazioni per ora di lavoro
+      fixed_share: 'number', tool_results_share: 'number', context_rent: 'number', compactions_per_hour: 'number', prompt_share: 'number',
     },
     indexes: [['project', 't']],
     retention: { days: 365 },
@@ -97,6 +101,25 @@ const COLLECTIONS = {
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 365 },
+  },
+  parcels: {
+    // _id: "<sessione>:<agente>:<n>" (n: il numero della chiamata per quell'agente); t: quando è arrivata la risposta.
+    // Solo numeri (2.19, docs/plans/2.19-the-parcel.md C9): mai il testo dei blocchi, mai nomi di file. Le chiavi
+    // di 'input', 'output' e 'cache' sono fisse; quelle di 'tools' sono i nomi degli strumenti ("Read", "mcp:github")
+    fields: {
+      session: 'id', agent: 'id', model: 'string', n: 'number',
+      total: 'number', output: 'number',             // misurati: l'input intero (nuovo + cache) e l'output
+      cache: { read: 'number', write: 'number', fresh: 'number' },
+      input: {
+        fixed: 'number', memory: 'number', 'your-prompt': 'number', 'history-text': 'number', 'history-thinking': 'number',
+        'tool-calls': 'number', 'tool-results': 'number', reminders: 'number', 'hook-context': 'number', platypus: 'number', summary: 'number',
+      },
+      tools: NUM,                                     // i risultati degli strumenti per strumento
+      out: { thinking: 'number', text: 'number', 'tool-calls': 'number' },
+      cost: 'number', subscription: 'boolean', compact: 'boolean', sidechain: 'boolean',
+    },
+    indexes: [['project', 't'], ['session', 't']],
+    retention: { days: 180 },
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

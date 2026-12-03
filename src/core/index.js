@@ -27,6 +27,11 @@
 //   GET  /api/bottega/hints  {sid}  cosa direbbe il Nonno adesso: azioni in corso che corrispondono a una lezione
 //   GET  /api/embed          il motore del significato: fonte in uso, stato di ogni fonte, cache (vedi embed/)
 //   GET  /api/grounding      {sid, aid, replay}  mappa contro territorio: ricordi scaduti, modifiche alla cieca, percorsi inventati, affermazioni, sorprese
+//   GET  /api/parcel         {sid, aid, from, limit}  il pacco (2.19): le chiamate a Claude con i token per categoria, i più pesanti
+//   GET  /api/parcel/call    {sid, aid, n, text}  i blocchi di una chiamata; il testo solo con text=1, riletto ora dal transcript
+//   GET  /api/parcel/block   {sid, aid, i}  il testo di un blocco, riletto ora dal transcript
+//   GET  /api/mail           {sid}  le lettere tra gli agenti: compito, consumo, risposta, rapporto di compressione
+//   GET  /api/mail/letter    {sid, id, text}  una lettera; prompt e risposta solo con text=1
 //   GET  /api/hello          {n}  il saluto: la prova che questo è il Platypus dell'utente, e un numero per chiedere la sessione
 //   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
 //                            {ticket}  oppure per chi porta un biglietto: vale una volta, per 30 secondi
@@ -57,6 +62,9 @@ const i18n = require('../i18n');
 const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
+const { Parcels } = require('./parcel');
+const { ParcelHistory } = require('./parcel/history');
+const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
 const wsl = require('./wsl');
@@ -99,7 +107,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // ogni azione finita diventa un passo nello storico; i riassunti delle sessioni ogni minuto e alla chiusura
   state.on('step', (s, a, step) => { try { history.recordStep(s, a, step); } catch {} });
   state.on('risk', (s, a, step) => { try { history.recordRisk(s, a, step, displayName(a)); } catch {} }); // le azioni rischiose (2.14)
-  const summaryTimer = setInterval(() => { try { history.summarize(state, { counts: sessionCounts }); } catch {} }, 60000);
+  // prima il pacco di ogni chiamata (2.19, C9: parcel/history.js), che dà i suoi numeri per sessione al riassunto
+  const summaryTimer = setInterval(() => {
+    try { parcelHistory.sweep(state); } catch {}
+    try { history.summarize(state, { counts: sessionCounts }); } catch {}
+  }, 60000);
   summaryTimer.unref && summaryTimer.unref();
   const stats = new Stats(state, { store: history.store }); // nello storico, collezione daily
   // il Libro della bottega, nello storico. La cartella di un progetto (lo storico non la tiene) la cerca il motore
@@ -192,6 +204,57 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
   const extraTimer = setInterval(() => scanExtraClaude().catch(() => {}), 120 * 1000);
 
+  // ---- il pacco (2.19): che cosa parte verso Claude a ogni chiamata e che cosa torna, dai transcript (src/core/parcel)
+  // Il transcript di una sessione: quello che un osservatore sta già leggendo, o quello con quel nome nella cartella
+  // la demo (C10): i suoi transcript finti nascono alla prima domanda, nella cartella dei dati, e spariscono con lei
+  const demoParcelDir = path.join(dataDir(), 'demo-parcel');
+  let demoParcels = null;
+  function demoParcel(sid) {
+    if (!demo.on) {
+      if (demoParcels) { for (const k of Object.keys(demoParcels)) parcels.forget(k); demoParcels = null; try { fs.rmSync(demoParcelDir, { recursive: true, force: true }); } catch {} }
+      return null;
+    }
+    if (!demoParcels) {
+      const sa = state.sessions.get(demo.ids.a), sd = state.sessions.get(demo.ids.d);
+      const subs = sd ? [...sd.subs.values()].filter(x => x.type === 'general-purpose').slice(0, 3).map(x => ({ id: x.id, type: x.type, desc: x.desc || x.description || '' })) : [];
+      try {
+        fs.rmSync(demoParcelDir, { recursive: true, force: true });
+        demoParcels = buildDemoParcels(demoParcelDir, { a: sa && { sid: sa.id, cwd: sa.cwd }, d: sd && { sid: sd.id, cwd: sd.cwd, subs } });
+      } catch { demoParcels = {}; }
+      for (const [k, v] of Object.entries(demoParcels)) parcels.register(k, { ...v, source: (state.sessions.get(k) || {}).kind === 'cowork' ? 'cowork' : 'code' });
+    }
+    return demoParcels[sid] || null;
+  }
+  function locateSession(sid) {
+    const s = state.sessions.get(sid) || (replay && replay.state && replay.state.sessions.get(sid));
+    if (s && s.demo) return demoParcel(sid);
+    demoParcel(''); // la demo è finita: si toglie quello che aveva lasciato
+    const cwd = (s && s.cwd) || '';
+    // C8: le sessioni Cowork locali passano dallo stesso parser; home è la loro cartella .claude (per la memoria)
+    for (const w of [watcher, ...extraWatchers.values()]) {
+      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd, home: w.base, source: 'code' };
+    }
+    for (const w of coworkWatchers.values()) {
+      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd, home: w.base, source: 'cowork' };
+    }
+    const p = findSessionFile(base, sid);
+    if (p) return { main: p, cwd, home: base || claudeDir(), source: 'code' };
+    // una sessione Cowork locale non più seguita (più vecchia di 36 ore): nelle cartelle trovate dall'ultima ricerca
+    for (const b of ((state.coworkScan && state.coworkScan.bases) || []).slice(0, 40)) {
+      const q = findSessionFile(b.path, sid);
+      if (q) return { main: q, cwd, home: b.path, source: 'cowork' };
+    }
+    return null;
+  }
+  const parcels = new Parcels({ locate: locateSession, claudeHome: base || claudeDir(), subscription: () => state.settings.parcelBilling !== 'api' });
+  // il pacco nello storico (C9): le chiamate delle sessioni vere, solo numeri, e le letture pesanti per il Libro
+  const parcelHistory = new ParcelHistory({
+    history, parcels,
+    learn: (cwd, cases) => (state.settings.bottegaLearn ? bottega.learn(cwd, cases) : 0),
+    nameOf: (s, aid) => { const a = aid === 'main' ? s.main : s.subs.get(aid); return a ? displayName(a) : aid; },
+    log: msg => console.error('[platypus] ' + msg),
+  });
+
   // ---- permessi approvabili dall'ufficio: l'hook PermissionRequest resta in attesa della tua risposta
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
   state.approvals = approvals;
@@ -255,7 +318,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // la demo (C3): agenti finti, quindi ogni funzione nel modo più alto che ha nella 2.11, qualunque cosa dicano le
   // opzioni; un registro tutto suo, in memoria, che si svuota quando la demo finisce
   const demoFeedbackLog = new MemoryFeedbackLog();
-  const DEMO_FEEDBACK = { fbSessionLessons: 'on', fbElder: 'on', fbLoop: 'on', fbStale: 'shadow', fbClaims: 'shadow', fbDrift: 'shadow' };
+  const DEMO_FEEDBACK = { fbSessionLessons: 'on', fbElder: 'on', fbLoop: 'on', fbStale: 'shadow', fbClaims: 'shadow', fbDrift: 'shadow', fbContextDiet: 'shadow' };
   const isDemoCwd = cwd => { const k = normDir(cwd); return [...state.sessions.values()].some(x => x.demo && normDir(x.cwd) === k); };
   // PLATYPUS_FEEDBACK_CHECK=1: solo per la prova su una sessione vera (docs/plans/2.11-real-check.md)
   const FEEDBACK_CHECK = process.env.PLATYPUS_FEEDBACK_CHECK === '1';
@@ -902,6 +965,18 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/api/settings') return json(res, 200, state.settings);
     if (url.pathname === '/api/store') return json(res, 200, storeInfo());
     if (url.pathname === '/api/cowork-scan') return json(res, 200, state.coworkScan || {});
+    if (url.pathname === '/api/parcel' || url.pathname === '/api/parcel/call' || url.pathname === '/api/parcel/block' || url.pathname === '/api/mail' || url.pathname === '/api/mail/letter') {
+      const q = url.searchParams, sid = q.get('sid') || '', aid = q.get('aid') || 'main', text = q.get('text') === '1';
+      let out = null;
+      try {
+        if (url.pathname === '/api/parcel') out = parcels.summary(sid, aid, { from: q.get('from'), limit: q.get('limit') });
+        else if (url.pathname === '/api/parcel/call') out = parcels.call(sid, aid, q.get('n'), { text });
+        else if (url.pathname === '/api/parcel/block') out = parcels.block(sid, aid, Number(q.get('i')));
+        else if (url.pathname === '/api/mail') out = parcels.mail(sid);
+        else out = parcels.letter(sid, q.get('id') || '', { text });
+      } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      return out ? json(res, 200, out) : json(res, 404, { ok: false, error: 'session' });
+    }
     if (url.pathname === '/api/agentmap') return json(res, 200, agentMap(url.searchParams));
     if (url.pathname === '/api/agentmind') return json(res, 200, agentMind(url.searchParams));
     if (url.pathname === '/api/embed') return json(res, 200, embedder.status());
@@ -1130,10 +1205,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     stats.stop();
     notifier.stop();
     clearInterval(learnTimer); clearTimeout(learnSoon); clearInterval(judgeTimer);
+    clearInterval(summaryTimer);
+    // le sessioni appena finite: l'ultimo giro del pacco (C9), prima che il Libro salvi (le letture pesanti)
+    try { parcelHistory.sweep(state); } catch {}
     bottega.stop();
     embedder.stop();
     state.stop();
-    clearInterval(summaryTimer);
     clearInterval(retentionTimer);
     try { history.summarize(state, { counts: sessionCounts, final: true }); } catch {}
     history.stop(); // per ultimo: statistiche, Libro e registro hanno appena salvato
@@ -1168,7 +1245,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

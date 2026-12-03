@@ -389,6 +389,8 @@ class Demo {
     if (a) { // modelli ed effort finti: età e costumi diversi in ufficio
       a.model = pick(['claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-1', 'claude-3-5-haiku-20241022']);
       a.effort = pick(['low', 'medium', 'medium', 'high', 'xhigh', 'max']);
+      // 2.19 C7: il peso finto della lettera, da poche centinaia a qualche migliaio di token (scala logaritmica)
+      a.mailOut = Math.round(250 * Math.pow(24, Math.random()));
     }
     this.hook(sid, 'SubagentStart', { agent_id: aid, agent_type: type });
     return aid;
@@ -441,7 +443,10 @@ class Demo {
         if (q > 0.996 && a.type !== 'reviewer') { for (let k = 0; k < 3; k++) this.hook(s.id, 'PostToolUseFailure', { agent_id: a.id, agent_type: a.type, tool_name: 'Bash' }); }
         const kids = subs.filter(k => k.parentId === a.id).length;
         const endP = s.id === this.ids.b ? 0.025 : (kids ? 0 : 0.012);
-        if (q < endP) this.hook(s.id, 'SubagentStop', { agent_id: a.id, agent_type: a.type });
+        if (q < endP) {
+          a.mailBack = Math.round(120 + Math.random() * 900); // 2.19 C7: la risposta, sottile
+          this.hook(s.id, 'SubagentStop', { agent_id: a.id, agent_type: a.type });
+        }
         else if (q < 0.004 + endP && a.type !== 'reviewer') this.hook(s.id, 'PermissionRequest', { agent_id: a.id, agent_type: a.type, tool_name: 'Bash', tool_input: { command: 'npm run migrate' } });
         else if (q < 0.45) this.world.act(s, a, (name, extra) => this.hook(s.id, name, extra));
         else if (q < 0.55) this.hook(s.id, 'PostToolUse', { agent_id: a.id, agent_type: a.type });

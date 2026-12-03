@@ -89,11 +89,13 @@ const DEFAULT_SETTINGS = {
   fbClaims: 'off',         // affermazioni senza prove a fine turno (nella 2.11 al massimo in ombra)
   fbDrift: 'off',          // richiamo al compito (nella 2.11 al massimo in ombra)
   fbFear: 'shadow',        // 2.14: la paura prima di un'azione rischiosa senza prudenza. In ombra di base: prima si misura
+  fbContextDiet: 'off',    // 2.19: la dieta del contesto, prima di leggere intero un file pesante (nella 2.19 al massimo in ombra)
   bottegaLearn: true,   // il Libro della bottega impara dalle sessioni (dal vivo e dall'archivio)
   coworkDirs: '',       // cartelle extra dove cercare le sessioni Cowork (separate da ;)
   claudeDirs: '',       // altre cartelle di configurazione di Claude Code (es. dentro WSL), separate da ;
   wslAllUsers: false,   // WSL: segui tutti gli utenti Linux, root compreso (di base solo quello predefinito; SEC-DATA-6)
   lang: 'auto',         // lingua: auto (quella del sistema), it, en
+  parcelBilling: 'subscription', // il pacco (2.19): con un abbonamento il costo è "equivalente" (prezzi dell'API), con l'API è speso
   energySaving: 'auto', // risparmio energetico dell'ufficio: auto (striscia mini o a batteria), on, off (2.16, docs/plans/2.16-energy-contract.md)
   // significato con gli embedding (vedi embed/): auto | ollama | onnx | tfidf; Ollama solo su loopback.
   // Di base automatico (deciso da Max il 2026-11-18, dopo che sei modelli di Ollama hanno battuto il TF-IDF con
@@ -227,6 +229,7 @@ class OfficeState extends EventEmitter {
         if (k === 'lang') { this.settings.lang = str === 'auto' || i18n.LANGS[str] ? str : 'auto'; continue; }
         // SEC-DATA-3: le cartelle da seguire stanno su questo computer (o dentro WSL): una cartella di rete non si salva
         if (k === 'coworkDirs' || k === 'claudeDirs') { this.settings[k] = cleanDirList(str); continue; }
+        if (k === 'parcelBilling') { this.settings.parcelBilling = str === 'api' ? 'api' : 'subscription'; continue; }
         if (k === 'energySaving') { this.settings.energySaving = ['auto', 'on', 'off'].includes(str) ? str : 'auto'; continue; }
         if (Object.values(feedback.FEATURES).includes(k)) { this.settings[k] = feedback.cleanMode(k, str); continue; }
         if (embedOpts.SETTINGS.includes(k)) { this.settings[k] = embedOpts.cleanSetting(k, str, this.settings[k]); continue; }
@@ -358,6 +361,8 @@ class OfficeState extends EventEmitter {
       if (!meta.agentType && sp.type) meta.agentType = sp.type;
       if (!meta.description && sp.description) meta.description = sp.description;
       if (!meta.parentAgentId && sp.parent) meta.parentAgentId = sp.parent;
+      // 2.19 C7: il peso della lettera, stimato dalla lunghezza del compito (il pacco dà i numeri veri a richiesta)
+      if (!a.mailOut && sp.prompt) a.mailOut = estTokens(sp.prompt);
     }
     if (meta.agentType && a.type !== meta.agentType) {
       // i token già contati sotto il tipo provvisorio passano al tipo vero
@@ -741,6 +746,7 @@ class OfficeState extends EventEmitter {
     const a = agentId ? this.ensureSub(s, agentId, meta, true, ts) : s.main;
     if (line.type === 'system' && line.subtype === 'compact_boundary') return this.mindOf(s, a).boundary(ts, line.compactMetadata);
     if (line.type === 'attachment' && line.attachment && line.attachment.type === 'queued_command' && typeof line.attachment.prompt === 'string') {
+      if (this.noteBack(s, line.attachment.prompt, false)) return;
       if (!agentId) this.mindOf(s, a).setGoal(ts, line.attachment.prompt);
       return;
     }
@@ -750,6 +756,7 @@ class OfficeState extends EventEmitter {
     const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter(b => b && b.type === 'text' && b.text).map(b => b.text) : [];
     for (const raw of texts) {
       const t = String(raw).trim();
+      if (this.noteBack(s, t, false)) continue;
       if (!t || t.startsWith('[Request interrupted') || /^<(command-name|local-command|system-reminder|bash-|task-notification)/.test(t)) continue;
       const m = this.mindOf(s, a);
       if (!agentId || !m.goals.length) m.setGoal(ts, t);
@@ -815,6 +822,7 @@ class OfficeState extends EventEmitter {
       return;
     }
     if (type === 'attachment' && line.attachment && line.attachment.type === 'queued_command' && typeof line.attachment.prompt === 'string' && !agentId) {
+      if (this.noteBack(s, line.attachment.prompt, !opts.replay)) return; // la lettera di un sottoagente in background, non un obiettivo
       this.mindOf(s, s.main).setGoal(ts || this.now(), line.attachment.prompt); // messaggio mandato mentre lavorava
       return;
     }
@@ -878,7 +886,7 @@ class OfficeState extends EventEmitter {
         return;
       }
       if (typeof content === 'string') {
-        this.onUserText(s, a, content, ts, agentId);
+        this.onUserText(s, a, content, ts, agentId, live);
       } else if (Array.isArray(content)) {
         let hadResult = false;
         for (const b of content) {
@@ -908,11 +916,12 @@ class OfficeState extends EventEmitter {
               const subId = r.agentId;
               const sub = subId && s.subs.get(subId);
               if (sub && (FINAL_STATUSES.has(st) || b.is_error)) {
+                sub.mailBack = estTokens(b.content); // 2.19 C7: il peso della risposta, stimato
                 this.finishSub(s, sub, b.is_error ? tr('Si è fermato') : tr('Ha finito!'), !live);
               } else if (sub && !FINAL_STATUSES.has(st)) sub.background = true;
             }
           } else if (b.type === 'text' && b.text) {
-            this.onUserText(s, a, b.text, ts, agentId);
+            this.onUserText(s, a, b.text, ts, agentId, live);
           }
         }
         if (hadResult) this.step(s, a, agentId, 'thinking', tr('Valuta il risultato…'), ts);
@@ -922,7 +931,25 @@ class OfficeState extends EventEmitter {
     this.touch();
   }
 
-  onUserText(s, a, text, ts, agentId) {
+  // 2.19 C0: un sottoagente in background risponde dopo, con una <task-notification> (in un comando in coda o in un
+  // testo dell'utente): è il segnale che ha finito, e il peso della busta che torna. Vero se il testo è una notifica
+  // (che non è un obiettivo). live: falso per la parte vecchia del transcript (si chiude senza animazione).
+  noteBack(s, text, live = true) {
+    const t = String(text || '').trimStart();
+    if (!t.startsWith('<task-notification')) return false;
+    const m = /<task-id>\s*([^<\s]{1,100})\s*<\/task-id>/.exec(t);
+    const sub = m && s.subs.get(m[1]);
+    if (sub && !sub.finished) {
+      const r = /<result>([\s\S]*?)<\/result>/.exec(t);
+      if (!sub.mailBack) sub.mailBack = estTokens(r ? r[1] : t);
+      const st = /<status>\s*([a-z_]{1,30})\s*<\/status>/i.exec(t);
+      this.finishSub(s, sub, !st || st[1].toLowerCase() === 'completed' ? tr('Ha finito!') : tr('Si è fermato'), !live);
+      this.touch();
+    }
+    return true;
+  }
+
+  onUserText(s, a, text, ts, agentId, live = true) {
     const t = String(text).trim();
     if (!t) return;
     if (t.startsWith('[Request interrupted')) { a.pending = 0; this.userAnswered(s, a, agentId); a.interruptedAt = ts; this.setAgent(a, 'idle', tr('Interrotto da te'), ts); return; }
@@ -931,6 +958,7 @@ class OfficeState extends EventEmitter {
       this.setAgent(a, 'thinking', tr('Comando {cmd}', { cmd: m ? m[1] : '' }), ts);
       return;
     }
+    if (this.noteBack(s, t, live)) return;
     if (t.startsWith('<local-command') || t.startsWith('<system-reminder>') || t.startsWith('<bash-') || t.startsWith('<task-notification')) return;
     // l'obiettivo (stella polare): per un sottoagente il suo primo messaggio, per il capo ogni nuova richiesta
     const m = this.mindOf(s, a);
@@ -1362,6 +1390,14 @@ function noteModel(a, line) {
   if (e && EFFORTS.has(e)) a.effort = e;
 }
 
+// 2.19 C7: token stimati di un testo (stringa o blocchi), circa 3,4 caratteri per token; solo per il peso delle buste
+function estTokens(c) {
+  let n = 0;
+  if (typeof c === 'string') n = c.length;
+  else if (Array.isArray(c)) for (const b of c) if (b && typeof b.text === 'string') n += b.text.length;
+  return Math.round(n / 3.4);
+}
+
 function pub(a, rate, now = Date.now()) {
   const tok = a.tok.in + a.tok.out + a.tok.cr + a.tok.cw;
   return {
@@ -1369,6 +1405,7 @@ function pub(a, rate, now = Date.now()) {
     parentId: a.parentId || null, team: a.team || '', phase: a.phase || '', workflow: a.workflow || '',
     status: a.status, action: a.action, toolCount: a.toolCount, background: !!a.background,
     startedAt: a.startedAt, lastActivity: a.lastActivity, statusSince: a.statusSince, finished: a.finished,
+    finishedAt: a.finishedAt || 0, mailOut: a.mailOut || 0, mailBack: a.mailBack || 0, // 2.19 C7: le buste (token stimati)
     tokens: tok, cost: weight(a.tok) * rate,
     errStreak: a.errStreak || 0, interruptedAt: a.interruptedAt || 0,
     model: a.model || '', effort: a.effort || '',

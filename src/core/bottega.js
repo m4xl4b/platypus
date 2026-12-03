@@ -9,6 +9,9 @@
 //   stale-trap     file che diventano spesso ricordi scaduti (ci lavorano più agenti insieme)
 //   ghost-path     percorsi inventati che tornano (es. un file rinominato cercato col vecchio nome)
 //   slow-step      comandi che restano appesi a lungo
+//   heavy-read     (2.19) un file, per il solo nome, o un tipo di strumento che pesa molto nel pacco delle chiamate a
+//                  Claude: la chiave è "Read <nome del file>" oppure il tipo ("Bash", "MCP github"); la prova è solo
+//                  numeri ("31% · 41k": la quota dell'input dell'agente e la lettura più grande). Nasce da parcel/history.js
 
 const crypto = require('crypto');
 const { tr, trn } = require('../i18n');
@@ -25,7 +28,20 @@ const SCAR_WEIGHT = 0.5;           // una cicatrice è una lezione già al primo
 const LESSON_WEIGHT = 1.5;         // sotto questa soglia (o con un caso solo) è un'osservazione
 const MAX_LESSONS = 300, MAX_EVIDENCE = 8;
 const SLOW_MS = 5 * 60000;         // un comando che ci mette più di così è "lento"
-const KINDS = ['flaky-command', 'fragile-file', 'known-fix', 'loop-trap', 'stale-trap', 'ghost-path', 'slow-step', 'scar'];
+const KINDS = ['flaky-command', 'fragile-file', 'known-fix', 'loop-trap', 'stale-trap', 'ghost-path', 'slow-step', 'scar', 'heavy-read'];
+// una lettura pesante in pezzi: il file (solo il nome) se la chiave è "Read <nome>", altrimenti il tipo di strumento
+const HEAVY_FILE_TOOLS = ['Read', 'NotebookRead'];
+function heavyParts(key) {
+  const s = String(key || ''), i = s.indexOf(' ');
+  const tool = i < 0 ? s : s.slice(0, i);
+  return HEAVY_FILE_TOOLS.includes(tool) && i > 0 ? { tool, file: s.slice(i + 1) } : { tool: s, file: '' };
+}
+// la quota media delle prove ("31% · 41k" → 31), o null
+function heavyShare(l) {
+  const v = (l.evidence || []).map(e => Number((/^(\d+(?:\.\d+)?)%/.exec(String((e && e.excerpt) || '')) || [])[1])).filter(Number.isFinite);
+  return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
+}
+const baseName = p => String(p || '').replace(/\\/g, '/').split('/').pop();
 // una cicatrice è certa se almeno un caso ha un segno nei fatti (errore, file sparito, recupero). Un caso con il solo segno
 // delle parole dell'utente ("dov'è finito il file?") ha la prova che comincia con "?": da solo resta un'osservazione (Max, 2.14)
 const scarCertain = l => (l.evidence || []).some(e => e && !String(e.excerpt || '').startsWith('?'));
@@ -477,6 +493,8 @@ function hints(session, agents, lessons, now = Date.now()) {
       if (cmd && (l.kind === 'flaky-command' || l.kind === 'slow-step' || l.kind === 'loop-trap')) return sameCmd(l.key, cmd);
       if (cur.act === 'edit' && (l.kind === 'fragile-file' || l.kind === 'stale-trap')) return l.key === cur.target;
       if ((cur.act === 'read' || cur.act === 'search') && l.kind === 'ghost-path') return l.key === cur.target;
+      // una lettura pesante (2.19): lo stesso nome di file, letto adesso
+      if (cur.act === 'read' && l.kind === 'heavy-read') { const f = heavyParts(l.key).file; return !!f && baseName(cur.target) === f; }
       if (l.kind === 'known-fix' && cur.err && cur.fail) return fixParts(l.key)[0] === pat;
       // una cicatrice: la stessa forma di comando, sullo stesso bersaglio (o su tutto il progetto)
       if (l.kind === 'scar' && cur.risk) { const [shape, target] = l.key.split(' → '); return shape === cur.risk.shape && (target === '*' || !cur.risk.target || target === cur.risk.target); }
@@ -504,6 +522,7 @@ function elderLine(l) {
     case 'ghost-path': return tr('{file} non c\'è: l\'avete già cercato ({when}), forse ha cambiato nome.', { file: l.key, when });
     case 'known-fix': return tr('Quell\'errore l\'ha già sistemato {who} in {file} ({when}).', { who, file, when });
     case 'scar': { const s = scarParts(l); return s.where ? tr('Qui {cmd} ha già distrutto del lavoro su {file} ({when}). Stavolta, prima: {advice}.', { cmd: s.shape, file: s.where, when, advice: s.advice }) : tr('Qui {cmd} ha già distrutto del lavoro ({when}). Stavolta, prima: {advice}.', { cmd: s.shape, when, advice: s.advice }); }
+    case 'heavy-read': { const h = heavyParts(l.key), pct = heavyShare(l) ?? '?'; return h.file ? tr('Leggere {file} intero qui si mangia il {pct}% del contesto ({when}): usa offset/limit o grep.', { file: h.file, pct, when }) : tr('Qui i risultati di {tool} si mangiano il {pct}% del contesto ({when}): chiedi solo quello che serve.', { tool: h.tool, pct, when }); }
     default: return l.key;
   }
 }
@@ -543,6 +562,9 @@ function lessonReport(lessons, max = MAX_CLAUDEMD) {
         if (!cmd) return '';
         return file ? tr('Qui {cmd} ha già distrutto del lavoro su {file}. Prima di rifarlo: {advice}.', { cmd, file, advice: s.advice }) : tr('Qui {cmd} ha già distrutto del lavoro. Prima di rifarlo: {advice}.', { cmd, advice: s.advice });
       }
+      // le letture pesanti (2.19) per ora restano nel Libro e nel fumetto: all'agente arriveranno quando context-diet
+      // uscirà dall'ombra, dopo aver visto i dati (né nel CLAUDE.md né nelle lezioni a inizio sessione)
+      case 'heavy-read': return '';
       default: return val(l.title || l.key);
     }
   };
@@ -612,8 +634,14 @@ function describe(l) {
     case 'scar': { const s = scarParts(l); return { title: s.where ? tr('Cicatrice: {cmd} su {file}', { cmd: s.shape, file: s.where }) : tr('Cicatrice: {cmd}', { cmd: s.shape }), detail: tr('Dopo questa azione si sono visti i segni di un danno (probabile). La prossima volta, prima: {advice}.', { advice: s.advice }) + ' ' + seen }; }
     case 'ghost-path': return { title: tr('Percorso che non esiste: {file}', { file: l.key }), detail: tr('Gli agenti lo cercano ma non c\'è: forse è stato spostato o rinominato.') + ' ' + seen };
     case 'slow-step': return { title: tr('Passo lento: {cmd}', { cmd: l.key }), detail: tr('Resta appeso a lungo: meglio lanciarlo in background o con un limite di tempo.') + ' ' + seen };
+    case 'heavy-read': {
+      const h = heavyParts(l.key), pct = heavyShare(l) ?? '?';
+      return h.file
+        ? { title: tr('Lettura pesante: {file}', { file: h.file }), detail: tr('Letto intero, occupa in media il {pct}% del contesto dell\'agente nelle chiamate dopo: usa offset/limit o grep.', { pct }) + ' ' + seen }
+        : { title: tr('Risultati pesanti: {tool}', { tool: h.tool }), detail: tr('I risultati di questo strumento occupano in media il {pct}% del contesto dell\'agente: chiedi solo quello che serve (filtra l\'output, limita le righe).', { pct }) + ' ' + seen };
+    }
     default: return { title: l.key, detail: seen };
   }
 }
 
-module.exports = { Bottega, digest, hints, elderLine, renderSection, sectionReport, lessonLines, fixParts, sameCmd, cmdCore, projectKey, normDir, errorPattern, weightOf, isStrong, KINDS, HALF_LIFE, SCAR_HALF_LIFE, SCAR_WEIGHT, LESSON_WEIGHT };
+module.exports = { Bottega, digest, hints, elderLine, renderSection, sectionReport, lessonLines, fixParts, heavyParts, heavyShare, sameCmd, cmdCore, projectKey, normDir, errorPattern, weightOf, isStrong, KINDS, HEAVY_FILE_TOOLS, HALF_LIFE, SCAR_HALF_LIFE, SCAR_WEIGHT, LESSON_WEIGHT };

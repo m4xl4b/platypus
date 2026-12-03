@@ -32,9 +32,11 @@ const EVENTS = new Set([...CONTEXT_EVENTS, ...STOP_EVENTS]);
 const RULES = { SessionStart: [], PreToolUse: [], PostToolUse: [], PostToolUseFailure: [], Stop: [], SubagentStop: [] };
 
 // ---- le funzioni e i loro modi
-const FEATURES = { sessionLessons: 'fbSessionLessons', elder: 'fbElder', loop: 'fbLoop', stale: 'fbStale', claims: 'fbClaims', drift: 'fbDrift', fear: 'fbFear' };
+const FEATURES = { sessionLessons: 'fbSessionLessons', elder: 'fbElder', loop: 'fbLoop', stale: 'fbStale', claims: 'fbClaims', drift: 'fbDrift', fear: 'fbFear', contextDiet: 'fbContextDiet' };
 const MODES = ['off', 'shadow', 'on', 'experiment'];
-const SHADOW_ONLY = new Set(['stale', 'claims', 'drift']); // nella 2.11 queste tre registrano soltanto: prima si guardano i dati
+// nella 2.11 stale, claims e drift registrano soltanto: prima si guardano i dati. Dalla 2.19 anche contextDiet (la
+// lettura pesante: un file che qui si legge intero e pesa molto nel contesto)
+const SHADOW_ONLY = new Set(['stale', 'claims', 'drift', 'contextDiet']);
 const featureOfSetting = k => Object.keys(FEATURES).find(f => FEATURES[f] === k) || null;
 // il valore di un'opzione fb*, ripulito: un modo valido, e mai "acceso" (né "esperimento", che è acceso per metà delle
 // sessioni) per le funzioni solo in ombra

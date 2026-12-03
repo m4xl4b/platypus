@@ -448,8 +448,8 @@ function bottegaTests(ok) {
   const recent = Date.now() - 3 * 86400000; // i passi finti partono dal 1970: li spostiamo a tre giorni fa
   const cases = bt.digest(sess, [a, b]).map(c => ({ ...c, t: recent + c.t }));
   const kinds = new Set(cases.map(c => c.kind));
-  // le cicatrici (2.14) nascono da un'azione rischiosa segnata dal motore: hanno le loro prove in scarTests
-  for (const k of bt.KINDS.filter(k => k !== 'scar')) ok(kinds.has(k), `dai fatti della sessione: ${k}`);
+  // le cicatrici (2.14) nascono da un'azione rischiosa segnata dal motore: hanno le loro prove in scarTests; le letture pesanti (2.19) dal pacco, in unit-parcel-history
+  for (const k of bt.KINDS.filter(k => k !== 'scar' && k !== 'heavy-read')) ok(kinds.has(k), `dai fatti della sessione: ${k}`);
   ok(cases.some(c => c.kind === 'known-fix' && /→ src\/auth\/refresh\.ts$/.test(c.key)), 'correzione nota: schema d\'errore → file corretto');
   ok(cases.some(c => c.kind === 'loop-trap' && c.key === 'npx tsc --noEmit'), 'trappola: il comando intero, non la sua etichetta');
   // il libro, in una cartella temporanea
@@ -818,6 +818,14 @@ async function fearStoreTests(ok) {
     ok(r2 && r2.level === 2 && r2.ruleIds.join() === 'git-reset-hard' && r2.missed === true && r2.prudence === 0 && r2.missing.includes('backup') && !steps.find(x => x.id === 't1').risk,
       'paura: git reset --hard senza prudenza è segnato sul passo come paura mancata; npm test no');
     ok(s.branch === 'feature/login', 'paura: il branch della sessione arriva dal transcript');
+    // 2.19 C0: un sottoagente in background; la sua risposta arriva dopo come <task-notification> in un comando in coda
+    use('ag1', 'Agent', { description: 'Review', prompt: 'review the parser please', subagent_type: 'reviewer' });
+    st.applyTranscriptLine(S, 'bg01', line('user', 'review the parser please'), { meta: { toolUseId: 'ag1', agentType: 'reviewer' } });
+    st.applyTranscriptLine(S, null, line('user', [{ type: 'tool_result', tool_use_id: 'ag1', content: 'Async agent launched.' }], { toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'bg01' } }));
+    const goals0 = st.mindOf(s, s.main).goals.length;
+    st.applyTranscriptLine(S, null, { type: 'attachment', timestamp: iso(now += 1000), cwd, attachment: { type: 'queued_command', prompt: '<task-notification>\n<task-id>bg01</task-id>\n<tool-use-id>ag1</tool-use-id>\n<status>completed</status>\n<result>' + 'x'.repeat(1700) + '</result>\n</task-notification>' } });
+    const bg = s.subs.get('bg01');
+    ok(bg && bg.mailBack === 500 && bg.finished && st.mindOf(s, s.main).goals.length === goals0, `posta: la notifica di un sottoagente in background lo chiude subito e dà la busta che torna (${bg && bg.mailBack} token); non diventa un obiettivo`);
     // con prudenza: commit prima, e albero pulito
     bash('t3', 'git add -A && git commit -m wip', '[feature/login abc] wip');
     bash('t4', 'git status', 'On branch feature/login\nnothing to commit, working tree clean');
