@@ -395,6 +395,13 @@ body.tiny .podlabel small { display: none; }
 #info dt { color: var(--dim); }
 #info dd { margin: 0; word-break: break-word; }
 #info .al { color: var(--orange); }
+/* posta interna (2.19, C7): la lettera (misurato / derivato / stimato con una lettera sola, il testo dal vivo) e la posta della sessione */
+#info .how { font-style: normal; color: var(--dim); border: var(--bw-1) solid var(--dim); padding: 0 var(--sp-2); margin-left: var(--sp-4); }
+#info h4 { margin: var(--sp-8) 0 var(--sp-4); font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--acc); }
+#info pre.letter { margin: 0; padding: var(--sp-8); max-height: 30vh; overflow: auto; background: var(--black); color: var(--ink); font-family: 'VT', monospace; font-size: var(--fs-16); line-height: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+#info .sub { margin-top: var(--sp-8); }
+#info .tabs { margin: var(--sp-4) 0 0; }
+#roomlist .tabs { margin-bottom: var(--sp-8); }
 
 /* ---------- aiuto, schermata vuota, avvisi ---------- */
 #help { position: absolute; right: 8px; top: 8px; z-index: 70; max-width: min(640px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; /* in una finestra bassa l'aiuto scorre invece di uscire dallo schermo */ }

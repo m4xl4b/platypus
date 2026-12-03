@@ -174,6 +174,7 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'mail') return showMailList(sid); // posta interna (2.19, C7)
   if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
     const r = await api('/api/focus', { sid });
@@ -264,6 +265,7 @@ function resetFloor() {
   resetNpcs();
   dropRelax();
   confetti = [];
+  mail.env = []; // le buste in volo restano sul piano che si lascia
   hideInfo();
   $('#roomlist').hidden = true;
 }
@@ -315,6 +317,7 @@ function reconcile() {
   else if (inReplay) { if (s) { layoutFloor(s); syncChars(s); } updateVcr(); }
   else if (lobby) { layoutLobby(); updateBoard(); }
   else { layoutFloor(s); syncChars(s); }
+  mailNote(); // posta interna (2.19, C7): lettere partite e tornate, lette da questo stato
 }
 
 // ================================================================ replay (seminterrato)
@@ -1286,7 +1289,7 @@ function updateFloorLabels() {
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + mailButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
@@ -2242,6 +2245,7 @@ function drawFloorScene(t) {
   for (const d of list) d.draw();
   for (const c of chars.values()) drawFearStamp(c, t); // dopo i mobili: il timbro sta sulla scrivania, davanti a tutto
   if (isNight()) drawNight(t);
+  drawMail(t);
   drawConfetti();
 }
 
@@ -3122,7 +3126,7 @@ function showInfo(sid, aid) {
 function hideInfo() { focusId = null; $('#info').hidden = true; for (const ch of chars.values()) ch.last = ''; }
 
 function showReleases(s) {
-  roomListKey = null;
+  roomListKey = null; mailListSid = null;
   const box = $('#roomlist');
   const rels = (s.releases || []).slice().reverse();
   const KIND = { commit: 'COMMIT', pr: 'PR', merge: 'MERGE', tag: 'TAG', tests: 'TEST', push: 'PUSH' };
@@ -3134,7 +3138,7 @@ function showReleases(s) {
 
 let roomListKey = null;
 function showRoomList(key) {
-  roomListKey = key;
+  roomListKey = key; mailListSid = null;
   renderRoomList();
   $('#roomlist').hidden = false;
 }
@@ -3166,7 +3170,7 @@ canvas.addEventListener('mousemove', e => {
   let best = null;
   for (const c of [...chars.values(), ...npcs.filter(n => n.npc !== 'cat')]) if (Math.abs(wx - c.x) < 8 && wy < c.y + 2 && wy > c.y - 26) best = c;
   hoverId = best ? best.id : null;
-  canvas.style.cursor = best ? 'pointer' : '';
+  canvas.style.cursor = best || mailHit(wx, wy) ? 'pointer' : ''; // anche una busta si apre con un clic (2.19, C7)
 });
 canvas.addEventListener('mouseleave', () => { hoverId = null; showTip(null); });
 
@@ -3179,6 +3183,8 @@ canvas.addEventListener('click', e => {
     else if (h && h.cab) playArcade(h.cab);
     return;
   }
+  const env = mailHit(wx, wy); // le buste stanno sopra a tutto: si aprono per prime (2.19, C7)
+  if (env) { showLetter(floor.s.id, env.letters); return; }
   let best = null;
   for (const c of chars.values()) if (Math.abs(wx - c.x) < 8 && wy < c.y + 2 && wy > c.y - 26) best = c;
   if (best) { showInfo(best.sid, best.id); return; }
@@ -3196,6 +3202,261 @@ canvas.addEventListener('click', e => {
   const room = floor.rooms.find(r => wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h);
   if (room) showRoomList(room.key); else hideInfo();
 });
+
+// ---- posta interna (2.19, C7)
+// Quando un capo affida un compito a un sottoagente, una busta attraversa il piano dalla sua scrivania a quella del
+// sottoagente, grande secondo i token della lettera (in scala logaritmica); quando il risultato torna, una busta più
+// sottile e gialla fa la strada al contrario. Arrivata, la busta resta qualche secondo sulla scrivania:
+// un clic la apre (la lettera: compito, misure, rapporto di compressione e, solo lì e solo dal vivo, il testo).
+// Niente richieste a ogni stato: partenze e ritorni si leggono dallo stato che arriva già. Un sottoagente nuovo e
+// recente è una lettera partita (da parentId, o dal capo del piano); un sottoagente che finisce è una lettera tornata.
+// Le misure vengono dai campi mailOut e mailBack di ogni sottoagente (token della lettera e della risposta), se il
+// motore li manda; senza, una busta piccola fissa. /api/mail si chiede solo quando si apre una busta o la posta della
+// sessione; se il motore non la conosce, la pagina mostra quello che ha visto (mail.ledger), senza testi.
+// Prestazioni: al massimo MAIL_MAX buste per piano tra in volo e appoggiate. Oltre, sparisce la busta appoggiata più
+// vecchia; se volano tutte, la nuova si unisce all'ultima in volo, che porta il numero. Una busta in volo chiede ogni
+// fotogramma (live) solo finché vola. Con il risparmio energetico, o con meno movimento chiesto dal sistema, le buste
+// non volano: compaiono già sulla scrivania di chi le riceve.
+const MAIL_MAX = 6;                       // buste per piano, in volo e appoggiate
+const MAIL_REST_MS = 6000;                // quanto resta sulla scrivania una busta arrivata
+const MAIL_FRESH_MS = 20000;              // come per chi arriva dall'ascensore: volano solo le partenze recenti
+const MAIL_SPEED = 110;                   // pixel al secondo
+const MAIL_SMALL = { out: 800, back: 300 }; // senza mailOut e mailBack: una busta piccola
+const MAIL_LEDGER_MAX = 200;              // lettere ricordate per sessione (solo numeri, nomi e compito: niente testi)
+const MAIL_TEXT_MAX = 20000;              // caratteri del testo mostrati nella lettera
+const MAIL_HOW = { measured: tr('misurato'), derived: tr('derivato'), estimated: tr('stimato') };
+// seen: sid -> (id del sottoagente -> finito?); ledger: sid -> (id -> lettera); env: le buste del piano che si guarda
+const mail = { primed: new Set(), seen: new Map(), ledger: new Map(), env: [], api: null, apiSid: '', apiT: 0 };
+
+const mailNum = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+// a ogni stato nuovo: aggiorna le lettere viste di tutte le sessioni e, sul piano che si guarda, fa partire le buste
+function mailNote() {
+  const now = Date.now(), t = performance.now();
+  const alive = new Set();
+  let k = 0;
+  for (const s of sessions()) {
+    alive.add(s.id);
+    let seen = mail.seen.get(s.id), book = mail.ledger.get(s.id);
+    if (!seen) { seen = new Map(); book = new Map(); mail.seen.set(s.id, seen); mail.ledger.set(s.id, book); }
+    const primed = mail.primed.has(s.id); // il primo stato di una sessione si annota soltanto
+    const here = !!(floor && floor.s && floor.s.id === s.id && !floor.s._replay);
+    const byId = new Map(s.subs.map(a => [a.id, a]));
+    for (const a of s.subs) {
+      const from = a.parentId && a.parentId !== a.id ? a.parentId : 'main';
+      const parent = from === 'main' ? s.main : byId.get(from);
+      let l = book.get(a.id);
+      if (!l) {
+        l = { id: a.id, from, to: a.id, fromName: 'CLAUDE', toName: '', type: '', description: '', t0: a.startedAt || now, t1: null,
+          out: { tokens: 0, how: '' }, back: { tokens: 0, how: '' }, consumed: 0, local: true };
+        book.set(a.id, l);
+        if (book.size > MAIL_LEDGER_MAX) book.delete(book.keys().next().value);
+      }
+      l.toName = agentName(a); if (parent) l.fromName = agentName(parent);
+      l.type = a.type || ''; if (a.description) l.description = a.description;
+      l.consumed = mailNum(a.tokens);
+      if (mailNum(a.mailOut)) l.out = { tokens: mailNum(a.mailOut), how: 'estimated' };
+      if (mailNum(a.mailBack)) l.back = { tokens: mailNum(a.mailBack), how: 'estimated' };
+      l.t1 = a.finished ? l.t1 || a.finishedAt || now : null;
+      const prev = seen.get(a.id);
+      seen.set(a.id, !!a.finished);
+      if (!primed || !here) continue;
+      // le lettere partite insieme (un capo che ne manda cinque) escono una dopo l'altra, a 160 ms
+      if (prev === undefined) { if (!a.finished && now - (a.startedAt || 0) < MAIL_FRESH_MS) mailSend('out', from, a.id, l, t + 160 * k++); }
+      else if (a.finished && !prev) mailSend('back', a.id, from, l, t + 160 * k++);
+    }
+    // chi non è più nello stato (finito da qualche secondo) si dimentica; la sua lettera resta nel registro
+    for (const id of [...seen.keys()]) if (!byId.has(id)) seen.delete(id);
+    mail.primed.add(s.id);
+  }
+  for (const sid of [...mail.seen.keys()]) if (!alive.has(sid)) { mail.seen.delete(sid); mail.ledger.delete(sid); mail.primed.delete(sid); }
+}
+// il punto di una scrivania dove si appoggia la busta (accanto alla tastiera); chi è fuori vista la riceve alla porta della sala
+function mailSpot(id) {
+  const d = deskFor(id);
+  if (d) return { x: d.x + 12, y: d.top + 17, col: d.role === 'boss' ? colorFor(floor.s.id) : d.color };
+  if (floor) for (const r of floor.rooms) if ((r.g.manager && r.g.manager.id === id) || r.g.members.some(a => a.id === id)) return { x: r.doorX, y: r.y + 6, col: r.color };
+  return null;
+}
+// token -> misura della busta, in scala logaritmica: 100 token o meno la più piccola, un milione o più la più grande
+function mailSize(tokens, back) {
+  const lv = Math.max(0, Math.min(4, Math.log10(Math.max(1, tokens) / 100)));
+  const w = 6 + Math.round(lv * 2);
+  return { w, h: back ? Math.max(4, Math.round(w * 0.45)) : Math.max(5, Math.round(w * 0.65)) };
+}
+function mailSend(dir, from, to, l, t0) {
+  if (!floor) return;
+  const a = mailSpot(from), b = mailSpot(to);
+  if (!a || !b) return;
+  const tokens = (dir === 'out' ? l.out.tokens : l.back.tokens) || MAIL_SMALL[dir];
+  if (mail.env.length >= MAIL_MAX) {
+    const rest = mail.env.find(e => e.state === 'rest'); // la più vecchia già arrivata lascia il posto
+    if (rest) mail.env.splice(mail.env.indexOf(rest), 1);
+    else { // volano tutte: la lettera sale sull'ultima busta in volo nella stessa direzione, che mostra il numero
+      const host = mail.env.filter(e => e.dir === dir).pop() || mail.env[mail.env.length - 1];
+      host.letters.push({ id: l.id, dir }); host.n++;
+      if (tokens > host.tokens) { host.tokens = tokens; Object.assign(host, mailSize(tokens, host.dir === 'back')); } // la busta più grossa
+      markDirty();
+      return;
+    }
+  }
+  const sz = mailSize(tokens, dir === 'back');
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const e = { dir, from, to, a, b, tokens, w: sz.w, h: sz.h, col: dir === 'out' ? a.col : b.col, n: 1, letters: [{ id: l.id, dir }],
+    t0, dur: Math.max(1200, Math.min(4500, dist / MAIL_SPEED * 1000)), lift: Math.min(40, 8 + dist * 0.15), state: 'fly', until: 0, px: null, py: null };
+  if (energy) { e.state = 'rest'; e.until = t0 + MAIL_REST_MS; } // niente volo: la busta è già arrivata
+  mail.env.push(e);
+}
+function updateMail(t) {
+  if (!mail.env.length) return;
+  let gone = false;
+  for (const e of mail.env) {
+    if (e.state === 'fly' && t >= e.t0 + e.dur) { e.state = 'rest'; e.until = t + MAIL_REST_MS; markDirty(); }
+    if (e.state === 'rest' && t >= e.until) { e.state = 'gone'; gone = true; }
+  }
+  if (gone) { mail.env = mail.env.filter(e => e.state !== 'gone'); markDirty(); }
+}
+// sopra tutto il resto (anche sopra il buio della notte): la busta è un'informazione, come il timbro della paura
+function drawMail(t) {
+  for (const e of mail.env) {
+    const a = mailSpot(e.from) || e.a, b = mailSpot(e.to) || e.b; // le sale possono essersi spostate
+    let x = b.x, y = b.y;
+    if (e.state === 'fly') {
+      live(); // vola: ogni fotogramma, finché arriva
+      if (t < e.t0) { e.px = null; continue; } // aspetta il suo turno
+      const k0 = Math.min(1, (t - e.t0) / e.dur), k = k0 < 0.5 ? 2 * k0 * k0 : 1 - 2 * (1 - k0) * (1 - k0);
+      x = a.x + (b.x - a.x) * k; const gy = a.y + (b.y - a.y) * k;
+      y = gy - Math.sin(Math.PI * k) * e.lift; // un arco leggero sopra il pavimento
+      R(Math.round(x - e.w / 2) + 1, Math.round(gy + e.h / 2) + 2, Math.max(2, e.w - 2), 1, PAL.shade.mid); // l'ombra
+    } else redrawAt(e.until);
+    e.px = x; e.py = y;
+    drawEnvelope(x, y, e);
+  }
+}
+function drawEnvelope(x, y, e) {
+  const w = e.w, h = e.h, x0 = Math.round(x - w / 2), y0 = Math.round(y - h / 2), paper = e.dir === 'back' ? C.yellow : C.white;
+  if (e.n > 1) { R(x0 + 2, y0 - 2, w, h, C.dgrey); R(x0 + 3, y0 - 1, w - 2, h - 2, paper); } // altre lettere sotto
+  R(x0, y0, w, h, C.dgrey);
+  R(x0 + 1, y0 + 1, w - 2, h - 2, paper);
+  if (h >= 5) { // la patella: una V dagli angoli in alto fino al sigillo
+    const half = Math.floor((w - 2) / 2), drop = h - 4;
+    for (let i = 0; i < half; i++) { const yy = y0 + 1 + Math.round(i * drop / Math.max(1, half - 1)); R(x0 + 1 + i, yy, 1, 1, C.lgrey); R(x0 + w - 2 - i, yy, 1, 1, C.lgrey); }
+    R(x0 + Math.floor(w / 2) - 1, y0 + h - 3, 2, 2, e.col); // il sigillo del colore di chi scrive
+  } else R(x0 + Math.floor(w / 2) - 1, y0 + 1, 2, h - 2, e.col);
+  if (e.n > 1) { const s = String(Math.min(99, e.n)); R(x0 + w - 2, y0 - 7, s.length * 4 + 1, 7, C.red); pixText(s, x0 + w - 1, y0 - 6, C.white, 5); }
+}
+function mailHit(wx, wy) {
+  for (let i = mail.env.length - 1; i >= 0; i--) {
+    const e = mail.env[i];
+    if (e.px != null && Math.abs(wx - e.px) <= Math.max(5, e.w / 2 + 2) && Math.abs(wy - e.py) <= Math.max(5, e.h / 2 + 2)) return e;
+  }
+  return null;
+}
+
+// le lettere vere dal motore, quando si apre qualcosa (mai a ogni stato): tre secondi di memoria
+async function mailFetch(sid) {
+  if (mail.apiSid === sid && Date.now() - mail.apiT < 3000) return mail.api;
+  let r = null;
+  try { const j = await (await apiFetch('/api/mail?sid=' + encodeURIComponent(sid))).json(); if (j && j.ok && Array.isArray(j.letters)) r = j; } catch {}
+  mail.api = r; mail.apiSid = sid; mail.apiT = Date.now();
+  return r;
+}
+function mailName(sid, id, fallback) {
+  if (id === 'main') return 'CLAUDE';
+  const s = getSession(sid), a = s && s.subs.find(x => x.id === id);
+  if (a) return agentName(a);
+  const l = (mail.ledger.get(sid) || new Map()).get(id);
+  return (l && l.toName) || fallback || String(id || '');
+}
+function mailRatio(l) { const r = mailNum(l.ratio) || (mailNum(l.consumed) && mailNum(l.back && l.back.tokens) ? l.consumed / l.back.tokens : 0); return r; }
+function ratioText(r) { return '×' + (r >= 10 ? Math.round(r) : dec(r.toFixed(1))); }
+function howMark(how) { const w = MAIL_HOW[how]; return w ? ` <i class="how" title="${esc(w)}">${esc(w[0].toUpperCase())}</i>` : ''; }
+function tokHow(x) { return x && mailNum(x.tokens) ? esc(tokText(mailNum(x.tokens))) + howMark(x.how) : '—'; }
+const clockText = t => new Date(t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// la lettera: subito con quello che sa la pagina, poi con i numeri del motore, poi con il testo (dal vivo, mai salvato)
+async function showLetter(sid, items, i = 0) {
+  const it = items[i];
+  if (!it) return;
+  const tok = showLetter.tok = {}; // una lettera aperta dopo prende il posto di questa
+  focusId = null;
+  const box = $('#info');
+  const local = (mail.ledger.get(sid) || new Map()).get(it.id) || null;
+  const paint = (l, full, note) => {
+    const dd = (k, v) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>';
+    const r = l ? mailRatio(l) : 0;
+    box.innerHTML = panelHead('<h3>' + esc(it.dir === 'back' ? tr('LETTERA DI RITORNO') : tr('LETTERA')) + '</h3>') +
+      (!l ? '<p class="dim">' + esc(tr('Questa lettera non è più nel registro.')) + '</p>' : '<dl>' +
+        dd(tr('Mittente'), esc(mailName(sid, l.from, l.fromName))) + dd(tr('Destinatario'), esc(mailName(sid, l.to, l.toName))) +
+        (l.type ? dd(tr('Tipo'), esc(l.type)) : '') + (l.description ? dd(tr('Compito'), esc(l.description)) : '') +
+        dd(tr('Partita'), mailNum(l.t0) ? esc(clockText(l.t0)) : '—') + dd(tr('Tornata'), mailNum(l.t1) ? esc(clockText(l.t1)) : esc(tr('non ancora'))) +
+        dd(tr('Lettera'), tokHow(l.out)) + dd(tr('Letti dal sottoagente'), tokHow({ tokens: l.consumed, how: l.local ? '' : 'measured' })) +
+        (mailNum(l.files) ? dd(tr('File letti'), esc(String(mailNum(l.files)))) : '') + dd(tr('Risposta'), tokHow(l.back)) +
+        (r ? dd(tr('Rapporto'), esc(tr('letti {read}, restituiti {back}', { read: tokText(mailNum(l.consumed)), back: tokText(mailNum(l.back && l.back.tokens)) })) + ' · ' + esc(ratioText(r))) : '') +
+        (l.fork ? dd(tr('Fork'), esc(tr('contesto ereditato: {n} token', { n: tokText(mailNum(l.inherited)) }))) : '') + '</dl>') +
+      (note ? '<p class="dim">' + esc(note) + '</p>' : '') +
+      (full && full.prompt != null ? '<h4>' + esc(tr('Testo della lettera')) + '</h4><pre class="letter" data-k="prompt"></pre>' : '') +
+      (full && full.result != null ? '<h4>' + esc(tr('Testo della risposta')) + '</h4><pre class="letter" data-k="result"></pre>' : '') +
+      (items.length > 1 ? '<div class="sub dim">' + esc(trn('{n} lettera in questa busta', '{n} lettere in questa busta', items.length)) + '</div><div class="tabs">' +
+        items.map((x, j) => `<button type="button" data-j="${j}" class="${j === i ? 'on' : ''}" title="${esc(mailName(sid, x.id))}">${j + 1}</button>`).join('') + '</div>' : '');
+    // i testi vengono dal transcript: solo textContent, mai HTML
+    for (const pre of box.querySelectorAll('pre.letter')) { const s = String(full[pre.dataset.k] ?? ''); pre.textContent = s.length > MAIL_TEXT_MAX ? s.slice(0, MAIL_TEXT_MAX) + '…' : s; }
+    box.querySelector('.x').onclick = e => { e.stopPropagation(); showLetter.tok = null; hideInfo(); };
+    for (const btn of box.querySelectorAll('button[data-j]')) btn.onclick = () => showLetter(sid, items, Number(btn.dataset.j));
+  };
+  paint(local, null, '');
+  box.hidden = false;
+  const got = await mailFetch(sid);
+  if (showLetter.tok !== tok || box.hidden) return;
+  const l = got ? got.letters.find(x => x && x.to === it.id) || got.letters.find(x => x && x.id === it.id) : null;
+  if (!l) { paint(local, null, got ? '' : tr('Il motore non dà ancora la posta: qui solo quello che si è visto in ufficio, senza i testi.')); return; }
+  paint(l, null, '');
+  try {
+    const r = await (await apiFetch('/api/mail/letter?sid=' + encodeURIComponent(sid) + '&id=' + encodeURIComponent(l.id) + '&text=1')).json();
+    if (r && r.ok && showLetter.tok === tok && !box.hidden) paint(r.letter || l, r, '');
+  } catch {}
+}
+
+// "Posta di questa sessione": dalla bacheca del piano, nel pannello di destra (lo stesso dell'elenco di una sala)
+let mailListSid = null, mailSort = 'time';
+function mailButton(s) {
+  const n = (mail.ledger.get(s.id) || new Map()).size;
+  return '<button data-do="mail" title="' + esc(tr('Le lettere tra il capo e i sottoagenti di questa sessione')) + '">' + tr('POSTA') + (n ? ' · ' + n : '') + '</button>';
+}
+function showMailList(sid) {
+  roomListKey = null; mailListSid = sid;
+  const box = $('#roomlist');
+  box.innerHTML = panelHead('<h3>' + esc(tr('POSTA DELLA SESSIONE')) + '</h3>') + '<div class="sub">…</div>';
+  box.querySelector('.x').onclick = () => { box.hidden = true; mailListSid = null; };
+  box.hidden = false;
+  renderMailList();
+}
+const mailWeight = l => (mailNum(l.out && l.out.tokens) + mailNum(l.back && l.back.tokens)) || mailNum(l.consumed);
+async function renderMailList() {
+  const sid = mailListSid;
+  if (!sid) return;
+  const got = await mailFetch(sid);
+  const box = $('#roomlist');
+  if (mailListSid !== sid || roomListKey || box.hidden) return;
+  const s = getSession(sid);
+  const letters = (got ? got.letters.filter(Boolean) : [...(mail.ledger.get(sid) || new Map()).values()]).slice();
+  const by = { time: (a, b) => mailNum(b.t0) - mailNum(a.t0), size: (a, b) => mailWeight(b) - mailWeight(a), ratio: (a, b) => mailRatio(b) - mailRatio(a) };
+  letters.sort(by[mailSort] || by.time);
+  const sorts = [['time', tr('ORA')], ['size', tr('PESO')], ['ratio', tr('RAPPORTO')]];
+  box.innerHTML = panelHead(`<h3>${esc(tr('POSTA DELLA SESSIONE'))}${s ? ' · ' + esc(projName(s)) : ''}</h3>`) +
+    `<div class="sub">${esc(trn('{n} lettera', '{n} lettere', letters.length))}${got ? '' : ' · ' + esc(tr('solo quelle viste da quando la pagina è aperta'))}</div>` +
+    `<div class="tabs">${sorts.map(([k, lb]) => `<button type="button" data-sort="${k}" class="${mailSort === k ? 'on' : ''}">${lb}</button>`).join('')}</div><div class="list">` +
+    (letters.length ? letters.map((l, i) => {
+      const r = mailRatio(l), w = mailWeight(l);
+      return `<div class="row" data-i="${i}" role="button" tabindex="0"><i class="dot ${mailNum(l.t1) ? 'done' : 'working'}"></i><span class="n">${esc(mailName(sid, l.to, l.toName))}</span>` +
+        `<span class="a" title="${esc(l.description || '')}">${esc(l.description || l.type || '')}</span><span class="d">${w ? esc(tokText(w)) : '—'}${r ? ' · ' + esc(ratioText(r)) : ''}</span></div>`;
+    }).join('') : '<div class="row">' + esc(tr('Ancora nessuna lettera tra agenti in questa sessione.')) + '</div>') + '</div>';
+  box.querySelector('.x').onclick = () => { box.hidden = true; mailListSid = null; };
+  for (const btn of box.querySelectorAll('button[data-sort]')) btn.onclick = () => { mailSort = btn.dataset.sort; renderMailList(); };
+  for (const row of box.querySelectorAll('.row[data-i]')) {
+    const l = letters[Number(row.dataset.i)];
+    row.onclick = () => showLetter(sid, [{ id: l.to, dir: mailNum(l.t1) ? 'back' : 'out' }]);
+    row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.onclick(); } };
+  }
+}
 
 // ================================================================ HUD, ascensore, ticker, suoni
 function updateHud() {
@@ -3459,6 +3720,7 @@ function frame(t) {
   } else if (floor && viewSid) {
     update(dt, t);
     updateNpcs(dt, t);
+    updateMail(t);
     updateConfetti(dt);
     if (confetti.length) live();
     if (covered !== !!frame.wasCovered) { frame.wasCovered = covered; markDirty(); } // mappa o pannello chiusi, striscia mini lasciata

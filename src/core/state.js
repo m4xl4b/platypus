@@ -360,6 +360,8 @@ class OfficeState extends EventEmitter {
       if (!meta.agentType && sp.type) meta.agentType = sp.type;
       if (!meta.description && sp.description) meta.description = sp.description;
       if (!meta.parentAgentId && sp.parent) meta.parentAgentId = sp.parent;
+      // 2.19 C7: il peso della lettera, stimato dalla lunghezza del compito (il pacco dà i numeri veri a richiesta)
+      if (!a.mailOut && sp.prompt) a.mailOut = estTokens(sp.prompt);
     }
     if (meta.agentType && a.type !== meta.agentType) {
       // i token già contati sotto il tipo provvisorio passano al tipo vero
@@ -910,6 +912,7 @@ class OfficeState extends EventEmitter {
               const subId = r.agentId;
               const sub = subId && s.subs.get(subId);
               if (sub && (FINAL_STATUSES.has(st) || b.is_error)) {
+                sub.mailBack = estTokens(b.content); // 2.19 C7: il peso della risposta, stimato
                 this.finishSub(s, sub, b.is_error ? tr('Si è fermato') : tr('Ha finito!'), !live);
               } else if (sub && !FINAL_STATUSES.has(st)) sub.background = true;
             }
@@ -1364,6 +1367,14 @@ function noteModel(a, line) {
   if (e && EFFORTS.has(e)) a.effort = e;
 }
 
+// 2.19 C7: token stimati di un testo (stringa o blocchi), circa 3,4 caratteri per token; solo per il peso delle buste
+function estTokens(c) {
+  let n = 0;
+  if (typeof c === 'string') n = c.length;
+  else if (Array.isArray(c)) for (const b of c) if (b && typeof b.text === 'string') n += b.text.length;
+  return Math.round(n / 3.4);
+}
+
 function pub(a, rate, now = Date.now()) {
   const tok = a.tok.in + a.tok.out + a.tok.cr + a.tok.cw;
   return {
@@ -1371,6 +1382,7 @@ function pub(a, rate, now = Date.now()) {
     parentId: a.parentId || null, team: a.team || '', phase: a.phase || '', workflow: a.workflow || '',
     status: a.status, action: a.action, toolCount: a.toolCount, background: !!a.background,
     startedAt: a.startedAt, lastActivity: a.lastActivity, statusSince: a.statusSince, finished: a.finished,
+    finishedAt: a.finishedAt || 0, mailOut: a.mailOut || 0, mailBack: a.mailBack || 0, // 2.19 C7: le buste (token stimati)
     tokens: tok, cost: weight(a.tok) * rate,
     errStreak: a.errStreak || 0, interruptedAt: a.interruptedAt || 0,
     model: a.model || '', effort: a.effort || '',
