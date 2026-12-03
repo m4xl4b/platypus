@@ -746,6 +746,7 @@ class OfficeState extends EventEmitter {
     const a = agentId ? this.ensureSub(s, agentId, meta, true, ts) : s.main;
     if (line.type === 'system' && line.subtype === 'compact_boundary') return this.mindOf(s, a).boundary(ts, line.compactMetadata);
     if (line.type === 'attachment' && line.attachment && line.attachment.type === 'queued_command' && typeof line.attachment.prompt === 'string') {
+      if (this.noteBack(s, line.attachment.prompt)) return;
       if (!agentId) this.mindOf(s, a).setGoal(ts, line.attachment.prompt);
       return;
     }
@@ -755,6 +756,7 @@ class OfficeState extends EventEmitter {
     const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter(b => b && b.type === 'text' && b.text).map(b => b.text) : [];
     for (const raw of texts) {
       const t = String(raw).trim();
+      if (this.noteBack(s, t)) continue;
       if (!t || t.startsWith('[Request interrupted') || /^<(command-name|local-command|system-reminder|bash-|task-notification)/.test(t)) continue;
       const m = this.mindOf(s, a);
       if (!agentId || !m.goals.length) m.setGoal(ts, t);
@@ -820,6 +822,7 @@ class OfficeState extends EventEmitter {
       return;
     }
     if (type === 'attachment' && line.attachment && line.attachment.type === 'queued_command' && typeof line.attachment.prompt === 'string' && !agentId) {
+      if (this.noteBack(s, line.attachment.prompt)) return; // la lettera di un sottoagente in background, non un obiettivo
       this.mindOf(s, s.main).setGoal(ts || this.now(), line.attachment.prompt); // messaggio mandato mentre lavorava
       return;
     }
@@ -928,6 +931,21 @@ class OfficeState extends EventEmitter {
     this.touch();
   }
 
+  // 2.19 C0: un sottoagente in background risponde dopo, con una <task-notification> (in un comando in coda o in un
+  // testo dell'utente): il peso della busta che torna. Vero se il testo è una notifica (che non è un obiettivo).
+  noteBack(s, text) {
+    const t = String(text || '').trimStart();
+    if (!t.startsWith('<task-notification')) return false;
+    const m = /<task-id>\s*([^<\s]{1,100})\s*<\/task-id>/.exec(t);
+    const sub = m && s.subs.get(m[1]);
+    if (sub && !sub.mailBack) {
+      const r = /<result>([\s\S]*?)<\/result>/.exec(t);
+      sub.mailBack = estTokens(r ? r[1] : t);
+      this.touch();
+    }
+    return true;
+  }
+
   onUserText(s, a, text, ts, agentId) {
     const t = String(text).trim();
     if (!t) return;
@@ -937,6 +955,7 @@ class OfficeState extends EventEmitter {
       this.setAgent(a, 'thinking', tr('Comando {cmd}', { cmd: m ? m[1] : '' }), ts);
       return;
     }
+    if (this.noteBack(s, t)) return;
     if (t.startsWith('<local-command') || t.startsWith('<system-reminder>') || t.startsWith('<bash-') || t.startsWith('<task-notification')) return;
     // l'obiettivo (stella polare): per un sottoagente il suo primo messaggio, per il capo ogni nuova richiesta
     const m = this.mindOf(s, a);

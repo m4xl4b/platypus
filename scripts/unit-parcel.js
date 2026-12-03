@@ -156,6 +156,8 @@ function body(ok, tmp) {
     const lead = new Synth({ truth: TRUTH, fixed: 16000 });
     lead.prompt('Review the three modules in parallel.');
     const ids = lead.call([{ thinking: 200 }, { tool: 'Agent', input: { description: 'Review parser', prompt: fake('en', 1200), subagent_type: 'reviewer' } }, { tool: 'Agent', input: { description: 'Review export', prompt: fake('en', 900), subagent_type: 'reviewer' } }, { tool: 'Agent', input: { description: 'Fork: check tests', prompt: fake('en', 400) } }]);
+    // il contesto che il fork eredita e che il suo transcript non ha (C0): la catena del capo tranne l'ultima riga copiata
+    const inh = lead.chain.reduce((t, x) => t + x.tokens, 0) - lead.chain[lead.chain.length - 1].tokens;
     const subs = [
       lead.spawn(ids[0], { agentId: 'a1111', type: 'reviewer', description: 'Review parser', prompt: fake('en', 1200) }),
       lead.spawn(ids[1], { agentId: 'a2222', type: 'reviewer', description: 'Review export', prompt: fake('en', 900) }),
@@ -185,7 +187,7 @@ function body(ok, tmp) {
     ok(mail && mail.letters.length === 3 && mail.letters.every(l => l.to && l.back && l.consumed > l.back.tokens * 10), 'posta: tre lettere, ognuna con il consumo del sottoagente molto più grande della risposta');
     const L = Object.fromEntries(mail.letters.map(l => [l.to, l]));
     ok(L.a1111.files === 2 && L.a1111.ratio > 20 && !L.a1111.fork && L.a1111.description === 'Review parser', `posta: file letti, rapporto di compressione (${L.a1111.ratio}), descrizione breve`);
-    ok(L.a3333.fork && L.a3333.inherited > 15000 && !L.a1111.inherited, `posta: il fork eredita il contesto del capo (${L.a3333.inherited} token)`);
+    ok(L.a3333.fork && near(L.a3333.inherited, inh, 0.15) && !L.a1111.inherited, `posta: il fork eredita il contesto del capo (${L.a3333.inherited} token, veri ${inh})`);
     ok(!JSON.stringify(mail).includes(fake('en', 200)) && !JSON.stringify(sum).includes(fake('code', 100)), 'posta e riepilogo: nessun testo dei transcript senza text=1');
     const let1 = svc.letter(lead.sid, mail.letters[0].id, { text: true }), let0 = svc.letter(lead.sid, mail.letters[0].id);
     ok(let1.ok && let1.prompt.length === 1200 && let1.result.length === 1500 && let0.prompt === undefined, 'lettera: prompt e risposta solo con text, riletti dal file');
@@ -212,8 +214,45 @@ function body(ok, tmp) {
         const svc = new Parcels({ locate: () => ({ main: f, cwd: '' }) });
         const m = svc.mail('fixture');
         ok(m && m.letters.length === want.letters && m.letters.every(l => l.back && l.ratio > 5) && m.letters.filter(l => l.fork).length === 1, `fixture ${name}: ${m && m.letters.length} lettere con risposta, un fork`);
+        // C0: un sottoagente in background risponde con una <task-notification>, non con la ricevuta della chiamata Agent
+        const bg = m && m.letters.find(l => l.async);
+        ok(bg && bg.to === 'f2b' && bg.back.tokens > 100 && m.letters.filter(l => l.async).length === 1, `fixture ${name}: la lettera in background torna con la notifica (${bg && Math.round(bg.back.tokens)} token)`);
       }
     }
+  }
+
+  // ---------------------------------------------------------------- C0: la forma delle sessioni vere
+  console.log('pacco: la forma delle sessioni vere (C0)');
+  if (fs.existsSync(FIX)) {
+    // righe che restano solo nel transcript: con rendered nel file, un allegato senza non parte
+    const S1 = C.scan(path.join(FIX, 'tool-loop.jsonl'));
+    const recordOnly = S1.lines.filter(r => r.kind === 'attachment' && !r.b.length).length;
+    const sent = S1.lines.flatMap(r => r.b).map(bix => S1.blocks[bix].label);
+    ok(S1.rendered && recordOnly === 3 && !sent.some(l => /prompt_snapshot|deferred_tools_record|async_hook_response/.test(l)) && sent.includes('hook_additional_context'), `C0: ${recordOnly} righe solo del transcript (prompt_snapshot, deferred_tools_record, async_hook_response) fuori dal pacco`);
+    // un tipo nuovo senza rendered, in un file che lo usa, non parte nemmeno lui
+    const tmpF = path.join(tmp, 'c0-unknown.jsonl');
+    fs.writeFileSync(tmpF, fs.readFileSync(path.join(FIX, 'tool-loop.jsonl'), 'utf8').replace(/("attachment":{"type":)"prompt_snapshot"/, '$1"some_future_record"'));
+    const S1b = C.scan(tmpF);
+    ok(!S1b.lines.flatMap(r => r.b).some(bix => S1b.blocks[bix].label === 'some_future_record'), 'C0: un tipo di allegato sconosciuto senza rendered resta fuori');
+    // il pensiero misurato dall'API: output_tokens_details.thinking_tokens
+    const A1 = C.analyse(S1);
+    const th = A1.blocks.filter(b => b.a && b.cat === 'thinking');
+    ok(A1.thinking.measured && A1.calls[0].split.thinking === 300 && th.length && th.every(b => b.how === 'measured'), `C0: pensiero misurato (${A1.calls[0].split.thinking} token nella prima chiamata), non stimato per differenza`);
+    // una compattazione che tiene delle righe: partono dopo il riassunto, e la parte fissa non cambia
+    const S2 = C.scan(path.join(FIX, 'compaction.jsonl'));
+    const A2 = C.analyse(S2);
+    const ch8 = C.chainOf(S2, A2.calls[7]);
+    const kept = [...S2.preserved.values()][0] || [];
+    const pos = kept.map(u => ch8.indexOf(S2.byUuid.get(u)));
+    ok(kept.length === 3 && pos.every((p, i) => p > 1 && (i === 0 || p === pos[i - 1] + 1)) && !A2.changes.length, `C0: ${kept.length} righe tenute dalla compattazione, dopo il riassunto e nel loro ordine; parte fissa senza salti`);
+    // un fork come nelle sessioni vere: fork-context-ref, una riga copiata, isFork nel meta
+    const S3 = C.scan(path.join(FIX, 'team', 'subagents', 'agent-f3c.jsonl'));
+    const meta3 = JSON.parse(fs.readFileSync(path.join(FIX, 'team', 'subagents', 'agent-f3c.meta.json'), 'utf8'));
+    ok(S3.forkRef && meta3.isFork === true && S3.lines.filter(r => r.kind === 'assistant').length >= 1, 'C0: il fork comincia con fork-context-ref e una sola riga copiata, isFork nel meta');
+    // la Cowork della versione prima: niente rendered, niente pensiero misurato, la stessa analisi
+    const S4 = C.scan(path.join(FIX, 'cowork', 'local-agent-mode-sessions', 'a', 'b', 'local_1', '_claude', 'projects', '-sessions-calm-test-curie', 'fixture-cowork.jsonl'));
+    const A4 = C.analyse(S4);
+    ok(!S4.rendered && !A4.thinking.measured && A4.calls.length === 3, 'C0: una sessione della versione prima (senza rendered né thinking_tokens) si legge come prima');
   }
 
   // ---------------------------------------------------------------- C8: una sessione Cowork locale, dallo stesso parser

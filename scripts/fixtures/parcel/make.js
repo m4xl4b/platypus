@@ -2,6 +2,8 @@
 'use strict';
 // Rigenera le fixture sintetiche del pacco (2.19, C0): ogni caso di docs/plans/transcript-anatomy.md in un file
 // JSONL piccolo, con accanto <nome>.expect.json (quello che le prove di scripts/unit-parcel.js si aspettano).
+// La forma è quella delle sessioni vere viste in C0 (righe record, rendered, pensiero misurato, righe tenute dopo una
+// compattazione, fork con fork-context-ref, sottoagenti in background); la sessione Cowork è della versione prima.
 // Nessun dato vero: testi finti di src/core/parcel/synth.js, numeri veri per costruzione.
 //   node scripts/fixtures/parcel/make.js
 
@@ -22,8 +24,12 @@ const save = (name, s, extra = {}) => {
   const s = new Synth({ truth: TRUTH, fixed: 14000, t0: T0, sid: 'fixture-tool-loop' });
   s.prompt('Find why the build fails and fix it.');
   s.attach('hook_additional_context', ['Platypus: the build failed three times today on the same file.']);
+  // righe che restano nel transcript e non partono (C0): pesano, ma non devono entrare nel pacco
+  s.record('prompt_snapshot', { systemPrompt: [fake('en', 30000)], reminderFold: true });
+  s.record('deferred_tools_record', { entries: [fake('json', 4000)] });
   let ids = s.call([{ thinking: 300 }, { text: 'Reading the build log and the config in parallel.' }, { tool: 'Bash', input: { command: 'npm run build' } }, { tool: 'Read', input: { file_path: '/work/demo/build.config.js' } }]);
   s.results([{ id: ids[0], text: fake('en', 2400), error: true }, { id: ids[1], text: fake('code', 3000) }]);
+  s.record('async_hook_response', { hookName: 'PostToolUse', stdout: fake('json', 6000) });
   ids = s.call([{ thinking: 120 }, { tool: 'Read', input: { file_path: '/work/demo/screenshot.png' } }]);
   s.results([{ id: ids[0], text: '', images: 1 }]);
   ids = s.call([{ thinking: 150 }, { tool: 'Edit', input: { file_path: '/work/demo/build.config.js', old_string: 'a', new_string: 'b' } }]);
@@ -44,7 +50,7 @@ const save = (name, s, extra = {}) => {
   }
   s.attach('queued_command', 'also keep the old API working');
   s.call([{ text: 'Refactor done; the old API still works.' }]);
-  s.compact(fake('en', 2400));
+  s.compact(fake('en', 2400), 0, { keep: 3 });
   s.prompt('Now write the changelog entry.');
   ids = s.call([{ tool: 'Read', input: { file_path: '/work/demo/CHANGELOG.md' } }]);
   s.results([{ id: ids[0], text: fake('en', 3000) }]);
@@ -74,7 +80,8 @@ const save = (name, s, extra = {}) => {
   s.call([{ text: 'users, orders, items.' }]);
   save('rewind', s);
 }
-// 5. un capo che manda tre lettere (due sottoagenti nuovi e un fork) e riceve tre risposte sottili
+// 5. un capo che manda tre lettere (due sottoagenti nuovi e un fork) e riceve tre risposte sottili; il secondo lavora
+//    in background: la chiamata Agent torna con una ricevuta, la lettera vera arriva dopo (<task-notification>)
 {
   const lead = new Synth({ truth: TRUTH, fixed: 16000, t0: T0, sid: 'fixture-team' });
   lead.prompt('Review the three modules in parallel.');
@@ -89,7 +96,11 @@ const save = (name, s, extra = {}) => {
     sub.results([{ id: t[0], text: fake('code', 9000) }]);
     sub.call([{ text: fake('en', 500) }]);
   }
-  lead.results(subs.map((sub, i) => ({ id: ids[i], text: fake('en', 500), toolUseResult: { status: 'completed', agentId: sub.agentId } })));
+  lead.results(subs.map((sub, i) => i === 1
+    ? { id: ids[i], text: 'Async agent launched.', toolUseResult: { isAsync: true, status: 'async_launched', agentId: sub.agentId } }
+    : { id: ids[i], text: fake('en', 500), toolUseResult: { status: 'completed', agentId: sub.agentId } }));
+  lead.call([{ text: 'Two reviews are in; waiting for the third.' }]);
+  lead.notify(ids[1], subs[1].agentId, fake('en', 600));
   lead.call([{ text: 'All three reviews are in.' }]);
   save('team', lead, { letters: 3 });
   const dir = path.join(OUT, 'team', 'subagents');
@@ -102,7 +113,7 @@ const save = (name, s, extra = {}) => {
 // 6. una sessione Cowork locale (C8): le stesse righe, entrypoint local-agent, cwd nella macchina virtuale, e la memoria
 //    nella cartella .claude della sessione (qui _claude, come nelle altre fixture di Cowork)
 {
-  const s = new Synth({ truth: TRUTH, fixed: 15000, t0: T0, sid: 'fixture-cowork', cwd: '/sessions/calm-test-curie', entrypoint: 'local-agent' });
+  const s = new Synth({ truth: TRUTH, fixed: 15000, t0: T0, sid: 'fixture-cowork', cwd: '/sessions/calm-test-curie', entrypoint: 'local-agent', modern: false, version: '2.1.217' });
   s.prompt('Riassumi i tre documenti della cartella e prepara una tabella.');
   let ids = s.call([{ thinking: 250 }, { tool: 'Read', input: { file_path: '/sessions/calm-test-curie/mnt/docs/a.md' } }]);
   s.results([{ id: ids[0], text: fake('it', 7000) }]);

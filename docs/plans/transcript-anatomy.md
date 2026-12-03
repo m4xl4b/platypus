@@ -1,8 +1,18 @@
 # Anatomy of the transcripts (2.19, C0)
 
-What the parcel module (`src/core/parcel/`) relies on in Claude Code and Cowork transcripts. **Field names and types only, never values.** Every case has a synthetic fixture in `scripts/fixtures/parcel/` (regenerate with `node scripts/fixtures/parcel/make.js`).
+What the parcel module (`src/core/parcel/`) relies on in Claude Code and Cowork transcripts. **Field names, types and counts only, never values.** Every case has a synthetic fixture in `scripts/fixtures/parcel/` (regenerate with `node scripts/fixtures/parcel/make.js`).
 
-Status: **draft from the code and the existing fixtures** (2026-12-03). The parts marked *to confirm* wait for C0's look at the structure of real sessions, with Max's permission.
+Status: **checked on real sessions** (2026-12-03, with Max's permission for C0, structure only). Three sessions were examined:
+
+| Name | What | Claude Code version | `entrypoint` |
+|---|---|---|---|
+| SUB | a session with 12 subagents and 2 compactions, 410 calls | 2.1.334 | `claude-desktop` |
+| COMP | a session with 1 compaction, 304 calls | 2.1.317 and 2.1.321 | `claude-desktop` |
+| COW | a local Cowork session, 116 calls | 2.1.217 | `local-agent` |
+
+A fourth, larger session was opened only to read the structure of its one fork subagent.
+
+Where the old draft guessed wrong, this text says what the real sessions showed. Rule of thumb: **2.1.3xx sessions record much more than 2.1.2xx ones**, and the parser handles both.
 
 ## Files
 
@@ -13,67 +23,92 @@ Status: **draft from the code and the existing fixtures** (2026-12-03). The part
 | Workflow agent | `<session>/subagents/workflows/<runId>/agent-<id>.jsonl` (+ `.meta.json`), `journal.jsonl` |
 | Local Cowork session | `<root>/local-agent-mode-sessions/<account>/<org>/local_<uuid>/.claude/projects/<project>/<cliSessionId>.jsonl` (same line format; see `cowork-structure.md`) |
 
-`agent-<id>.meta.json`: `agentType` string, `description` string, `toolUseId` string (the parent's Agent `tool_use.id`), `parentAgentId` string, `name` string, `teamName` string, `workflowPhase` string, `requestShape` string, `finished` boolean.
+`agent-<id>.meta.json`: `agentType` string, `description` string, `toolUseId` string (the parent's Agent `tool_use.id`), `parentAgentId` string, `name` string, `teamName` string, `workflowPhase` string, `requestShape` string, `finished` boolean; a fork also has **`isFork` boolean**, `isBuiltIn` boolean, `spawnDepth` number, `requestNonInteractive` boolean, `model` string.
 
 ## Lines
 
-Common: `type` string, `uuid` string, `parentUuid` string | null, `timestamp` ISO string, `sessionId` string, `cwd` string, `version` string, `gitBranch` string, `isSidechain` boolean, `userType` string, `entrypoint` string.
+Common: `type` string, `uuid` string, `parentUuid` string | null, `timestamp` ISO string, `sessionId` string, `cwd` string, `version` string, `gitBranch` string, `isSidechain` boolean, `userType` string, `entrypoint` string, `slug` string.
 
 | `type` | Fields the parcel reads | Sent to the model |
 |---|---|---|
-| `user` | `message.role`, `message.content` (string or blocks), `isMeta` boolean, `isCompactSummary` boolean, `isVisibleInTranscriptOnly` boolean, `toolUseResult` object | yes (the compact summary too, as the start of the new context) |
+| `user` | `message.role`, `message.content` (string or blocks), `isMeta` boolean, `isCompactSummary` boolean, `isVisibleInTranscriptOnly` boolean, `toolUseResult` object or array or string | yes (the compact summary too, as the start of the new context) |
 | `assistant` | `message.id` string, `requestId` string, `message.model` string, `message.content` (one block per line), `message.stop_reason`, `message.usage`, `isApiErrorMessage` boolean | yes, as history in later calls |
-| `attachment` | `attachment.type` string, `attachment.content` (string, array of strings, or object), `attachment.prompt` string (queued command), `attachment.hookName` string | depends on `attachment.type` (below) |
-| `system` | `subtype` string; `compact_boundary` has `compactMetadata.trigger` string and `compactMetadata.preTokens` number, and `parentUuid` null | no (the boundary only cuts the chain) |
-| `summary`, `ai-title`, `custom-title`, `cost-state`, `file-history-snapshot`, `queue-operation` | — | no |
+| `attachment` | `attachment.type` string, **`rendered` array of `{ content }` and `renderedRole` string (`system` or `user`)** in 2.1.3xx; `attachment.content`, `attachment.prompt` in older versions | in 2.1.3xx: **only when `rendered` is present**, with that text (below) |
+| `system` | `subtype` string; `compact_boundary` has `compactMetadata` (below), `parentUuid` null and `logicalParentUuid` string | no (the boundary only cuts the chain) |
+| `fork-context-ref` | `agentId`, `parentSessionId`, `parentLastUuid` strings, `contextLength` number | no: the first line of a fork's transcript |
+| `api-request-shape` | `shapeHash` string, `shape.system` array of `{ type, text }`, `shape.tools` array of `{ name, description, input_schema, eager_input_streaming }` | it *is* the fixed part as sent; the parcel only counts its characters |
+| `api-request`, `api-request-blob` | — (one `api-request` per call: `id`, `base`, `keep`, `tail` array of hashes, `shapeHash`, `params`, `cacheControl`; one blob per distinct message: `hash`, `message.role`, `message.content`) | they record the wire request; not used yet (see the end) |
+| `summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt`, `cost-state`, `file-history-snapshot`, `file-history-delta`, `queue-operation`, `mode`, `pr-link`, `tools-used`, `atis-latch` | — | no |
+
+The `system` lines with `subtype` `stop_hook_summary` (`hookCount`, `hookInfos`, `hookErrors`, `hookAdditionalContext` array, `preventedContinuation`, `stopReason`) and `informational` are not part of what the parcel counts.
 
 Content blocks:
-- assistant: `thinking` (`thinking` string, may be empty when the display is omitted, `signature` string), `redacted_thinking` (`data` string), `text` (`text`), `tool_use` (`id`, `name`, `input` object);
-- user: `text`, `tool_result` (`tool_use_id`, `content` string or blocks, `is_error` boolean), `image` and `document` (`source.type`, `source.media_type`, `source.data`).
+- assistant: `thinking` (`thinking` string, **empty in all three sessions**, `signature` string), `redacted_thinking` (`data` string), `text` (`text`), `tool_use` (`id`, `name`, `input` object, `caller` object);
+- user: `text`, `tool_result` (`tool_use_id`, `content` string or blocks of `text`, `image`, `tool_reference`, `is_error` boolean), `image` and `document` (`source.type`, `source.media_type`, `source.data`).
 
 ## One call, several lines
 
-One API call = one assistant `message.id`. Each content block is on its own line with the same `message.id` and `requestId`, and **the same `usage` repeated**; `output_tokens` may grow from line to line, so the parcel takes the largest. A line whose model is `<synthetic>` (`isApiErrorMessage`) is not a call.
+One API call = one assistant `message.id`. Each content block is on its own line with the same `message.id` and `requestId`, and **the same `usage` repeated**. Confirmed: in all three sessions every multi-line call had one `requestId` and an identical `usage` on every line; `output_tokens` never grew (the parcel still takes the largest). A line whose model is `<synthetic>` (`isApiErrorMessage`) is not a call.
 
-`usage`: `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens` numbers; `cache_creation` object (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`); `service_tier` string; *to confirm: other fields.* The total input of a call is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`.
+`usage`: `input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens` numbers; `cache_creation` object (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`); `service_tier` string; `server_tool_use` object (`web_search_requests`, `web_fetch_requests`); `inference_geo` string; `iterations` array; `speed` string; `fallback_credit` null; and in 2.1.3xx **`output_tokens_details.thinking_tokens` number**, the measured thinking of the call. The total input of a call is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`.
 
 ## What a call receives
 
 The chain of lines from the call's first line back through `parentUuid`, up to the start or the last `compact_boundary`. A rewound conversation keeps both branches in the file; only the branch the call belongs to counts. Lines without `uuid` fall back to file order.
 
-Not in the transcript, so part of the **fixed** part (derived): the system prompt, the tool descriptions, and the memory files loaded at the start (the parcel estimates the memory from `CLAUDE.md`, `CLAUDE.local.md` and `.claude/CLAUDE.md` of the project and `~/.claude/CLAUDE.md`, marked "probable"). Reminders that Claude Code adds and does not save show up as an unexplained remainder, counted in `reminders` (derived).
+Not in the conversation, so part of the **fixed** part (derived): the system prompt and the tool descriptions. In 2.1.3xx the `api-request-shape` line records them: 32k–40k characters of system prompt and 134k–148k of tools (54–58 tools). Against the derived fixed part (54k–60k tokens) that is **about 3 characters per token**; the ratios calibrated on the conversation do not carry over to tool schemas, so the parcel keeps the derived number and the character count only as a check.
 
-`attachment.type` and category:
+`attachment.type` and category. In 2.1.3xx the line itself says whether it was sent: `rendered` present means sent, with the `rendered` text; absent means it stays in the transcript. Older versions (Cowork 2.1.217) have no `rendered`, and the list decides.
 
-| `attachment.type` | Category |
-|---|---|
-| `hook_additional_context`, `hook_blocking_error`, `hook_stopped_continuation` | `hook-context` (`platypus` when the text starts with `Platypus`) |
-| `nested_memory`, `memory` | `memory` |
-| `queued_command` | `your-prompt` |
-| `skill_listing`, `agent_listing_delta`, `deferred_tools_delta`, `mcp_instructions_delta` | `fixed` (listings) |
-| `hook_success`, `hook_non_blocking_error`, `hook_cancelled`, … | not sent (*to confirm*) |
-| any other | `reminders` |
+| `attachment.type` | Sent (2.1.3xx, `renderedRole`) | Category |
+|---|---|---|
+| `hook_additional_context`, `hook_blocking_error`, `hook_stopped_continuation` | yes (`system`) | `hook-context` (`platypus` when the text starts with `Platypus`) |
+| `nested_memory`, `memory`, **`instructions`** (the CLAUDE.md files) | yes (`user`) | `memory`: measured from the transcript, so the "probable" memory is no longer taken out of the fixed part |
+| `queued_command` | yes (`system`) | `your-prompt`; `reminders` when it is a subagent's `<task-notification>` |
+| `skill_listing`, `agent_listing_delta`, `deferred_tools_delta`, `mcp_instructions_delta` | yes (`system`) | `fixed` (listings) |
+| `environment`, `model`, `date`, `auto_mode`, `silent_turn_reminder`, `edited_text_file`, `compact_file_reference`, `task_status`, `file`, `session_context`, `remote_session_change`, `task_reminder` | yes (`system`, or `user` for `file`, `session_context`, `remote_session_change`) | `reminders` |
+| `async_hook_response`, `deferred_tools_record`, `prompt_snapshot`, `thinking_drop`, `credential_org`, `hook_non_blocking_error`, `hook_success`, … | **no** (never `rendered`) | not sent |
+
+The record-only lines are many and large (in SUB: 666 `async_hook_response`, 602 `hook_non_blocking_error`, 210 `deferred_tools_record`); before C0 the parser counted most of them as reminders, which is why the reminders share was 25–28% and is now 5–7%.
 
 ## Thinking of earlier turns
 
-Settled per session from the numbers: at a new prompt, the parcel compares `input(k) − input(k−1) − output(k−1)` with the new blocks under two hypotheses (earlier thinking sent again, or stripped by the API) and keeps the one that explains the data. Inside a tool loop the thinking always travels. *To confirm on real sessions with the current models.*
+The thinking text is empty and the size is in `usage.output_tokens_details.thinking_tokens` (2.1.3xx), so the output split is now **measured**: thinking from the API, the rest divided between text and tool calls. In 2.1.217 the field is missing and the parser keeps the old estimate (output minus text and tool calls).
+
+Whether earlier thinking travels again is still settled from the numbers (two hypotheses at each new prompt); on all three sessions the answer is **sent**, now with clear evidence (median difference with "sent" 4–438 tokens against 813–9477 with "stripped", over 10–46 prompts). The `thinking_drop` attachment (fields `thinkingBlocksSent`, `thinkingTurnsSent`, `newlyDropped.reasonCounts`) is direct evidence that thinking normally travels: Claude Code drops it only on a prefix mismatch. The parser records how many it saw.
 
 ## Tool results until a compaction
 
-They stay in the chain, so they travel in every later call until a compaction cuts the chain (the rent of C4). *To confirm on real sessions.*
+They stay in the chain, so they travel in every later call until a compaction cuts the chain (the rent of C4). Confirmed by the measured differences, which match the new blocks of each call (median estimate error 10–16% after calibration).
+
+A compaction does not throw everything away: `compactMetadata` has `trigger` string, `preTokens`, `postTokens`, `cumulativeDroppedTokens`, `durationMs` numbers, `preCompactDiscoveredTools` array, **`preservedSegment` (`headUuid`, `anchorUuid`, `tailUuid`) and `preservedMessages` (`anchorUuid`, `uuids` array, `allUuids` array)**, and sometimes `precomputed` boolean, `runningTurnSends`, `runningTurnPrompt`, `preCompactOrganizations`. The anchor is the summary line; the preserved lines (6–8 here: assistant, user, attachment and system lines) stay **before** the boundary in the file but are sent **after** the summary, in their order. Every `uuids` entry was in the file; `allUuids` also lists some that are not, so the parser uses `uuids`. The summary's `parentUuid` is not the boundary, but its chain reaches it.
 
 ## Subagents and forks
 
 - The parent's `tool_use` named `Agent` (or `Task`): `input.description`, `input.prompt`, `input.subagent_type` strings.
 - The link: `agent-<id>.meta.json` `toolUseId` = the `tool_use.id`; the parent's `tool_result` line has `toolUseResult.agentId` string and `toolUseResult.status` string.
-- What comes back: the `tool_result` content (text blocks).
-- A **fork** inherits the parent's context: in the synthetic fixtures its transcript starts with a copy of the parent's lines (same `uuid`s and `message.id`s), which the parcel does not count again. *To confirm: how a real fork transcript looks, and whether a meta field marks it.*
+- What comes back: the `tool_result` content (text blocks) — **but not for subagents in the background**. In SUB all 12 subagents were asynchronous: `toolUseResult.isAsync` true, and the `tool_result` is only a receipt. The real answer arrives later as a `<task-notification>` (tags `task-id`, `tool-use-id`, `status`, `summary`, `result`, `usage`, `output-file`), in a `queued_command` attachment (`origin.kind` `task-notification`) or a user string. The mail uses it as the letter that comes back.
+- A **fork** does not copy the parent's lines: its transcript starts with a `fork-context-ref` line (`parentLastUuid` points to the parent's last line, here an attachment), then **one** copied assistant line with a new `uuid`, then its own lines; the meta has `isFork: true`. Its first call starts with almost all the parent's context in the cache (99% read from the cache in the fork examined). The parcel takes the fork's fixed part from the parent and counts the rest of the first call, minus what the fork's own file shows, as **inherited** history (derived): 87% of the first call in the fork examined. `contextLength` is not a count of lines; its meaning is unknown and the parser does not use it.
 
-## Questions still open for the real sessions
+## The numbers before and after C0
 
-1. Which `attachment.type` values exist, which are sent, and with which text.
-2. Whether Platypus's own hook context is saved, and where.
-3. Thinking blocks: full, summary or empty, and whether earlier ones are sent again.
-4. Forks against fresh subagents.
-5. Other `usage` fields.
-6. The Claude Code and Cowork app versions of the sessions examined.
+Estimate error (mean relative error of the estimate against the measured differences, leave-one-out after calibration), on the same three sessions:
+
+| | SUB | COMP | COW |
+|---|---|---|---|
+| Error before calibration, before → after C0 | 69% → 36% | 90% → 42% | 48% → 49% |
+| Error after calibration, before → after C0 | 49% → 17% | 51% → 25% | 23% → 23% |
+| Median error after calibration, after C0 | 10% | 16% | 16% |
+| Characters per token, English text, after C0 | 2.35 (was at the 7.2 clamp) | 2.20 | 2.27 |
+| Reminders share, before → after C0 | 25% → 6.6% | 28% → 5.5% | 2.9% → 2.9% |
+| Sum of the parts against the measured total (p10 / median / p90), after C0 | −3.9% / +0.3% / +4.9% | −3.1% / −2.0% / −0.3% | — |
+
+COW (2.1.217) has none of the new fields, so it changes little: the gain there came from the calibration of C10, not from C0.
+
+The mail of SUB: 12 letters, 12 answers, all 12 asynchronous; the ratio between what a subagent read (each block once) and what came back went from a meaningless median of 26 643 (the sum of all the subagent's calls against the receipt) to **139** (32 to 543).
+
+## Still open
+
+1. Platypus's own hook context: none of the three sessions had it (no hooks installed there), so where it lands is confirmed only on synthetic data.
+2. The `api-request` / `api-request-blob` lines of 2.1.3xx record the wire request itself (each call: a `base` request, how many of its messages it `keep`s, and a `tail` of message hashes). With them the parcel could read what was sent exactly instead of inferring it from the chain. A follow-up, not 2.19: about half the `tail` hashes are not among the blobs of the same file, and the format is undocumented.
+3. `stop_hook_summary.hookAdditionalContext`: whether it is sent.

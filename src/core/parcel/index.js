@@ -71,16 +71,20 @@ class Parcels {
     const sub = f.subs.find(s => s.aid === aid);
     return sub ? { f, file: sub.path, sub } : null;
   }
-  // l'analisi di un file della sessione: per un sottoagente senza le chiamate del capo copiate in un fork
+  // l'analisi di un file della sessione: per un sottoagente senza le chiamate del capo copiate in un fork,
+  // e con la parte fissa del capo (un fork la eredita, C0)
   analysisOf(loc) {
     const { cwd, home } = loc.f;
     if (!loc.sub) return this.analysis(loc.file, cwd, null, home);
-    const m = this.analysis(loc.f.main, cwd, null, home);
-    return this.analysis(loc.file, cwd, m ? new Set(m.A.calls.map(c => c.id)) : null, home);
+    return this.subAnalysis(loc.f, loc.file);
+  }
+  subAnalysis(f, file, mainA = undefined) {
+    const m = mainA !== undefined ? mainA : this.analysis(f.main, f.cwd, null, f.home);
+    return this.analysis(file, f.cwd, m ? new Set(m.A.calls.map(c => c.id)) : null, f.home, m ? { fixed: m.A.fixed, memory: m.A.memory } : null);
   }
 
   // l'analisi di un transcript, dalla cache se il file non è cambiato (o è cambiato da meno di STALE_MS)
-  analysis(file, cwd, skipIds = null, home = null) {
+  analysis(file, cwd, skipIds = null, home = null, parent = null) {
     const st = stamp(file);
     if (!st) return null;
     const hit = this.cache.get(file);
@@ -89,7 +93,7 @@ class Parcels {
     if (hit && (hit.stamp === st || now - hit.at < Math.max(STALE_MS, 10 * (hit.ms || 0)))) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
     const t0 = Date.now();
     const S = C.scan(file, { skipIds });
-    const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home) });
+    const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home), parent });
     const out = { stamp: st, at: now, ms: Date.now() - t0, S, A, file };
     this.cache.delete(file);
     this.cache.set(file, out);
@@ -126,7 +130,7 @@ class Parcels {
     return {
       ok: true, sid, aid: aid || 'main', source: loc.f.source || 'code', model,
       prices: { date: tbl.date, currency: tbl.currency, subscription: !!this.subscription() },
-      fixed: { tokens: r0(A.fixed), label: 'derived', memory: r0(A.memory), changes: A.changes },
+      fixed: { tokens: r0(A.fixed), label: 'derived', memory: r0(A.memory), changes: A.changes, inherited: r0(A.inherited) },
       thinking: A.thinking,
       calls, heavy: this.heavy(an, 10), shares,
       error: { samples: A.error.samples, before: A.error.before, after: A.error.after, cpt: roundObj(A.cpt, 2) },
@@ -203,11 +207,10 @@ class Parcels {
     const byAid = new Map(f.subs.map(s => [s.aid, s]));
     const senders = [{ aid: 'main', path: f.main }, ...f.subs.map(s => ({ aid: s.aid, path: s.path }))];
     const seen = new Set();
-    const mainA = this.analysis(f.main, f.cwd);
-    const skip = mainA ? new Set(mainA.A.calls.map(c => c.id)) : null;
+    const mainA = this.analysis(f.main, f.cwd, null, f.home);
     for (const snd of senders) {
       if (letters.length >= MAX_LETTERS) break;
-      const an = snd.aid === 'main' ? mainA : this.analysis(snd.path, f.cwd, skip);
+      const an = snd.aid === 'main' ? mainA : this.subAnalysis(f, snd.path, mainA);
       if (!an) continue;
       const { S } = an;
       for (const [tid, ubix] of S.uses) {
@@ -217,25 +220,23 @@ class Parcels {
         const tn = S.toolNames.get(tid);
         if (!tn || (tn.name !== 'Agent' && tn.name !== 'Task')) continue;
         const ub = S.blocks[ubix];
-        const rbix = S.results.get(tid);
+        // la risposta: per un sottoagente in background la lettera vera arriva dopo, in una <task-notification> (C0);
+        // il risultato della chiamata Agent è solo la ricevuta
+        const nbix = S.notes.get(tid), rbix0 = S.results.get(tid);
+        const rbix = nbix !== undefined ? nbix : rbix0;
         const rb = rbix !== undefined ? S.blocks[rbix] : null;
         const sub = byTool.get(tid) || byAid.get(S.agentOf.get(tid));
         let consumed = 0, files = 0, fork = false, inherited = 0, calls = 0;
         if (sub) {
-          const sa = this.analysis(sub.path, f.cwd, skip);
+          const sa = this.subAnalysis(f, sub.path, mainA);
           if (sa) {
             calls = sa.A.calls.length;
-            for (const c of sa.A.calls) consumed += c.total;
+            // quello che il sottoagente ha letto: ogni blocco che ha ricevuto una volta sola (il compito, i risultati
+            // degli strumenti, i promemoria), non la somma dei pacchi, che ripete tutto a ogni chiamata (C0)
+            for (const r of sa.S.lines) for (const bix of r.b) { const b = sa.S.blocks[bix]; if (!b.a) consumed += b.tokens; }
             for (const b of sa.S.blocks) if (b.cat === 'tool-results' && (b.tool === 'Read' || b.tool === 'NotebookRead')) files++;
-            // un fork eredita il contesto del capo: la sua prima chiamata ha già della storia prima del compito
-            if (sa.A.calls.length) {
-              const order = C.blocksOf(sa.S, sa.A, 0);
-              const bl = order.map(x => sa.S.blocks[x]);
-              const lastPrompt = bl.map(b => b.cat).lastIndexOf('your-prompt');
-              const before = bl.slice(0, Math.max(0, lastPrompt));
-              // quello che ha ereditato: tutto il primo pacco tranne il compito (misurato meno una stima piccola)
-              if (before.some(b => b.a || b.cat === 'your-prompt' || b.cat === 'tool-results')) { fork = true; inherited = Math.max(0, sa.A.calls[0].total - (bl[lastPrompt] ? bl[lastPrompt].tokens : 0)); }
-            }
+            // un fork eredita il contesto del capo (la riga fork-context-ref, o isFork nel meta: C0)
+            if (sa.A.fork || (sub.meta && sub.meta.isFork === true)) { fork = true; inherited = sa.A.inherited; }
           }
         }
         const ln = S.lines[ub.line];
@@ -248,7 +249,7 @@ class Parcels {
           consumed: r0(consumed), files,
           back: rb ? { tokens: r0(rb.tokens), how: rb.how } : null,
           ratio: rb && rb.tokens > 0 ? +(consumed / rb.tokens).toFixed(1) : null,
-          fork, inherited: r0(inherited),
+          fork, inherited: r0(inherited), async: nbix !== undefined,
         });
         if (letters.length >= MAX_LETTERS) break;
       }
@@ -262,7 +263,7 @@ class Parcels {
     const f = this.files(sid);
     if (!f || typeof id !== 'string') return null;
     for (const snd of [{ aid: 'main', path: f.main }, ...f.subs.map(s => ({ aid: s.aid, path: s.path }))]) {
-      const an = this.analysis(snd.path, f.cwd);
+      const an = snd.aid === 'main' ? this.analysis(snd.path, f.cwd, null, f.home) : this.subAnalysis(f, snd.path);
       if (!an || !an.S.uses.has(id)) continue;
       const { S } = an;
       const ub = S.blocks[S.uses.get(id)];
@@ -273,7 +274,7 @@ class Parcels {
       const out = { ok: true, id, from: snd.aid, description: String(input.description || '').slice(0, 300), type: String(input.subagent_type || '').slice(0, 60) };
       if (text) {
         out.prompt = clipText(typeof input.prompt === 'string' ? input.prompt : '');
-        const rbix = S.results.get(id);
+        const rbix = S.notes.has(id) ? S.notes.get(id) : S.results.get(id);
         out.result = rbix !== undefined ? clipText(C.textOf(snd.path, S, rbix)) : null;
       }
       return out;

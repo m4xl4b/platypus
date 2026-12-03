@@ -14,6 +14,10 @@
 // degli strumenti, righe nuove). Un gruppo di un blocco solo ha così i suoi token quasi esatti; un gruppo di più blocchi
 // si divide in proporzione alle stime. Gli stessi gruppi calibrano i rapporti caratteri/token della sessione.
 // Il pensiero dei turni precedenti: si prova sui dati se viaggia ancora (sent) o se l'API lo toglie (stripped).
+// Dalle sessioni vere (C0, docs/plans/transcript-anatomy.md): il pensiero ha il testo vuoto ma i suoi token sono in
+// usage.output_tokens_details.thinking_tokens; un allegato che parte ha `rendered`; dopo una compattazione partono anche
+// le righe tenute (preservedMessages); un fork comincia con fork-context-ref; un sottoagente in background risponde con
+// una <task-notification>.
 //
 // Solo numeri e posizioni nel file: il testo di un blocco si rilegge dal file quando qualcuno lo chiede (textOf).
 
@@ -30,14 +34,19 @@ const MAX_CALLS = 5000;       // oltre, si tengono le ultime (una sessione enorm
 const MAX_BLOCKS = 400000;    // e un tetto ai blocchi in memoria per transcript
 const PLATYPUS_SIG = /^\s*(?:<[^>]{1,40}>\s*)?(?:[A-Za-z ]{0,30}hook[^\n]{0,60}\n\s*)?Platypus\b/; // la firma del contesto di Platypus
 
-// gli allegati che Claude Code manda al modello, per tipo (gli altri non partono o non si sa: C0)
+// gli allegati che Claude Code manda al modello, per tipo. Dalle versioni con il campo `rendered` (C0, 2.1.3xx) la
+// riga stessa dice se è partito e con quale testo: parte solo un allegato con `rendered`; senza, valgono queste liste
 const ATTACH_CAT = {
   hook_additional_context: 'hook-context', hook_blocking_error: 'hook-context', hook_stopped_continuation: 'hook-context',
-  nested_memory: 'memory', memory: 'memory',
+  nested_memory: 'memory', memory: 'memory', instructions: 'memory',
   queued_command: 'your-prompt',
   skill_listing: 'fixed', agent_listing_delta: 'fixed', deferred_tools_delta: 'fixed', mcp_instructions_delta: 'fixed',
 };
-const ATTACH_SKIP = new Set(['hook_success', 'hook_non_blocking_error', 'hook_cancelled', 'hook_error_during_execution', 'hook_permission_decision', 'structured_output']);
+// gli allegati che restano solo nel transcript (C0: mai con `rendered` nelle sessioni vere)
+const ATTACH_SKIP = new Set(['hook_success', 'hook_non_blocking_error', 'hook_cancelled', 'hook_error_during_execution', 'hook_permission_decision', 'structured_output',
+  'async_hook_response', 'deferred_tools_record', 'prompt_snapshot', 'thinking_drop', 'credential_org']);
+// una lettera di ritorno di un sottoagente in background: <task-notification> … <tool-use-id>id</tool-use-id>
+const NOTE_TOOL_ID = /<tool-use-id>\s*([^<\s]{1,100})\s*<\/tool-use-id>/;
 
 // il nome dello strumento per il riepilogo: "Read", "Bash", "MCP github", "Agent"
 function toolKey(name) {
@@ -64,6 +73,8 @@ function textOfContent(c) {
   for (const b of c) if (b && b.type === 'text' && typeof b.text === 'string') s += (s ? '\n' : '') + b.text;
   return s;
 }
+// il testo che un allegato porta davvero al modello: `rendered` (C0)
+function renderedText(r) { let s = ''; for (const x of r) { if (!x || typeof x !== 'object') continue; const c = x.content; s += (s ? '\n' : '') + (typeof c === 'string' ? c : textOfContent(c)); } return s; }
 function imagesIn(c) { return Array.isArray(c) ? c.filter(b => b && (b.type === 'image' || b.type === 'document')).length : 0; }
 
 // la categoria di un testo dell'utente
@@ -87,11 +98,26 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
   const uses = new Map();      // tool_use id → indice del blocco della chiamata
   const results = new Map();   // tool_use id → indice del blocco del risultato
   const agentOf = new Map();   // tool_use id → id del sottoagente (dal toolUseResult della risposta)
+  const notes = new Map();     // tool_use id → indice del blocco della lettera di ritorno (sottoagente in background)
+  const preserved = new Map(); // uuid dell'ancora (il riassunto) → uuid delle righe tenute dopo una compattazione
+  const wire = { shapes: 0, sys: 0, tools: 0, requests: 0 }; // la forma della richiesta, se il transcript la registra (solo caratteri)
+  let rendered = false, drops = 0, forkRef = null;
   let prev = null, afterBoundary = false, truncated = false, skipped = 0;
   const addBlock = b => { if (blocks.length >= MAX_BLOCKS) { truncated = true; return -1; } blocks.push(b); return blocks.length - 1; };
 
   const res = forEachLine(file, (o, off, bytes) => {
     const type = o.type;
+    if (type === 'api-request-shape' && o.shape && typeof o.shape === 'object') {
+      // il prompt di sistema e gli strumenti esattamente come partono: la parte fissa, in caratteri (si tiene la prima)
+      if (!wire.shapes++) {
+        const sys = Array.isArray(o.shape.system) ? o.shape.system : [];
+        for (const x of sys) if (x && typeof x.text === 'string') wire.sys += x.text.length;
+        wire.tools = Array.isArray(o.shape.tools) ? safeLen(o.shape.tools) : 0;
+      }
+      return;
+    }
+    if (type === 'api-request') { wire.requests++; return; }
+    if (type === 'fork-context-ref') { forkRef = { contextLength: num(o.contextLength) }; return; }
     if (type !== 'user' && type !== 'assistant' && type !== 'attachment' && type !== 'system') return;
     if (type === 'system' && o.subtype !== 'compact_boundary') {
       // le altre righe di sistema non partono, ma tengono la catena
@@ -106,7 +132,15 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
     const li = lines.length;
     lines.push(rec); byUuid.set(u, li);
     prev = u;
-    if (boundary) { rec.pre = (o.compactMetadata && Number(o.compactMetadata.preTokens)) || 0; return; }
+    if (boundary) {
+      const cm = o.compactMetadata && typeof o.compactMetadata === 'object' ? o.compactMetadata : {};
+      rec.pre = Number(cm.preTokens) || 0;
+      // le righe tenute (C0): partono dopo il riassunto (l'ancora), prima delle righe nuove
+      const pm = cm.preservedMessages, ps = cm.preservedSegment;
+      const anchor = (pm && typeof pm.anchorUuid === 'string' && pm.anchorUuid) || (ps && typeof ps.anchorUuid === 'string' && ps.anchorUuid) || '';
+      if (anchor && pm && Array.isArray(pm.uuids)) preserved.set(anchor, pm.uuids.filter(x => typeof x === 'string').slice(0, 5000));
+      return;
+    }
     const msg = o.message && typeof o.message === 'object' ? o.message : null;
 
     if (type === 'assistant') {
@@ -123,9 +157,11 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
         const nu = {
           in: num(us.input_tokens), cw: num(us.cache_creation_input_tokens), cr: num(us.cache_read_input_tokens), out: num(us.output_tokens),
           cw1h: us.cache_creation && typeof us.cache_creation === 'object' ? num(us.cache_creation.ephemeral_1h_input_tokens) : 0,
+          // il pensiero misurato (C0): output_tokens_details.thinking_tokens
+          think: us.output_tokens_details && typeof us.output_tokens_details === 'object' && Number.isFinite(Number(us.output_tokens_details.thinking_tokens)) ? num(us.output_tokens_details.thinking_tokens) : null,
         };
         // le righe dello stesso messaggio ripetono l'input; l'output cresce: si tiene il più grande
-        c.u = c.u ? { ...nu, out: Math.max(c.u.out, nu.out), in: Math.max(c.u.in, nu.in), cw: Math.max(c.u.cw, nu.cw), cr: Math.max(c.u.cr, nu.cr) } : nu;
+        c.u = c.u ? { ...nu, out: Math.max(c.u.out, nu.out), in: Math.max(c.u.in, nu.in), cw: Math.max(c.u.cw, nu.cw), cr: Math.max(c.u.cr, nu.cr), think: nu.think != null ? Math.max(c.u.think || 0, nu.think) : c.u.think } : nu;
       }
       const content = Array.isArray(msg.content) ? msg.content : [];
       content.forEach((bl, bi) => {
@@ -152,13 +188,22 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
 
     if (type === 'attachment') {
       const at = o.attachment && typeof o.attachment === 'object' ? o.attachment : null;
-      if (!at || ATTACH_SKIP.has(at.type)) return;
+      if (at && at.type === 'thinking_drop') drops++;
+      const r = Array.isArray(o.rendered);
+      if (r) rendered = true;
+      if (!at || (!r && ATTACH_SKIP.has(at.type))) return;
       let cat = ATTACH_CAT[at.type] || 'reminders';
-      const body = at.content != null ? at.content : at.prompt != null ? at.prompt : at;
-      const text = typeof body === 'string' ? body : Array.isArray(body) && body.every(x => typeof x === 'string') ? body.join('\n') : JSON.stringify(body);
+      let text;
+      if (r) text = renderedText(o.rendered);
+      else {
+        const body = at.content != null ? at.content : at.prompt != null ? at.prompt : at;
+        text = typeof body === 'string' ? body : Array.isArray(body) && body.every(x => typeof x === 'string') ? body.join('\n') : JSON.stringify(body);
+      }
       if ((cat === 'hook-context' || cat === 'reminders') && PLATYPUS_SIG.test(text)) cat = 'platypus';
-      const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: String(at.type || 'attachment').slice(0, 40), chars: tk.charsOf(text), img: 0, call: -1, tokens: 0, how: 'estimated' });
-      if (bix >= 0) rec.b.push(bix);
+      // un comando in coda che è la lettera di ritorno di un sottoagente: non sono parole di chi lavora
+      if (cat === 'your-prompt' && text.includes('<task-notification')) cat = 'reminders';
+      const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: String(at.type || 'attachment').slice(0, 40), chars: tk.charsOf(text), img: 0, call: -1, tokens: 0, how: 'estimated', r });
+      if (bix >= 0) { rec.b.push(bix); noteOf(text, bix); }
       return;
     }
 
@@ -173,7 +218,7 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
     if (typeof content === 'string') {
       const cat = o.isMeta ? (PLATYPUS_SIG.test(content) ? 'platypus' : 'reminders') : userTextCat(content);
       const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: cat === 'your-prompt' ? 'prompt' : cat, chars: tk.charsOf(content), img: 0, call: -1, tokens: 0, how: 'estimated' });
-      if (bix >= 0) rec.b.push(bix);
+      if (bix >= 0) { rec.b.push(bix); noteOf(content, bix); }
       return;
     }
     if (!Array.isArray(content)) return;
@@ -194,6 +239,7 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
       const bix = addBlock({ line: li, bi, cat, tool, label, chars, img, call: -1, tokens: 0, how: 'estimated' });
       if (bix < 0) return;
       rec.b.push(bix);
+      if (bl.type === 'text') noteOf(bl.text, bix);
       if (bl.type === 'tool_result' && bl.tool_use_id) {
         results.set(bl.tool_use_id, bix);
         const tur = o.toolUseResult;
@@ -202,6 +248,8 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
     });
   });
   if (res) { truncated = truncated || res.truncated; skipped = res.skipped; }
+  // dalle versioni con `rendered`, un allegato senza non è partito: fuori dal pacco
+  if (rendered) for (const r of lines) if (r.kind === 'attachment' && r.b.length) r.b = r.b.filter(bix => blocks[bix].r);
 
   // le chiamate senza usage non si possono misurare: restano fuori
   let list = calls.filter(c => c.u && !(skipIds && skipIds.has(c.id)));
@@ -213,8 +261,14 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
   // il blocco di un assistant punta alla sua chiamata (per indice nella lista finale)
   const idx = new Map(list.map((c, i) => [c, i]));
   for (const c of calls) { const i = idx.has(c) ? idx.get(c) : -1; for (const li of c.lines) for (const bix of lines[li].b) blocks[bix].call = i; }
-  return { lines, byUuid, blocks, calls: list, foreign, uses, results, agentOf, toolNames, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
+  return { lines, byUuid, blocks, calls: list, foreign, uses, results, agentOf, notes, toolNames, preserved, wire, rendered, drops, forkRef, truncated, skipped: skipped || 0, size: res ? res.size : 0 };
 
+  // una lettera di ritorno: <task-notification> con l'id della chiamata Agent che l'ha spedita
+  function noteOf(text, bix) {
+    if (typeof text !== 'string' || !text.includes('<task-notification')) return;
+    const m = NOTE_TOOL_ID.exec(text);
+    if (m && !notes.has(m[1])) notes.set(m[1], bix);
+  }
   function parentOf(o) {
     if (typeof o.parentUuid === 'string' && o.parentUuid) return o.parentUuid;
     if (o.parentUuid === null) return null;
@@ -235,6 +289,9 @@ function chainOf(S, c) {
     const li = S.byUuid.get(u);
     if (li === undefined) break;
     const r = S.lines[li];
+    // il riassunto di una compattazione: dopo di lui partono le righe tenute (C0), nel loro ordine
+    const kept = S.preserved && S.preserved.get(u);
+    if (kept) for (let i = kept.length - 1; i >= 0; i--) { const pl = S.byUuid.get(kept[i]); if (pl !== undefined && !seen.has(kept[i])) { seen.add(kept[i]); out.push(pl); } }
     out.push(li);
     if (r.kind === 'boundary') break;
     u = r.p;
@@ -245,6 +302,7 @@ function chainOf(S, c) {
 // ---------------------------------------------------------------- seconda passata: token, categorie, affitto
 // opts.memoryChars: i caratteri dei file di memoria che Platypus conosce ({ en: n } …): la parte "probabile"
 // della memoria, tolta da quella fissa. opts.thinking: 'auto' | 'sent' | 'stripped'.
+// opts.parent: { fixed, memory } del capo, per un fork (C0): la parte fissa è la sua, il resto è contesto ereditato.
 function analyse(S, opts = {}) {
   const { calls, blocks, lines } = S;
   const base = { ...tk.DEFAULT_CPT, ...(opts.cpt || {}) };
@@ -270,8 +328,13 @@ function analyse(S, opts = {}) {
   // 2. l'output di ogni chiamata diviso in pensiero, testo e chiamate (stima su un totale misurato)
   const splitOut = (c, cpt) => {
     const est = { text: tk.estimate(sumChars(c, 'text', blocks, lines), cpt), 'tool-calls': tk.estimate(sumChars(c, 'tool-calls', blocks, lines), cpt) };
-    const hasThinking = c.lines.some(li => lines[li].b.some(bix => blocks[bix].cat === 'thinking'));
     const out = c.u.out;
+    // il pensiero misurato dall'API (C0): il resto si divide fra testo e chiamate
+    if (c.u.think != null) {
+      const thinking = Math.min(out, c.u.think), rest = out - thinking, vis = est.text + est['tool-calls'];
+      return { thinking, text: vis > 0 ? rest * est.text / vis : 0, 'tool-calls': vis > 0 ? rest * est['tool-calls'] / vis : 0 };
+    }
+    const hasThinking = c.lines.some(li => lines[li].b.some(bix => blocks[bix].cat === 'thinking'));
     let text = est.text, calls_ = est['tool-calls'];
     let thinking = hasThinking ? Math.max(0, out - text - calls_) : 0;
     const visible = text + calls_;
@@ -279,16 +342,19 @@ function analyse(S, opts = {}) {
     else if (hasThinking && visible > out) { const f = out / visible; text *= f; calls_ *= f; thinking = 0; }
     return { thinking, text, 'tool-calls': calls_ };
   };
+  const foreign = new Set(S.foreign || []);
   const assignOut = cpt => {
     for (const c of calls.concat(S.foreign || [])) {
       c.split = splitOut(c, cpt);
+      // una chiamata copiata (fork, C0): nel file c'è solo una sua riga; il blocco vale la sua lunghezza, non tutto l'output
+      if (foreign.has(c)) { for (const li of c.lines) for (const bix of lines[li].b) { const b = blocks[bix]; b.tokens = tk.estimate(b.chars, cpt) + BLOCK_OVERHEAD; b.how = 'estimated'; } continue; }
       // ogni blocco dell'output prende la sua parte della sua categoria
       const byCat = {};
       for (const li of c.lines) for (const bix of lines[li].b) { const b = blocks[bix]; (byCat[b.cat] = byCat[b.cat] || []).push(b); }
       for (const cat of OUT_CATS) {
         const list = byCat[cat] || [];
         const tot = list.reduce((s, b) => s + charsTotal(b.chars), 0);
-        for (const b of list) { b.tokens = list.length === 1 || !tot ? c.split[cat] / Math.max(1, list.length) : c.split[cat] * charsTotal(b.chars) / tot; b.how = 'estimated'; }
+        for (const b of list) { b.tokens = list.length === 1 || !tot ? c.split[cat] / Math.max(1, list.length) : c.split[cat] * charsTotal(b.chars) / tot; b.how = cat === 'thinking' && c.u.think != null && list.length === 1 ? 'measured' : 'estimated'; }
       }
     }
   };
@@ -343,6 +409,8 @@ function analyse(S, opts = {}) {
       thinkingMode = rt < rs ? 'stripped' : 'sent';
       thinkingEvidence = { cases: relevant.length, sent: Math.round(rs), stripped: Math.round(rt) };
     }
+    // un thinking_drop (C0) dice che Claude Code ha tolto del pensiero che altrimenti sarebbe ripartito: prova diretta di "sent"
+    if (S.drops) { thinkingEvidence = { ...(thinkingEvidence || { cases: 0 }), drops: S.drops }; if (!thinkingEvidence.cases) thinkingMode = 'sent'; }
   }
 
   // 4. la calibrazione sui gruppi esatti, poi di nuovo l'output con i rapporti della sessione
@@ -393,8 +461,21 @@ function analyse(S, opts = {}) {
     const d = fixedAt[i].v - fixedAt[i - 1].v;
     if (Math.abs(d) > Math.max(500, fixedAt[i - 1].v * 0.02)) changes.push({ n: fixedAt[i].n, delta: Math.round(d) });
   }
-  const memory = Math.min(fixed, memoryProbable);
+  let memory = Math.min(fixed, memoryProbable);
+  // la memoria che il transcript porta già (l'allegato instructions, C0) non è nella parte fissa
+  if (blocks.some(b => b.cat === 'memory')) memory = 0;
   fixed -= memory;
+  // un fork (C0): la parte fissa e la memoria sono quelle del capo; il resto della prima chiamata è il contesto ereditato,
+  // che viaggia in tutte le sue chiamate (derivato)
+  let inherited = 0;
+  if (S.forkRef && opts.parent && calls.length) {
+    const pf = Math.max(0, Number(opts.parent.fixed) || 0), pm = Math.max(0, Number(opts.parent.memory) || 0);
+    inherited = Math.max(0, calls[0].total - visibleOf(0) - pf - pm);
+    fixed = pf; memory = pm; changes.length = 0;
+  }
+  // i caratteri della parte fissa come parte davvero, se il transcript ne registra la forma (C0): solo un controllo
+  // (i rapporti calibrati sulla conversazione non valgono per gli schemi degli strumenti)
+  const fixedChars = S.wire && S.wire.shapes ? S.wire.sys + S.wire.tools : null;
 
   // 7. per chiamata: le categorie, gli strumenti, la cache, il costo, e l'affitto dei blocchi
   const rent = new Map(); // indice del blocco → { travelled, read, write, fresh }
@@ -403,7 +484,7 @@ function analyse(S, opts = {}) {
     const c = calls[k], ch = chains[k];
     const input = Object.fromEntries(INPUT_CATS.map(x => [x, 0]));
     const tools = {};
-    input.fixed = fixed; input.memory = memory;
+    input.fixed = fixed; input.memory = memory; input['history-text'] = inherited;
     const strip = thinkingMode === 'stripped';
     let lastPrompt = -1;
     if (strip) ch.forEach((li, i) => { if (lines[li].b.some(bix => blocks[bix].cat === 'your-prompt')) lastPrompt = i; });
@@ -452,7 +533,8 @@ function analyse(S, opts = {}) {
 
   return {
     calls, blocks, rent, chains: null, fixed, memory, changes, cpt, calibration: { n: cal.n, kinds: cal.used },
-    error, thinking: { mode: thinkingMode, evidence: thinkingEvidence },
+    error, thinking: { mode: thinkingMode, evidence: thinkingEvidence, measured: calls.some(c => c.u.think != null) },
+    fork: !!S.forkRef, inherited, fixedChars,
   };
 }
 

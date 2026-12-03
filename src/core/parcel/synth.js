@@ -6,6 +6,12 @@
 // per token fissi per tipo di contenuto), e l'usage di ogni chiamata è la somma esatta di quello che ha ricevuto.
 // Così le prove sanno quale dovrebbe essere la risposta (truth).
 //
+// La forma segue le sessioni vere (C0): con modern (il default, le versioni 2.1.3xx) il pensiero è vuoto ma misurato in
+// usage.output_tokens_details.thinking_tokens, un allegato che parte ha `rendered`, ci sono righe che restano solo nel
+// transcript (record), una compattazione tiene alcune righe (preservedMessages), un fork comincia con una riga
+// fork-context-ref e una sola riga copiata, un sottoagente in background risponde con una <task-notification>.
+// Senza modern (Cowork 2.1.2xx) niente di tutto questo.
+//
 // Nessun testo vero: parole ripetute, codice e JSON inventati.
 
 const tk = require('./tokens');
@@ -33,7 +39,7 @@ function fake(kind, n) {
 
 class Synth {
   // opts: { truth: cpt per tipo, fixed: token della parte fissa, model, thinking: 'sent' | 'stripped', t0, sid,
-  //         agentId (per un sottoagente), cwd, version }
+  //         agentId (per un sottoagente), cwd, version, modern }
   constructor(opts = {}) {
     this.truth = { ...tk.DEFAULT_CPT, ...(opts.truth || {}) };
     this.fixed = opts.fixed ?? 14000;
@@ -45,6 +51,7 @@ class Synth {
     this.cwd = opts.cwd || '/work/demo';
     this.version = opts.version || '2.9.0';
     this.entrypoint = opts.entrypoint || null; // 'local-agent' per una sessione Cowork locale
+    this.modern = opts.modern ?? true;
     this.lines = [];
     this.chain = [];     // [{ uuid, tokens, thinking, prompt }] quello che parte nella prossima chiamata
     this.parent = null;
@@ -74,7 +81,17 @@ class Synth {
     if (type === 'queued_command') at.prompt = content; else at.content = content;
     if (type === 'hook_additional_context') at.hookName = 'UserPromptSubmit';
     const text = typeof content === 'string' ? content : Array.isArray(content) && content.every(x => typeof x === 'string') ? content.join('\n') : JSON.stringify(content);
-    return this.push(this.base('attachment', { attachment: at }), this.tok(text), { prompt: type === 'queued_command' });
+    const extra = { attachment: at };
+    // quello che parte davvero (C0): il testo e il ruolo con cui l'allegato arriva al modello
+    if (this.modern) { extra.rendered = [{ content: text }]; extra.renderedRole = type === 'instructions' ? 'user' : 'system'; }
+    return this.push(this.base('attachment', extra), this.tok(text), { prompt: type === 'queued_command' && !/<task-notification/.test(text) });
+  }
+  // una riga che resta solo nel transcript (un allegato senza rendered: la risposta di un hook asincrono, un'istantanea)
+  record(type, fields = {}) { return this.push(this.base('attachment', { attachment: { type, ...fields } }), 0); }
+  // la lettera di ritorno di un sottoagente in background: arriva come comando in coda (C0)
+  notify(toolId, agentId, text) {
+    const body = '<task-notification>\n<task-id>' + agentId + '</task-id>\n<tool-use-id>' + toolId + '</tool-use-id>\n<status>completed</status>\n<result>' + text + '</result>\n</task-notification>';
+    return this.attach('queued_command', body);
   }
   // contesto che parte ma il transcript non registra (promemoria del sistema)
   hidden(tokens) { this.pendingHidden += tokens; }
@@ -90,9 +107,9 @@ class Synth {
     const cr = Math.min(this.prevTotal, total), fresh = Math.min(3, total - cr), cw = total - cr - fresh;
     const id = 'msg_' + newId('').replace(/-/g, '').slice(0, 24);
     const requestId = 'req_' + newId('').replace(/-/g, '').slice(0, 24);
-    let out = 0;
+    let out = 0, think = 0;
     const content = blocks.map(b => {
-      if (b.thinking != null) { out += b.thinking; return { type: 'thinking', thinking: '', signature: fake('b64', 80) }; }
+      if (b.thinking != null) { out += b.thinking; think += b.thinking; return { type: 'thinking', thinking: '', signature: fake('b64', 80) }; }
       if (b.text != null) { out += this.tok(b.text) - OVERHEAD; return { type: 'text', text: b.text }; }
       const tid = 'toolu_' + newId('').replace(/-/g, '').slice(0, 24);
       this.toolIds.push({ id: tid, name: b.tool });
@@ -101,6 +118,7 @@ class Synth {
       return { type: 'tool_use', id: tid, name: b.tool, input };
     });
     const usage = { input_tokens: fresh, cache_creation_input_tokens: cw, cache_read_input_tokens: cr, output_tokens: out, service_tier: 'standard' };
+    if (this.modern) usage.output_tokens_details = { thinking_tokens: think };
     const stopReason = stop || (content.some(c => c.type === 'tool_use') ? 'tool_use' : 'end_turn');
     const ids = [];
     content.forEach((c, i) => {
@@ -128,14 +146,24 @@ class Synth {
     this.truthCalls.length && (this.truthCalls[this.truthCalls.length - 1].next = list.map(r => this.tok(r.text || '') + (r.images || 0) * 1500));
     return o;
   }
-  // una compattazione: la riga di confine e il riassunto; dopo, la catena riparte da lì
-  compact(summaryText, pre) {
+  // una compattazione: la riga di confine e il riassunto; dopo, la catena riparte da lì. keep: le ultime righe tenute
+  // (C0), che partono dopo il riassunto e restano dove sono nel file
+  compact(summaryText, pre, { keep = 0 } = {}) {
+    const kept = keep > 0 ? this.chain.slice(-keep).map(b => ({ ...b, prompt: false })) : [];
     this.parent = null;
-    const b = this.base('system', { subtype: 'compact_boundary', content: 'Conversation compacted', level: 'info', compactMetadata: { trigger: 'auto', preTokens: pre || this.prevTotal } });
+    const cm = { trigger: 'auto', preTokens: pre || this.prevTotal };
+    const b = this.base('system', { subtype: 'compact_boundary', content: 'Conversation compacted', level: 'info', compactMetadata: cm });
     this.lines.push(b);
     this.chain = [{ uuid: b.uuid, tokens: 0 }];
     this.prevTotal = 0;
-    return this.push(this.base('user', { isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: summaryText } }), this.tok(summaryText), { prompt: true });
+    const sum = this.push(this.base('user', { isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { role: 'user', content: summaryText } }), this.tok(summaryText), { prompt: true });
+    if (kept.length) {
+      const uuids = kept.map(x => x.uuid);
+      cm.preservedSegment = { headUuid: uuids[0], anchorUuid: sum.uuid, tailUuid: uuids[uuids.length - 1] };
+      cm.preservedMessages = { anchorUuid: sum.uuid, uuids, allUuids: uuids };
+      this.chain.push(...kept);
+    }
+    return sum;
   }
   // torna indietro: la prossima riga riparte dopo quella data (una conversazione riavvolta)
   rewind(uuid) {
@@ -147,16 +175,18 @@ class Synth {
   }
 
   // un sottoagente: il compito parte dalla chiamata Agent del capo; restituisce il Synth del sottoagente.
-  // fork: eredita il contesto del capo (le sue righe, copiate in testa al transcript del sottoagente)
+  // fork: eredita il contesto del capo. Come nelle sessioni vere (C0) il suo transcript non lo copia: una riga
+  // fork-context-ref che punta all'ultima riga del capo, una sola riga copiata (l'ultima dell'assistente), poi il compito
   spawn(toolId, { agentId, type = 'general-purpose', description = '', prompt = '', fork = false, fixed = 9000 } = {}) {
-    const sub = new Synth({ truth: this.truth, fixed: fork ? this.fixed : fixed, model: this.model, thinking: this.thinking, t0: this.t, sid: this.sid, agentId, cwd: this.cwd, version: this.version });
+    const sub = new Synth({ truth: this.truth, fixed: fork ? this.fixed : fixed, model: this.model, thinking: this.thinking, t0: this.t, sid: this.sid, agentId, cwd: this.cwd, version: this.version, modern: this.modern });
     if (fork) {
-      for (const l of this.lines) if (l.type !== 'system') sub.lines.push({ ...l, isSidechain: true, agentId });
+      sub.lines.push({ type: 'fork-context-ref', agentId, parentSessionId: this.sid, parentLastUuid: this.parent, contextLength: this.chain.length });
+      const last = [...this.lines].reverse().find(l => l.type === 'assistant');
+      if (last) { const c = { ...last, uuid: newId(''), parentUuid: null, isSidechain: true, agentId }; sub.lines.push(c); sub.parent = c.uuid; }
       sub.chain = this.chain.slice();
-      sub.parent = this.parent;
     }
     sub.prompt(prompt);
-    sub.meta = { agentType: type, description, toolUseId: toolId, ...(fork ? { forkedFrom: 'parent' } : {}) };
+    sub.meta = { agentType: type, description, toolUseId: toolId, ...(fork ? { isFork: true } : {}) };
     sub.toolId = toolId; sub.forked = fork;
     this.subs.push(sub);
     return sub;
