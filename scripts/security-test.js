@@ -398,10 +398,15 @@ async function lessons(ok) {
 
     // un testo lunghissimo non rallenta: si taglia prima di ogni espressione regolare
     const huge = ('a' + ZW + ' \n').repeat(700000) + '`';
-    const t0 = Date.now();
-    const c = attempt(() => san.clean(huge, 100), null), sk = attempt(() => san.safeKey(huge), null);
-    const sy = fb.say(huge), ll = bt.lessonLines([{ ...old[8], key: huge }, old[8]]), lr = book.learn(cwd, [{ kind: 'ghost-path', key: huge, sid: 'x', t: now, agent: 'A', excerpt: huge }]);
-    const ms = Date.now() - t0;
+    // tre giri e si tiene il più veloce: una pausa della macchina (in CI su macOS se n'è vista una di quasi un secondo)
+    // non è il testo che rallenta; un'espressione regolare su 2 MB costerebbe secondi a ogni giro
+    let c, sk, sy, ll, lr, ms = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = Date.now();
+      c = attempt(() => san.clean(huge, 100), null); sk = attempt(() => san.safeKey(huge), null);
+      sy = fb.say(huge); ll = bt.lessonLines([{ ...old[8], key: huge }, old[8]]); lr = book.learn(cwd, [{ kind: 'ghost-path', key: huge, sid: 'x', t: now, agent: 'A', excerpt: huge }]);
+      ms = Math.min(ms, Date.now() - t0);
+    }
     ok(typeof c === 'string' && c.length <= 100 && !hidden(c) && sk === false && sy.length <= fb.MAX_TEXT && ll.length === 1 && lr === 0 && ms < 500, `SEC-PI-2: un testo di 2 MB si taglia subito (${ms} ms)`);
     book.stop();
     fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
