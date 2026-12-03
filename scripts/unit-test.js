@@ -825,7 +825,7 @@ async function fearStoreTests(ok) {
     const goals0 = st.mindOf(s, s.main).goals.length;
     st.applyTranscriptLine(S, null, { type: 'attachment', timestamp: iso(now += 1000), cwd, attachment: { type: 'queued_command', prompt: '<task-notification>\n<task-id>bg01</task-id>\n<tool-use-id>ag1</tool-use-id>\n<status>completed</status>\n<result>' + 'x'.repeat(1700) + '</result>\n</task-notification>' } });
     const bg = s.subs.get('bg01');
-    ok(bg && bg.mailBack === 500 && st.mindOf(s, s.main).goals.length === goals0, `posta: la lettera di un sottoagente in background torna con la notifica (${bg && bg.mailBack} token), e non diventa un obiettivo`);
+    ok(bg && bg.mailBack === 500 && bg.finished && st.mindOf(s, s.main).goals.length === goals0, `posta: la notifica di un sottoagente in background lo chiude subito e dà la busta che torna (${bg && bg.mailBack} token); non diventa un obiettivo`);
     // con prudenza: commit prima, e albero pulito
     bash('t3', 'git add -A && git commit -m wip', '[feature/login abc] wip');
     bash('t4', 'git status', 'On branch feature/login\nnothing to commit, working tree clean');
