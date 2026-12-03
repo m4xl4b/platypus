@@ -77,43 +77,67 @@ function solve(A, b) {
 // { cpt, n, used } con i rapporti corretti. Regressione ai minimi quadrati, pesata per l'inverso dei token
 // (ogni gruppo conta per l'errore relativo, non assoluto), con un termine che tira verso i valori di partenza.
 function calibrate(samples, base = DEFAULT_CPT, { lambda = 2 } = {}) {
-  const good = (samples || []).filter(s => s && s.tokens > 20 && s.chars && Object.values(s.chars).some(v => v > 0));
+  const good = goodOf(samples);
   const kinds = KINDS.filter(k => good.some(s => (s.chars[k] || 0) > 0));
-  const cpt = { ...base };
-  if (!good.length || !kinds.length) return { cpt, n: 0, used: [] };
+  if (!good.length || !kinds.length) return { cpt: { ...base }, n: 0, used: [] };
+  const acc = accumulate(good, kinds);
+  return { cpt: solveFrom(acc, kinds, good.length, base, lambda), n: good.length, used: kinds };
+}
+
+const goodOf = samples => (samples || []).filter(s => s && s.tokens > 20 && s.chars && Object.values(s.chars).some(v => v > 0));
+// il contributo di un caso alle equazioni normali (le incognite sono a_k = 1 / cpt_k, token per carattere)
+function contrib(s, kinds) {
+  const w = 1 / s.tokens, x = kinds.map(k => s.chars[k] || 0), y = s.tokens - (s.extra || 0);
+  return { w, x, y, mass: x.map(v => v * v / s.tokens) };
+}
+function accumulate(good, kinds) {
   const n = kinds.length;
-  const A = Array.from({ length: n }, () => new Array(n).fill(0)), b = new Array(n).fill(0);
-  // le incognite sono a_k = 1 / cpt_k (token per carattere)
-  for (const s of good) {
-    const w = 1 / s.tokens;
-    const x = kinds.map(k => s.chars[k] || 0), y = s.tokens - (s.extra || 0);
-    for (let i = 0; i < n; i++) {
-      b[i] += w * x[i] * y;
-      for (let j = 0; j < n; j++) A[i][j] += w * x[i] * x[j];
-    }
+  const A = Array.from({ length: n }, () => new Array(n).fill(0)), b = new Array(n).fill(0), mass = new Array(n).fill(0);
+  for (const s of good) addTo(A, b, mass, contrib(s, kinds), 1);
+  return { A, b, mass };
+}
+function addTo(A, b, mass, c, sign) {
+  const n = c.x.length;
+  for (let i = 0; i < n; i++) {
+    b[i] += sign * c.w * c.x[i] * c.y;
+    mass[i] += sign * c.mass[i];
+    for (let j = 0; j < n; j++) A[i][j] += sign * c.w * c.x[i] * c.x[j];
   }
-  // il termine che tira verso la partenza, in proporzione a quanto testo di quel tipo c'è nei casi
-  kinds.forEach((k, i) => {
-    const mass = good.reduce((m, s) => m + (s.chars[k] || 0) ** 2 / s.tokens, 0);
-    const reg = lambda * mass / Math.max(1, good.length);
-    A[i][i] += reg; b[i] += reg / base[k];
-  });
-  const a = solve(A, b);
-  if (!a) return { cpt, n: good.length, used: kinds };
+}
+// risolve con il termine che tira verso la partenza, in proporzione a quanto testo di quel tipo c'è nei casi
+function solveFrom({ A, b, mass }, kinds, count, base, lambda) {
+  const cpt = { ...base };
+  const AA = A.map(r => r.slice()), bb = b.slice();
+  kinds.forEach((k, i) => { const reg = lambda * Math.max(0, mass[i]) / Math.max(1, count); AA[i][i] += reg; bb[i] += reg / base[k]; });
+  const a = solve(AA, bb);
+  if (!a) return cpt;
   kinds.forEach((k, i) => {
     const v = a[i] > 0 ? 1 / a[i] : base[k] * 2;
     cpt[k] = Math.min(base[k] * 2, Math.max(base[k] / 2, v));
   });
-  return { cpt, n: good.length, used: kinds };
+  return cpt;
 }
 
 // l'errore della stima su gruppi noti: errore relativo medio e mediano (0.1 = 10%), e lo scarto con segno
-// (positivo: la stima esagera). Con loo: ogni caso stimato con i rapporti calibrati sugli altri (più onesto)
-function errorOf(samples, cpt = DEFAULT_CPT, { loo = false, base = DEFAULT_CPT } = {}) {
+// (positivo: la stima esagera). Con loo: ogni caso stimato con i rapporti calibrati sugli altri (più onesto);
+// le equazioni di tutti si sommano una volta, e per ogni caso si toglie solo il suo contributo (lineare, non N²)
+function errorOf(samples, cpt = DEFAULT_CPT, { loo = false, base = DEFAULT_CPT, lambda = 2 } = {}) {
   const good = (samples || []).filter(s => s && s.tokens > 20 && s.chars);
   if (!good.length) return null;
-  const errs = good.map((s, i) => {
-    const c = loo ? calibrate(good.filter((_, j) => j !== i), base).cpt : cpt;
+  const fit = goodOf(good);
+  const kinds = KINDS.filter(k => fit.some(s => (s.chars[k] || 0) > 0));
+  const acc = loo && fit.length && kinds.length ? accumulate(fit, kinds) : null;
+  const errs = good.map(s => {
+    let c = cpt;
+    if (acc) {
+      const inFit = Object.values(s.chars).some(v => v > 0);
+      if (inFit) {
+        const one = contrib(s, kinds);
+        addTo(acc.A, acc.b, acc.mass, one, -1);
+        c = solveFrom(acc, kinds, fit.length - 1, base, lambda);
+        addTo(acc.A, acc.b, acc.mass, one, 1);
+      } else c = solveFrom(acc, kinds, fit.length, base, lambda);
+    }
     return (estimate(s.chars, c) + (s.extra || 0) - s.tokens) / s.tokens;
   });
   const abs = errs.map(Math.abs).sort((x, y) => x - y);

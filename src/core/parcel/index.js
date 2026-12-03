@@ -85,10 +85,12 @@ class Parcels {
     if (!st) return null;
     const hit = this.cache.get(file);
     const now = this.now();
-    if (hit && (hit.stamp === st || now - hit.at < STALE_MS)) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
+    // un'analisi che costa tanto si rifà più di rado: al massimo il 10% del tempo del motore su una sessione viva
+    if (hit && (hit.stamp === st || now - hit.at < Math.max(STALE_MS, 10 * (hit.ms || 0)))) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
+    const t0 = Date.now();
     const S = C.scan(file, { skipIds });
     const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home) });
-    const out = { stamp: st, at: now, S, A, file };
+    const out = { stamp: st, at: now, ms: Date.now() - t0, S, A, file };
     this.cache.delete(file);
     this.cache.set(file, out);
     while (this.cache.size > KEEP) this.cache.delete(this.cache.keys().next().value);
