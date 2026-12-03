@@ -225,11 +225,21 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (s && s.demo) return demoParcel(sid);
     demoParcel(''); // la demo è finita: si toglie quello che aveva lasciato
     const cwd = (s && s.cwd) || '';
-    for (const w of [watcher, ...extraWatchers.values(), ...coworkWatchers.values()]) {
-      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd };
+    // C8: le sessioni Cowork locali passano dallo stesso parser; home è la loro cartella .claude (per la memoria)
+    for (const w of [watcher, ...extraWatchers.values()]) {
+      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd, home: w.base, source: 'code' };
+    }
+    for (const w of coworkWatchers.values()) {
+      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd, home: w.base, source: 'cowork' };
     }
     const p = findSessionFile(base, sid);
-    return p ? { main: p, cwd } : null;
+    if (p) return { main: p, cwd, home: base || claudeDir(), source: 'code' };
+    // una sessione Cowork locale non più seguita (più vecchia di 36 ore): nelle cartelle trovate dall'ultima ricerca
+    for (const b of ((state.coworkScan && state.coworkScan.bases) || []).slice(0, 40)) {
+      const q = findSessionFile(b.path, sid);
+      if (q) return { main: q, cwd, home: b.path, source: 'cowork' };
+    }
+    return null;
   }
   const parcels = new Parcels({ locate: locateSession, claudeHome: base || claudeDir(), subscription: () => state.settings.parcelBilling !== 'api' });
 

@@ -99,4 +99,20 @@ const save = (name, s, extra = {}) => {
     fs.writeFileSync(path.join(dir, 'agent-' + sub.agentId + '.meta.json'), JSON.stringify(sub.meta) + '\n');
   }
 }
+// 6. una sessione Cowork locale (C8): le stesse righe, entrypoint local-agent, cwd nella macchina virtuale, e la memoria
+//    nella cartella .claude della sessione (qui _claude, come nelle altre fixture di Cowork)
+{
+  const s = new Synth({ truth: TRUTH, fixed: 15000, t0: T0, sid: 'fixture-cowork', cwd: '/sessions/calm-test-curie', entrypoint: 'local-agent' });
+  s.prompt('Riassumi i tre documenti della cartella e prepara una tabella.');
+  let ids = s.call([{ thinking: 250 }, { tool: 'Read', input: { file_path: '/sessions/calm-test-curie/mnt/docs/a.md' } }]);
+  s.results([{ id: ids[0], text: fake('it', 7000) }]);
+  ids = s.call([{ thinking: 150 }, { tool: 'Read', input: { file_path: '/sessions/calm-test-curie/mnt/docs/b.md' } }]);
+  s.results([{ id: ids[0], text: fake('it', 5000) }]);
+  s.call([{ text: fake('it', 900) }]);
+  const home = path.join(OUT, 'cowork', 'local-agent-mode-sessions', 'a', 'b', 'local_1', '_claude');
+  fs.mkdirSync(path.join(home, 'projects', '-sessions-calm-test-curie'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'projects', '-sessions-calm-test-curie', 'fixture-cowork.jsonl'), s.lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+  fs.writeFileSync(path.join(home, 'CLAUDE.md'), '# Preferenze\n\n' + fake('it', 1800) + '\n');
+  fs.writeFileSync(path.join(OUT, 'cowork', 'expect.json'), JSON.stringify({ calls: s.truthCalls.length, fixed: s.fixed }, null, 1) + '\n');
+}
 console.log('fixture del pacco scritte in ' + OUT);

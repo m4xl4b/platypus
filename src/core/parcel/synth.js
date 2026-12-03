@@ -44,6 +44,7 @@ class Synth {
     this.agentId = opts.agentId || null;
     this.cwd = opts.cwd || '/work/demo';
     this.version = opts.version || '2.9.0';
+    this.entrypoint = opts.entrypoint || null; // 'local-agent' per una sessione Cowork locale
     this.lines = [];
     this.chain = [];     // [{ uuid, tokens, thinking, prompt }] quello che parte nella prossima chiamata
     this.parent = null;
@@ -59,6 +60,7 @@ class Synth {
     const uuid = newId('');
     const o = { parentUuid: this.parent, isSidechain: !!this.agentId, userType: 'external', cwd: this.cwd, sessionId: this.sid, version: this.version, type, uuid, timestamp: this.tick(), ...extra };
     if (this.agentId) o.agentId = this.agentId;
+    if (this.entrypoint) o.entrypoint = this.entrypoint;
     this.parent = uuid;
     return o;
   }

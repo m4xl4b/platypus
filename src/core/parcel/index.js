@@ -60,7 +60,8 @@ class Parcels {
     let runs = [];
     try { runs = fs.readdirSync(path.join(dir, 'subagents', 'workflows'), { withFileTypes: true }); } catch {}
     for (const r of runs.slice(0, 200)) if (r.isDirectory()) scanDir(path.join(dir, 'subagents', 'workflows', r.name), r.name);
-    return { main: loc.main, cwd: loc.cwd || '', subs: subs.slice(0, 500) };
+    // home: la cartella di configurazione di Claude Code della sessione (per Cowork quella della sessione locale)
+    return { main: loc.main, cwd: loc.cwd || '', home: loc.home || null, source: loc.source || 'code', subs: subs.slice(0, 500) };
   }
 
   fileOf(sid, aid) {
@@ -72,20 +73,21 @@ class Parcels {
   }
   // l'analisi di un file della sessione: per un sottoagente senza le chiamate del capo copiate in un fork
   analysisOf(loc) {
-    if (!loc.sub) return this.analysis(loc.file, loc.f.cwd);
-    const m = this.analysis(loc.f.main, loc.f.cwd);
-    return this.analysis(loc.file, loc.f.cwd, m ? new Set(m.A.calls.map(c => c.id)) : null);
+    const { cwd, home } = loc.f;
+    if (!loc.sub) return this.analysis(loc.file, cwd, null, home);
+    const m = this.analysis(loc.f.main, cwd, null, home);
+    return this.analysis(loc.file, cwd, m ? new Set(m.A.calls.map(c => c.id)) : null, home);
   }
 
   // l'analisi di un transcript, dalla cache se il file non è cambiato (o è cambiato da meno di STALE_MS)
-  analysis(file, cwd, skipIds = null) {
+  analysis(file, cwd, skipIds = null, home = null) {
     const st = stamp(file);
     if (!st) return null;
     const hit = this.cache.get(file);
     const now = this.now();
     if (hit && (hit.stamp === st || now - hit.at < STALE_MS)) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
     const S = C.scan(file, { skipIds });
-    const A = C.analyse(S, { memoryChars: this.memoryChars(cwd) });
+    const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home) });
     const out = { stamp: st, at: now, S, A, file };
     this.cache.delete(file);
     this.cache.set(file, out);
@@ -94,11 +96,12 @@ class Parcels {
   }
 
   // i caratteri dei file di memoria che Claude Code carica di sicuro: del progetto e dell'utente (la stima "probabile")
-  memoryChars(cwd) {
+  memoryChars(cwd, home = null) {
     const acc = {};
     const add = p => { try { const st = fs.statSync(p); if (st.isFile() && st.size < 2 * 1024 * 1024) tk.addChars(acc, tk.charsOf(fs.readFileSync(p, 'utf8'))); } catch {} };
     if (cwd) for (const f of MEMORY_FILES) add(path.join(cwd, f));
-    if (this.claudeHome) add(path.join(this.claudeHome, 'CLAUDE.md'));
+    const h = home || this.claudeHome;
+    if (h) add(path.join(h, 'CLAUDE.md'));
     return Object.keys(acc).length ? acc : null;
   }
 
@@ -119,7 +122,7 @@ class Parcels {
     for (const c of A.calls) for (const k of C.INPUT_CATS) { tot[k] = (tot[k] || 0) + c.input[k]; all += c.input[k]; }
     const shares = Object.fromEntries(C.INPUT_CATS.map(k => [k, all ? +(tot[k] / all).toFixed(4) : 0]));
     return {
-      ok: true, sid, aid: aid || 'main', model,
+      ok: true, sid, aid: aid || 'main', source: loc.f.source || 'code', model,
       prices: { date: tbl.date, currency: tbl.currency, subscription: !!this.subscription() },
       fixed: { tokens: r0(A.fixed), label: 'derived', memory: r0(A.memory), changes: A.changes },
       thinking: A.thinking,

@@ -216,6 +216,22 @@ function body(ok, tmp) {
     }
   }
 
+  // ---------------------------------------------------------------- C8: una sessione Cowork locale, dallo stesso parser
+  console.log('pacco: sessione Cowork locale');
+  {
+    const home = path.join(FIX, 'cowork', 'local-agent-mode-sessions', 'a', 'b', 'local_1', '_claude');
+    const main = path.join(home, 'projects', '-sessions-calm-test-curie', 'fixture-cowork.jsonl');
+    const want = JSON.parse(fs.readFileSync(path.join(FIX, 'cowork', 'expect.json'), 'utf8'));
+    const withHome = new Parcels({ locate: () => ({ main, cwd: '/sessions/calm-test-curie', home, source: 'cowork' }), claudeHome: null });
+    const noHome = new Parcels({ locate: () => ({ main, cwd: '/sessions/calm-test-curie' }), claudeHome: null });
+    const r = withHome.summary('fixture-cowork', 'main');
+    ok(r && r.ok && r.source === 'cowork' && r.calls.length === want.calls, `Cowork: ${r && r.calls.length} chiamate dallo stesso parser, sorgente ${r && r.source}`);
+    const m1 = withHome.analysisOf(withHome.fileOf('fixture-cowork', 'main')).A.memory;
+    const m0 = noHome.analysisOf(noHome.fileOf('fixture-cowork', 'main')).A.memory;
+    ok(r && near(r.fixed.tokens + m1, want.fixed, 0.03), `Cowork: parte fissa ${r && Math.round(r.fixed.tokens)} più memoria ${Math.round(m1)} (vera ${want.fixed} in tutto)`);
+    ok(m1 > 300 && !m0, `Cowork: la memoria si legge dalla cartella .claude della sessione (${Math.round(m1)} token), non da quella dell'utente`);
+  }
+
   // ---------------------------------------------------------------- la guardia della privacy su `parcels`
   console.log('pacco: lo storico tiene solo numeri');
   {
