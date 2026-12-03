@@ -11,6 +11,7 @@
 //   experiments  il gruppo assegnato a ogni sessione per ogni funzione del feedback (S11)      365 giorni
 //   risks        le azioni rischiose (2.14): regola, livello, prudenze, com'è finita            365 giorni
 //   daily        le statistiche per giorno e per settimana (lo stats.json di prima)            per sempre (sono piccole)
+//   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -97,6 +98,25 @@ const COLLECTIONS = {
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 365 },
+  },
+  parcels: {
+    // _id: "<sessione>:<agente>:<n>" (n: il numero della chiamata per quell'agente); t: quando è arrivata la risposta.
+    // Solo numeri (2.19, docs/plans/2.19-the-parcel.md C9): mai il testo dei blocchi, mai nomi di file. Le chiavi
+    // di 'input', 'output' e 'cache' sono fisse; quelle di 'tools' sono i nomi degli strumenti ("Read", "mcp:github")
+    fields: {
+      session: 'id', agent: 'id', model: 'string', n: 'number',
+      total: 'number', output: 'number',             // misurati: l'input intero (nuovo + cache) e l'output
+      cache: { read: 'number', write: 'number', fresh: 'number' },
+      input: {
+        fixed: 'number', memory: 'number', 'your-prompt': 'number', 'history-text': 'number', 'history-thinking': 'number',
+        'tool-calls': 'number', 'tool-results': 'number', reminders: 'number', 'hook-context': 'number', platypus: 'number', summary: 'number',
+      },
+      tools: NUM,                                     // i risultati degli strumenti per strumento
+      out: { thinking: 'number', text: 'number', 'tool-calls': 'number' },
+      cost: 'number', subscription: 'boolean', compact: 'boolean', sidechain: 'boolean',
+    },
+    indexes: [['project', 't'], ['session', 't']],
+    retention: { days: 180 },
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

@@ -1,0 +1,25 @@
+{
+  "_comment": "Indicative prices in USD per million tokens, Anthropic first-party API. Editable: update 'date' with the values. Cache writes: 5 minutes = 1.25x input, 1 hour = 2x input. Haiku 5.5: prompts up to 100K tokens (beyond: 0.50 / 2.50). Models match by the longest prefix of the id, without the [1m] suffix and the date.",
+  "date": "2026-11-03",
+  "currency": "USD",
+  "unit": "per-million-tokens",
+  "models": {
+    "claude-fable-5-2":   { "input": 8,    "output": 40,   "cacheWrite5m": 10,    "cacheWrite1h": 16,  "cacheRead": 0.2 },
+    "claude-mythos-5-2":  { "input": 8,    "output": 40,   "cacheWrite5m": 10,    "cacheWrite1h": 16,  "cacheRead": 0.2 },
+    "claude-fable-5-1":   { "input": 10,   "output": 50,   "cacheWrite5m": 12.5,  "cacheWrite1h": 20,  "cacheRead": 0.25 },
+    "claude-mythos-5-1":  { "input": 10,   "output": 50,   "cacheWrite5m": 12.5,  "cacheWrite1h": 20,  "cacheRead": 0.25 },
+    "claude-fable-5":     { "input": 10,   "output": 50,   "cacheWrite5m": 12.5,  "cacheWrite1h": 20,  "cacheRead": 1 },
+    "claude-mythos-5":    { "input": 10,   "output": 50,   "cacheWrite5m": 12.5,  "cacheWrite1h": 20,  "cacheRead": 1 },
+    "claude-opus-5-5":    { "input": 4,    "output": 20,   "cacheWrite5m": 5,     "cacheWrite1h": 8,   "cacheRead": 0.2 },
+    "claude-opus-5":      { "input": 5,    "output": 25,   "cacheWrite5m": 6.25,  "cacheWrite1h": 10,  "cacheRead": 0.5 },
+    "claude-opus-4-8":    { "input": 5,    "output": 25,   "cacheWrite5m": 6.25,  "cacheWrite1h": 10,  "cacheRead": 0.5 },
+    "claude-opus-4-7":    { "input": 5,    "output": 25,   "cacheWrite5m": 6.25,  "cacheWrite1h": 10,  "cacheRead": 0.5 },
+    "claude-opus-4-6":    { "input": 5,    "output": 25,   "cacheWrite5m": 6.25,  "cacheWrite1h": 10,  "cacheRead": 0.5 },
+    "claude-sonnet-5-5":  { "input": 2,    "output": 10,   "cacheWrite5m": 2.5,   "cacheWrite1h": 4,   "cacheRead": 0.1 },
+    "claude-sonnet-5":    { "input": 2,    "output": 10,   "cacheWrite5m": 2.5,   "cacheWrite1h": 4,   "cacheRead": 0.2 },
+    "claude-sonnet-4-6":  { "input": 3,    "output": 15,   "cacheWrite5m": 3.75,  "cacheWrite1h": 6,   "cacheRead": 0.3 },
+    "claude-haiku-5-5":   { "input": 0.1,  "output": 0.5,  "cacheWrite5m": 0.125, "cacheWrite1h": 0.2, "cacheRead": 0.01 },
+    "claude-haiku-4-5":   { "input": 1,    "output": 5,    "cacheWrite5m": 1.25,  "cacheWrite1h": 2,   "cacheRead": 0.1 }
+  },
+  "fallback": { "input": 4, "output": 20, "cacheWrite5m": 5, "cacheWrite1h": 8, "cacheRead": 0.2 }
+}
