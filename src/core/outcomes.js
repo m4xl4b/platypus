@@ -38,6 +38,8 @@ function judge(e, ag, now = Date.now()) {
   if (e.feature === 'sessionLessons') return say('unclear', tr('per ora non si può misurare: servirebbe confrontare sessioni con e senza le lezioni'));
   // il motore lessicale non distingue una deviazione necessaria da una deriva: non giudichiamo se è tornato al compito
   if (e.feature === 'drift') return say('unclear', tr('il motore non distingue una deviazione necessaria da una deriva'));
+  // la dieta del contesto (2.19): i passi non tengono offset e limit di una lettura, quindi non si sa se ne ha letto solo una parte
+  if (e.feature === 'contextDiet') return say('unclear', tr('i passi non dicono se ha letto solo una parte del file'));
   if (!ag || !Array.isArray(ag.steps)) return now - e.t > GIVE_UP_MS ? say('unclear', tr('la sessione non si vede più')) : null;
   // i passi dopo il messaggio: dopo il passo dell'hook se lo conosciamo, altrimenti quelli partiti dopo
   const k = e.toolUseId ? ag.steps.findIndex(s => s.id === e.toolUseId) : -1;

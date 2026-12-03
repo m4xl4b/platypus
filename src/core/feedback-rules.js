@@ -10,7 +10,7 @@
 
 const i18n = require('../i18n');
 const feedback = require('./feedback');
-const { lessonLines, elderLine, fixParts, sameCmd, cmdCore, errorPattern } = require('./bottega');
+const { lessonLines, elderLine, fixParts, heavyParts, heavyShare, sameCmd, cmdCore, errorPattern } = require('./bottega');
 const { classifyFailure, errorExcerpt } = require('./surprise');
 const { relKey, isProjectFile } = require('./worldmap');
 const { extractClaims, judgeClaim } = require('./grounding');
@@ -303,13 +303,34 @@ function fearBefore(input, ctx) {
   }, { onceSession: 'fear:' + rule, tag: rule + (scar ? '/scar' : ''), about: { kind: 'fear', cmd: f.risk.shape, pat: rule, file: target } });
 }
 
+// ---- 2.19, C9 · la dieta del contesto: l'agente sta per leggere intero (Read senza offset né limit) un file che in
+// questo progetto, per il suo nome, è una lettura pesante forte del Libro (pesa molto nel pacco delle chiamate dopo).
+// Gli suggerirebbe di leggerne solo una parte o di cercarci dentro. Nella 2.19 resta in ombra (SHADOW_ONLY): registra
+// soltanto che cosa avrebbe detto, mai contesto all'agente. Prima di accenderla si guardano i dati.
+function contextDiet(input, ctx) {
+  if (input.tool_name !== 'Read' || !ctx.lessons) return null;
+  const ti = input.tool_input || {};
+  if (ti.offset != null || ti.limit != null || typeof ti.file_path !== 'string') return null; // già una lettura parziale
+  const cwd = ctx.cwd || input.cwd || '';
+  if (!cwd) return null;
+  const name = ti.file_path.replace(/\\/g, '/').split('/').pop();
+  if (!name) return null;
+  const l = strongest((ctx.lessons(cwd) || []).filter(x => x && x.kind === 'heavy-read' && x.level === 'lesson' && !x.ignored && safeKey(x.key)), x => heavyParts(x.key).file === name);
+  if (!l) return null;
+  const pct = heavyShare(l);
+  return two(() => (pct != null
+    ? tr('in questo progetto leggere {file} intero ha occupato in media il {pct}% del contesto nelle chiamate dopo. Leggine solo la parte che serve (offset/limit) o cerca con Grep.', { file: '`' + name + '`', pct })
+    : tr('in questo progetto leggere {file} intero pesa molto nel contesto delle chiamate dopo. Leggine solo la parte che serve (offset/limit) o cerca con Grep.', { file: '`' + name + '`' })),
+  { lessonId: l.id, tag: pct != null ? pct + '%' : '', about: { kind: 'heavy-read', file: name } });
+}
+
 // le regole entrano in RULES una volta sola, nell'ordine in cui devono parlare. Dopo un fallimento il Nonno viene prima:
 // quello che il progetto ha già imparato (dove l'errore è stato sistemato, che il comando è instabile) è più preciso
 // dell'avviso generico; se poi l'agente insiste, al fallimento dopo tocca al giro in tondo. Dopo una modifica riuscita
 // viene prima la memoria non aggiornata: riguarda quella modifica, la lezione sul file fragile può aspettare la prossima.
 const ALL = [
   ['SessionStart', 'sessionLessons', sessionLessons],
-  ['PreToolUse', 'fear', fearBefore],
+  ['PreToolUse', 'fear', fearBefore], ['PreToolUse', 'contextDiet', contextDiet],
   ['PostToolUseFailure', 'elder', elder], ['PostToolUseFailure', 'loop', loop],
   ['PostToolUse', 'stale', stale], ['PostToolUse', 'elder', elder], ['PostToolUse', 'drift', driftBack],
   ['Stop', 'claims', claims], ['SubagentStop', 'claims', claims],
@@ -320,4 +341,4 @@ function register(rules = feedback.RULES) {
 }
 register();
 
-module.exports = { register, sessionLessons, elder, loop, stale, claims, driftBack, fearBefore, MAX_START };
+module.exports = { register, sessionLessons, elder, loop, stale, claims, driftBack, fearBefore, contextDiet, MAX_START };

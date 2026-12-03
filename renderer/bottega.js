@@ -15,6 +15,7 @@
   const FEATURE = {
     sessionLessons: tr('Lezioni a inizio sessione'), elder: tr('Il Nonno'), loop: tr('Giro in tondo'),
     stale: tr('File cambiato da un altro'), claims: tr('Affermazioni senza prove'), drift: tr('Ritorno al compito'), fear: tr('La paura'), guard: tr('L\'interruzione'),
+    contextDiet: tr('Dieta del contesto'), // 2.19
   };
   // gli esiti (vedi src/core/outcomes.js): etichette oneste, sono indizi
   const OUTCOME = { helped: tr('PROBABILMENTE UTILE'), ignored: tr('IGNORATO'), unclear: tr('NON SI PUÒ DIRE') };
@@ -163,8 +164,15 @@
     ['loops', tr('Giri in tondo')], ['stuck', tr('Fasi bloccate')], ['surprises', tr('Sorprese')], ['flaky', tr('Comandi instabili')],
     ['claims', tr('Affermazioni senza prove')], ['stale', tr('Memorie non aggiornate')], ['lessons', tr('Lezioni del Libro mandate agli agenti')], ['cost', tr('Costo')],
     ['risky_actions', tr('Azioni rischiose')], ['missed_fears', tr('Paure mancate')], ['scars', tr('Cicatrici')], // la paura (2.14)
+    // il pacco (2.19, C9): quote in percentuale dell'input delle chiamate, affitto in token, compattazioni per ora di lavoro
+    ['fixed_share', tr('Parte fissa nel pacco')], ['tool_results_share', tr('Risultati degli strumenti nel pacco')], ['context_rent', tr('Affitto del contesto')],
+    ['compactions_per_hour', tr('Compattazioni per ora di lavoro')], ['prompt_share', tr('Le tue parole nel pacco')],
   ];
-  const fmt = (m, v) => (v == null ? '—' : m === 'cost' ? aoMoney(v, 2) : (Math.round(v * 10) / 10).toFixed(1));
+  const PCT = new Set(['fixed_share', 'tool_results_share', 'prompt_share']);
+  const fmt = (m, v) => (v == null ? '—' : m === 'cost' ? aoMoney(v, 2)
+    : PCT.has(m) ? (v < 1 ? (Math.round(v * 100) / 100).toFixed(2) : (Math.round(v * 10) / 10).toFixed(1)) + '%' // le tue parole stanno spesso sotto l'1%
+      : m === 'context_rent' ? (v >= 1e6 ? (v / 1e6).toFixed(1) + ' M' : v >= 1e3 ? Math.round(v / 1e3) + ' k' : String(Math.round(v)))
+        : (Math.round(v * 10) / 10).toFixed(1));
   const nSes = n => trn('{n} sessione', '{n} sessioni', n); // «1 sessione», non «1 sessioni» (UI-I18N-3)
   async function loadHistory() {
     try { const x = await (await apiFetch('/api/history?metric=all&' + new URLSearchParams(B.q))).json(); B.hist = { ...x, at: Date.now() }; }

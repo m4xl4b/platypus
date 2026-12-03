@@ -4017,6 +4017,7 @@ const FEEDBACK_FEATURES = [
   ['fbStale', tr('File cambiato da un altro agente e modificato senza rileggerlo'), false, 'stale'],
   ['fbClaims', tr('Affermazioni senza prove a fine turno'), false, 'claims'],
   ['fbDrift', tr('Richiamo al compito quando va alla deriva'), false, 'drift'],
+  ['fbContextDiet', tr('La dieta del contesto: prima di leggere intero un file pesante'), false, 'contextDiet'],
 ];
 function feedbackStateHtml() {
   const on = !!(snap && snap.hooks && snap.hooks.feedback);
@@ -4033,7 +4034,7 @@ function feedbackHooksHtml(st) {
     `<p>${esc(tr('Platypus può dire all\'agente quello che vede (una lezione del Libro, un giro in tondo) attraverso gli hook di Claude Code. Servono hook a parte, che si installano solo da qui e solo dopo la tua conferma.'))}</p>` +
     FEEDBACK_FEATURES.map(row).join('') +
     `<p class="dim">${esc(tr('«Esperimento»: ogni sessione nuova finisce a caso, metà e metà, in un gruppo dove i messaggi partono o in uno dove si registrano soltanto. I due gruppi lavorano negli stessi giorni, con gli stessi modelli: un confronto prima e dopo mescolerebbe l\'effetto del messaggio con i cambi di modello. I risultati sono nel Libro, scheda FEEDBACK.'))}</p>` +
-    `<p class="dim">${esc(tr('«Ombra» registra che cosa avrebbe detto, senza dirlo: serve a vedere se aiuterebbe. I messaggi sono rari (uno ogni 2 minuti per agente, 6 all\'ora per sessione) e mai due volte la stessa lezione. Le ultime tre funzioni per ora arrivano solo all\'ombra.'))}</p>` +
+    `<p class="dim">${esc(tr('«Ombra» registra che cosa avrebbe detto, senza dirlo: serve a vedere se aiuterebbe. I messaggi sono rari (uno ogni 2 minuti per agente, 6 all\'ora per sessione) e mai due volte la stessa lezione. Le ultime quattro funzioni per ora arrivano solo all\'ombra.'))}</p>` +
     `<div class="fbstate">${feedbackStateHtml()}</div></fieldset>`;
 }
 // accanto a ogni interruttore: quanti messaggi negli ultimi 7 giorni, mandati e in ombra (da tutti i progetti)

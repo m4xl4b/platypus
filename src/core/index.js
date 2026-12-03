@@ -63,6 +63,7 @@ const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
+const { ParcelHistory } = require('./parcel/history');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
@@ -106,7 +107,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // ogni azione finita diventa un passo nello storico; i riassunti delle sessioni ogni minuto e alla chiusura
   state.on('step', (s, a, step) => { try { history.recordStep(s, a, step); } catch {} });
   state.on('risk', (s, a, step) => { try { history.recordRisk(s, a, step, displayName(a)); } catch {} }); // le azioni rischiose (2.14)
-  const summaryTimer = setInterval(() => { try { history.summarize(state, { counts: sessionCounts }); } catch {} }, 60000);
+  // prima il pacco di ogni chiamata (2.19, C9: parcel/history.js), che dà i suoi numeri per sessione al riassunto
+  const summaryTimer = setInterval(() => {
+    try { parcelHistory.sweep(state); } catch {}
+    try { history.summarize(state, { counts: sessionCounts }); } catch {}
+  }, 60000);
   summaryTimer.unref && summaryTimer.unref();
   const stats = new Stats(state, { store: history.store }); // nello storico, collezione daily
   // il Libro della bottega, nello storico. La cartella di un progetto (lo storico non la tiene) la cerca il motore
@@ -242,6 +247,13 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     return null;
   }
   const parcels = new Parcels({ locate: locateSession, claudeHome: base || claudeDir(), subscription: () => state.settings.parcelBilling !== 'api' });
+  // il pacco nello storico (C9): le chiamate delle sessioni vere, solo numeri, e le letture pesanti per il Libro
+  const parcelHistory = new ParcelHistory({
+    history, parcels,
+    learn: (cwd, cases) => (state.settings.bottegaLearn ? bottega.learn(cwd, cases) : 0),
+    nameOf: (s, aid) => { const a = aid === 'main' ? s.main : s.subs.get(aid); return a ? displayName(a) : aid; },
+    log: msg => console.error('[platypus] ' + msg),
+  });
 
   // ---- permessi approvabili dall'ufficio: l'hook PermissionRequest resta in attesa della tua risposta
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
@@ -306,7 +318,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // la demo (C3): agenti finti, quindi ogni funzione nel modo più alto che ha nella 2.11, qualunque cosa dicano le
   // opzioni; un registro tutto suo, in memoria, che si svuota quando la demo finisce
   const demoFeedbackLog = new MemoryFeedbackLog();
-  const DEMO_FEEDBACK = { fbSessionLessons: 'on', fbElder: 'on', fbLoop: 'on', fbStale: 'shadow', fbClaims: 'shadow', fbDrift: 'shadow' };
+  const DEMO_FEEDBACK = { fbSessionLessons: 'on', fbElder: 'on', fbLoop: 'on', fbStale: 'shadow', fbClaims: 'shadow', fbDrift: 'shadow', fbContextDiet: 'shadow' };
   const isDemoCwd = cwd => { const k = normDir(cwd); return [...state.sessions.values()].some(x => x.demo && normDir(x.cwd) === k); };
   // PLATYPUS_FEEDBACK_CHECK=1: solo per la prova su una sessione vera (docs/plans/2.11-real-check.md)
   const FEEDBACK_CHECK = process.env.PLATYPUS_FEEDBACK_CHECK === '1';
@@ -1193,10 +1205,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     stats.stop();
     notifier.stop();
     clearInterval(learnTimer); clearTimeout(learnSoon); clearInterval(judgeTimer);
+    clearInterval(summaryTimer);
+    // le sessioni appena finite: l'ultimo giro del pacco (C9), prima che il Libro salvi (le letture pesanti)
+    try { parcelHistory.sweep(state); } catch {}
     bottega.stop();
     embedder.stop();
     state.stop();
-    clearInterval(summaryTimer);
     clearInterval(retentionTimer);
     try { history.summarize(state, { counts: sessionCounts, final: true }); } catch {}
     history.stop(); // per ultimo: statistiche, Libro e registro hanno appena salvato
@@ -1231,7 +1245,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

@@ -102,5 +102,16 @@
   "Con un abbonamento il PACCO mostra il costo equivalente ai prezzi dell'API, non denaro speso.": "With a subscription the PARCEL shows the cost at API prices as an equivalent, not money spent.",
   "Come paghi Claude": "How you pay for Claude",
   "Abbonamento": "Subscription",
-  "API, a consumo": "API, pay as you go"
+  "API, a consumo": "API, pay as you go",
+  "Leggere {file} intero qui si mangia il {pct}% del contesto ({when}): usa offset/limit o grep.": "Reading {file} whole eats {pct}% of the context here ({when}): use offset/limit or grep.",
+  "Qui i risultati di {tool} si mangiano il {pct}% del contesto ({when}): chiedi solo quello che serve.": "Here the results of {tool} eat {pct}% of the context ({when}): ask only for what you need.",
+  "Lettura pesante: {file}": "Heavy read: {file}",
+  "Letto intero, occupa in media il {pct}% del contesto dell'agente nelle chiamate dopo: usa offset/limit o grep.": "Read whole, it takes on average {pct}% of the agent's context in the calls after: use offset/limit or grep.",
+  "Risultati pesanti: {tool}": "Heavy results: {tool}",
+  "I risultati di questo strumento occupano in media il {pct}% del contesto dell'agente: chiedi solo quello che serve (filtra l'output, limita le righe).": "The results of this tool take on average {pct}% of the agent's context: ask only for what you need (filter the output, limit the lines).",
+  "Parte fissa nel pacco": "Fixed part in the parcel",
+  "Risultati degli strumenti nel pacco": "Tool results in the parcel",
+  "Affitto del contesto": "Context rent",
+  "Compattazioni per ora di lavoro": "Compactions per hour of work",
+  "Le tue parole nel pacco": "Your words in the parcel"
 }

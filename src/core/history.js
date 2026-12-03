@@ -26,6 +26,8 @@ const FLUSH_MS = 2000, FLUSH_DOCS = 500;
 const isBusy = e => !!e && (e.errcode === 5 || e.errcode === 6 || /database is locked|SQLITE_BUSY|database table is locked/i.test(String(e.message)));
 const COUNT_MS = 5 * 60000; // i conteggi pesanti di una sessione, al massimo ogni 5 minuti
 const COUNT_FIELDS = ['surprises', 'loops', 'stuck', 'flaky', 'claims', 'stale', 'lessons', 'risky_actions', 'missed_fears', 'scars']; // come la coda di sqlite.js: al massimo ogni 2 s, o a 500 documenti
+// i numeri del pacco per sessione (2.19, C9): li calcola parcel/history.js dalle chiamate che scrive, e qui entrano nel riassunto
+const PARCEL_FIELDS = ['fixed_share', 'tool_results_share', 'context_rent', 'compactions_per_hour', 'prompt_share'];
 
 class History {
   // dir: la cartella dei dati (dove sta platypus.db); settings: le opzioni vive del motore
@@ -45,6 +47,7 @@ class History {
     this.timer = null;
     this.summaries = new Map(); // id della sessione -> il riassunto scritto l'ultima volta (JSON)
     this.countCache = new Map(); // id della sessione -> { at, activity, values }: gli ultimi conteggi pesanti
+    this.parcelStats = new Map(); // id della sessione -> i numeri del pacco (PARCEL_FIELDS), da parcel/history.js
     if (this.store.fallback) log('store: ' + this.store.fallback.code + ': ' + this.store.fallback.detail);
   }
 
@@ -136,6 +139,8 @@ class History {
         cost: Number.isFinite(cost) ? cost : 0, tokens: tok,
       };
       if (c) for (const [k, v] of Object.entries(c.values)) if (COUNT_FIELDS.includes(k) && Number.isFinite(v)) doc[k] = v;
+      const ps = this.parcelStats.get(s.id);
+      if (ps) for (const k of PARCEL_FIELDS) if (Number.isFinite(ps[k])) doc[k] = ps[k];
       const json = JSON.stringify(doc);
       if (this.summaries.get(s.id) === json) continue;
       this.summaries.set(s.id, json);
@@ -143,6 +148,14 @@ class History {
       n++;
     }
     return n;
+  }
+
+  // ---- i numeri del pacco di una sessione (2.19, C9): entrano nel suo riassunto alla prossima summarize
+  setParcelStats(sid, values) {
+    if (!sid || !values) return;
+    const v = {};
+    for (const k of PARCEL_FIELDS) if (Number.isFinite(values[k])) v[k] = values[k];
+    this.parcelStats.set(sid, v);
   }
 
   // ---- la coda: in memoria, poi nello storico in una transazione sola
@@ -208,7 +221,7 @@ class History {
     // prima quello che è in memoria, poi lo storico: nessun salvataggio deve riportarlo indietro
     const removed = { books: bottega ? bottega.forgetBooks(keys) : 0, stats: stats ? stats.forget({ sessions, names }) : 0, documents: 0, sessions: sessions.size };
     for (const [id, x] of this.pending) if (k.has(x.doc.project) || (x.coll === 'sessions' && sessions.has(x.doc._id))) this.pending.delete(id);
-    for (const id of sessions) this.summaries.delete(id);
+    for (const id of sessions) { this.summaries.delete(id); this.parcelStats.delete(id); }
     this.flush();
     for (const kk of keys) removed.documents += this.store.forgetProject(kk);
     // i riassunti delle sessioni con la chiave della cartella (scritti prima che git rispondesse) e i passi senza progetto
@@ -291,4 +304,4 @@ class History {
   }
 }
 
-module.exports = { History, FLUSH_MS, FLUSH_DOCS, COUNT_MS, COUNT_FIELDS, isBusy };
+module.exports = { History, FLUSH_MS, FLUSH_DOCS, COUNT_MS, COUNT_FIELDS, PARCEL_FIELDS, isBusy };

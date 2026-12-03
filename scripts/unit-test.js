@@ -448,8 +448,8 @@ function bottegaTests(ok) {
   const recent = Date.now() - 3 * 86400000; // i passi finti partono dal 1970: li spostiamo a tre giorni fa
   const cases = bt.digest(sess, [a, b]).map(c => ({ ...c, t: recent + c.t }));
   const kinds = new Set(cases.map(c => c.kind));
-  // le cicatrici (2.14) nascono da un'azione rischiosa segnata dal motore: hanno le loro prove in scarTests
-  for (const k of bt.KINDS.filter(k => k !== 'scar')) ok(kinds.has(k), `dai fatti della sessione: ${k}`);
+  // le cicatrici (2.14) nascono da un'azione rischiosa segnata dal motore: hanno le loro prove in scarTests; le letture pesanti (2.19) dal pacco, in unit-parcel-history
+  for (const k of bt.KINDS.filter(k => k !== 'scar' && k !== 'heavy-read')) ok(kinds.has(k), `dai fatti della sessione: ${k}`);
   ok(cases.some(c => c.kind === 'known-fix' && /→ src\/auth\/refresh\.ts$/.test(c.key)), 'correzione nota: schema d\'errore → file corretto');
   ok(cases.some(c => c.kind === 'loop-trap' && c.key === 'npx tsc --noEmit'), 'trappola: il comando intero, non la sua etichetta');
   // il libro, in una cartella temporanea

@@ -6,7 +6,7 @@
 //   projects     i progetti: chiave, alias, remote senza credenziali, nome della cartella      per sempre (finché "dimentica")
 //   lessons      le lezioni del Libro della bottega                                            180 giorni se di poco peso
 //   steps        un fatto per ogni azione: quando, chi, che cosa, su che cosa, com'è finita    90 giorni
-//   sessions     il riassunto di ogni sessione                                                 365 giorni
+//   sessions     il riassunto di ogni sessione (con i numeri del pacco per sessione, 2.19)      365 giorni
 //   feedback     i messaggi agli agenti (2.11) e che cosa è successo dopo                      365 giorni
 //   experiments  il gruppo assegnato a ogni sessione per ogni funzione del feedback (S11)      365 giorni
 //   risks        le azioni rischiose (2.14): regola, livello, prudenze, com'è finita            365 giorni
@@ -64,6 +64,9 @@ const COLLECTIONS = {
       stuck: 'number', flaky: 'number', // fasi bloccate e comandi instabili (S12)
       risky_actions: 'number', missed_fears: 'number', scars: 'number', // la paura (2.14, R9): azioni di livello 2+, paure mancate, danni
       cost: 'number', tokens: 'number',
+      // il pacco (2.19, C9): i numeri per sessione, dalle chiamate scritte in `parcels` (parcel/history.js). Quote in
+      // percentuale dell'input di tutte le chiamate; l'affitto in token; le compattazioni per ora di lavoro
+      fixed_share: 'number', tool_results_share: 'number', context_rent: 'number', compactions_per_hour: 'number', prompt_share: 'number',
     },
     indexes: [['project', 't']],
     retention: { days: 365 },
