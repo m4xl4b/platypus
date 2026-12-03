@@ -112,3 +112,28 @@ The mail of SUB: 12 letters, 12 answers, all 12 asynchronous; the ratio between 
 1. Platypus's own hook context: none of the three sessions had it (no hooks installed there), so where it lands is confirmed only on synthetic data.
 2. The `api-request` / `api-request-blob` lines of 2.1.3xx record the wire request itself (each call: a `base` request, how many of its messages it `keep`s, and a `tail` of message hashes). With them the parcel could read what was sent exactly instead of inferring it from the chain. A follow-up, not 2.19: about half the `tail` hashes are not among the blobs of the same file, and the format is undocumented.
 3. `stop_hook_summary.hookAdditionalContext`: whether it is sent.
+
+## The wire request (2.19.1, K5–K7)
+
+Read by `src/core/parcel/wire.js`. **Hypothesis, checked on synthetic transcripts only** (the fixtures are built from the same hypothesis; confirming it on real 2.1.3xx transcripts needs the owner's permission):
+
+- the messages of a call are those of its `base` request cut at `keep`, followed by the blobs of `tail`; `base` null starts from nothing;
+- a request belongs to the call whose `requestId` or `message.id` equals its `id`, otherwise to the next call after it in the file; on a retry the last request wins;
+- tail hashes missing from the file are looked for in the parent session (subagents, forks via `parentSessionId`), sibling subagents, then other sessions of the project; a call whose messages cannot all be found keeps the 2.19 estimate.
+
+### How far off the 2.19 split is (K7, synthetic)
+
+56 calls of ordinary sessions; error per category and call = (2.19 − exact) / exact, categories under 50 exact tokens left out; the exact side is scaled to the measured total.
+
+| Category | Mean error | Median error | Bias (2.19 vs exact) |
+|---|---|---|---|
+| fixed part | 0.2% | 0.2% | +0.1% |
+| tool results | 0.7% | 0.1% | +0.1% |
+| tool calls | 15.0% | 14.6% | −15.0% |
+| Platypus context | 35.9% | 35.8% | −35.9% |
+| compaction summary | 3.9% | 1.4% | −3.9% |
+
+- **Tool calls:** not the data. The two paths count a block's envelope differently (the exact reader adds 4 tokens per `tool_use` block, 2.19 none on earlier turns' tool calls); with the overhead at 0 the error drops to 2%. Which rule is right needs real transcripts; both paths should then use the same one.
+- **Platypus context:** an artefact of the synthetic builder, which wraps attachments in a reminder header of about 20 tokens.
+- **Forks and resumed sessions:** 2.19 books the inherited context (8.3k tokens in the fixtures) as one lump; the exact split puts it into its real categories. This is the main gain. Only 2–4 samples per category: anecdotal.
+- No 2.19 default is changed on synthetic data.
