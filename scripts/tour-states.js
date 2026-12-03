@@ -41,7 +41,7 @@ const MAP = view => ({
   js: `(async () => { __T.clean(); const s = __T.S(${PROJ.portale}); await __T.go(s.id); const a = ${view === 'mind' ? `__T.sub(s, /Piano di migrazione|Migration plan/)` : 'null'}; openWorldMap(s.id, a ? a.id : 'main');
     for (let k = 0; k < 50 && !document.querySelector('#worldmap .wm-views button[data-v="${view}"]'); k++) await new Promise(r => setTimeout(r, 100));
     document.querySelector('#worldmap .wm-views button[data-v="${view}"]').click(); return true; })()`,
-  until: view === 'map' ? "!document.querySelector('#worldmap').hidden && !/view-(mind|ground|surp)/.test(document.querySelector('#worldmap').className)" : `document.querySelector('#worldmap.view-${view}')`, settle: 3500, close: 'closeWorldMap()',
+  until: view === 'map' ? "!document.querySelector('#worldmap').hidden && !/view-(mind|ground|surp|parcel)/.test(document.querySelector('#worldmap').className)" : `document.querySelector('#worldmap.view-${view}')`, settle: 3500, close: 'closeWorldMap()',
 });
 const BOOK = (tab, proj) => ({
   name: `book-${tab}`, group: 'book', what: `the Book, tab "${tab}"`,
@@ -99,8 +99,8 @@ const STATES = [
     until: `__T.center([...document.querySelectorAll('.balloon.st-npc')].find(b => /IRREVERSIB/.test(b.textContent)))`, timeout: 75000, settle: 500, resizeSettle: 450,
     afterResize: `__T.center([...document.querySelectorAll('.balloon.st-npc')].find(b => /IRREVERSIB/.test(b.textContent)))` },
 
-  // ---- mappa della realtà, le quattro viste (mind = bolla e stella polare)
-  MAP('map'), MAP('mind'), MAP('ground'), MAP('surp'),
+  // ---- mappa della realtà, le cinque viste (mind = bolla e stella polare; parcel = il pacco della 2.19)
+  MAP('map'), MAP('mind'), MAP('ground'), MAP('surp'), MAP('parcel'),
 
   // ---- il Libro
   BOOK('lessons', PROJ.portale), BOOK('fear', PROJ.isms), BOOK('feedback', PROJ.portale), BOOK('history', PROJ.portale),
