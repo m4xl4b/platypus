@@ -202,7 +202,7 @@
     const keys = CATS.slice().reverse().map(k => `<span title="${esc(CAT[k].help)}"><i data-bg="${CAT[k].col}"></i>${esc(CAT[k].name)}</span>`).join('');
     box.innerHTML = `
       <div class="wm-ptl"><div class="wm-cap pk-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim pk-who"></span></div>
-        <p class="pk-how">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}</p>
+        <p class="pk-how" title="${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}</p>
         <canvas tabindex="0" aria-label="${esc(tr('Le chiamate a Claude, una barra ciascuna: frecce per scorrere, Fine per tornare all\'ultima'))}"></canvas><div class="wm-tip" hidden></div>
         <div class="pk-keys">${keys}<span title="${esc(REST.help)}"><i data-bg="${REST.col}"></i>${esc(REST.name)}</span><span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span><span class="pk-chg">${esc(tr('parte fissa cambiata'))}</span><span class="pk-sel">${esc(tr('chiamata aperta'))}</span><span class="pk-out">${esc(tr('sotto, il ritorno: stessi colori, scala sua'))}</span></div></div>
       <div class="wm-pside">

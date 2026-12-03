@@ -495,7 +495,7 @@ body.tiny .podlabel small { display: none; }
 #worldmap .wm-head .x:hover { background: var(--red); color: var(--black); }
 #worldmap .wm-head .x:focus-visible { outline-offset: -4px; }
 #worldmap .wm-head .wm-phase { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#worldmap .wm-head .wm-stats { margin-left: auto; color: var(--dim); flex: 1 1 120px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#worldmap .wm-head .wm-stats { margin-left: auto; color: var(--dim); flex: 1 1 120px; text-align: right; white-space: normal; line-height: 16px; min-width: 0; } /* 2.19.1: va a capo invece di finire con i puntini */
 #worldmap .wm-head > .wm-phase, #worldmap .wm-head > .wm-stats { flex-shrink: 1000; }
 #worldmap.view-ground .wm-head > .wm-phase, #worldmap.view-surp .wm-head > .wm-phase { display: none; }
 #worldmap select { max-width: 260px; }
@@ -548,7 +548,7 @@ body.tiny .podlabel small { display: none; }
 #worldmap .wm-ptl canvas { cursor: pointer; }
 #worldmap .wm-ptl > .pk-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #worldmap .wm-ptl .wm-tip { word-break: normal; overflow-wrap: anywhere; }
 #worldmap .wm-pside { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--sp-8); min-height: 0; min-width: 0; }
-#worldmap .wm-parcel.pk-empty .wm-pside, #worldmap .wm-parcel.pk-empty .pk-legend { display: none; }
+#worldmap .wm-parcel.pk-empty .wm-pside, #worldmap .wm-parcel.pk-empty .pk-legend, #worldmap .wm-parcel.pk-empty .pk-keys { display: none; }
 #worldmap .wm-parcel.pk-empty { grid-template-rows: minmax(0, 1fr); }
 #worldmap .pk-keys { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-16); padding: var(--sp-4) var(--sp-8); color: var(--dim); border-top: var(--bw-2) solid var(--bg2); }
 #worldmap .pk-keys i, #worldmap .pk-r i, #worldmap .pk-3 i, #worldmap .pk-b i, #worldmap .pk-heavy i { display: inline-block; width: 8px; height: 8px; margin-right: var(--sp-4); }
@@ -824,6 +824,10 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 @media (max-height: 640px) {
   #worldmap .pk-keys { max-height: 36px; overflow-y: auto; gap: 0 var(--sp-8); padding: var(--sp-2) var(--sp-8); } /* 2.19.1: la legenda resta, in due righe che scorrono */
   #worldmap .pk-legend { max-height: 32px; overflow: auto; }
+  #worldmap .pk-how { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una riga sola: le barre hanno bisogno dell'altezza; la frase intera nel title */
+  /* nella vista PACCO l'altezza va alle barre: la riga che spiega la vista sparisce (c'è nel title di ogni scheda) e il sottotitolo delle schede resta su una riga */
+  #worldmap.view-parcel .wm-vhelp { display: none; }
+  #worldmap.view-parcel .wm-views button small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 520px) { #bottega .hist .hrow { grid-template-columns: 1fr; } }
 @media (max-width: 480px) { .logo { font-size: var(--fs-8); } }
