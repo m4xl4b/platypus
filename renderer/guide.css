@@ -91,7 +91,8 @@
 /* ---------- mappa della realtà: le viste su una riga loro, con il nome, le parole della mappa e una riga che spiega (UI-FLOW-6) ---------- */
 #worldmap .wm-viewbar { min-width: 0; }
 #worldmap .wm-viewbar .wm-views { gap: var(--sp-8); }
-#worldmap .wm-viewbar .wm-views button { flex: 1 1 0; max-width: none; font-size: var(--fs-8); line-height: 1.2; padding: var(--sp-4) var(--sp-8) var(--sp-4); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 2.19: con cinque viste, in una finestra stretta i nomi si accorciano con i puntini invece di spingere fuori l'ultima scheda */
+#worldmap .wm-viewbar .wm-views button { flex: 1 1 0; min-width: 0; max-width: none; font-size: var(--fs-8); line-height: 1.2; padding: var(--sp-4) var(--sp-8) var(--sp-4); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #worldmap .wm-views button small { display: block; font-family: 'VT'; font-size: var(--fs-16); line-height: 1; margin-top: var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #worldmap .wm-vhelp { font-size: var(--fs-16); line-height: 1; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 16px; }
 @media (max-height: 560px) { #worldmap .wm-vhelp { display: none; } } /* finestra bassa: la riga è anche nel suggerimento di ogni vista */

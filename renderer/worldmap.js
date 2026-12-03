@@ -37,8 +37,8 @@
 
   const W = { open: false, sid: null, aid: 'main', replay: false, data: null, T: null, playing: false, yaw: -0.6, pitch: 0.42, drag: null,
     axes: ['work', 'novelty', 'friction'], hover: null, tiles: [], timer: null, fetching: false, layoutSig: '', layout: null, lastFrame: 0,
-    view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
-  const VIEWS = ['map', 'mind', 'ground', 'surp'];
+    view: 'map', mind: null, mhover: null, ground: null, groundSeq: 0, parcel: null, zoom: {}, sig: '', live: false, next: 0, drawnAt: -1e9 };
+  const VIEWS = ['map', 'mind', 'ground', 'surp', 'parcel'];
   // i nomi delle viste (UI-FLOW-6): un nome che si capisce subito, sotto le parole della mappa (la bolla e la stella polare
   // si trovano per nome), e una riga che dice che cosa si vede e a che cosa serve
   const VIEW_NAMES = [
@@ -46,6 +46,8 @@
     ['mind', tr('COSA HA IN TESTA'), tr('bolla e stella polare'), tr('La bolla del contesto: che cosa ha davanti e quanto è piena. La stella polare: quanto resta sul compito.')],
     ['ground', tr('DICE IL VERO?'), tr('mappa contro territorio'), tr('Quello che sa e afferma, contro quello che c\'è davvero: ricordi scaduti, file inventati, frasi senza prove.')],
     ['surp', tr('SORPRESE'), tr('sismografo e cause'), tr('Ogni volta che il mondo gli ha dato torto (un test rosso, un comando che non va) e che cosa ha fatto dopo.')],
+    // 2.19: il pacco di ogni chiamata a Claude (parcel.js)
+    ['parcel', tr('PACCO'), tr('che cosa parte e che cosa torna'), tr('Ogni chiamata a Claude è un pacco: quanto pesa, di che cosa è fatto, quanto poco è il tuo prompt e che cosa torna indietro.')],
   ];
   const usesGround = () => W.view === 'ground' || W.view === 'surp'; // le due viste leggono /api/grounding
   const energy = () => !!(window.platypusEnergy && platypusEnergy()); // il risparmio energetico dell'ufficio (game.js, P5)
@@ -53,7 +55,7 @@
   function el() { return $('#worldmap'); }
 
   window.openWorldMap = function (sid, aid, replay) {
-    W.open = true; W.sig = ''; W.sid = sid; W.aid = aid || 'main'; W.replay = !!replay; W.T = null; W.playing = false; W.data = null; W.mind = null; W.ground = null; W.layoutSig = ''; W.zoom = {};
+    W.open = true; W.sig = ''; W.sid = sid; W.aid = aid || 'main'; W.replay = !!replay; W.T = null; W.playing = false; W.data = null; W.mind = null; W.ground = null; W.parcel = null; W.layoutSig = ''; W.zoom = {};
     build();
     el().hidden = false;
     refresh();
@@ -111,6 +113,7 @@
         <div class="wm-seis"><div class="wm-cap">${esc(tr('SISMOGRAFO'))} <span class="dim">${esc(tr('le smentite del mondo, alte quanto la sorpresa'))}</span></div><canvas></canvas><div class="wm-tip" hidden></div></div>
         <div class="wm-gside"><div class="wm-cap">${esc(tr('CAUSE'))} <span class="dim">${esc(tr('errore → file citato → modifica → conferma'))}</span></div><div class="wm-gbody wm-sbody"></div></div>
       </div>
+      <div class="wm-body wm-parcel"></div>
       <div class="wm-time"><button class="wm-play">▶</button><canvas class="wm-band"></canvas><input type="range" min="0" max="1000" value="1000"><button class="wm-live">${esc(tr('IN DIRETTA'))}</button><span class="wm-clock"></span></div>
       <div class="wm-legend" hidden>
         <p><b>${esc(tr('Territorio'))}</b>: ${esc(tr('ogni quadratino è un file o un luogo che l\'agente può incontrare. La nebbia è ciò che non ha mai visto; blu scuro: l\'ha visto citato ma non l\'ha aperto (la frontiera); azzurro: l\'ha letto, più chiaro se ci è tornato spesso; giallo: l\'ha modificato; verde: l\'ha creato. La scia bianca unisce gli ultimi posti visitati, il quadrato che lampeggia è dove si trova adesso.'))}</p>
@@ -120,6 +123,7 @@
         <p><b>${esc(tr('Stella polare'))}</b>: ${esc(tr('la stella è il compito che gli è stato dato. Il grafico dice quanto ogni azione parla delle stesse cose del compito, rispetto alle sue prime azioni: se resta bassa a lungo l\'agente sta andando alla deriva. Una nuova richiesta sposta la stella.'))}</p>
         <p><b>${esc(tr('Dice il vero? (mappa contro territorio)'))}</b>: ${esc(tr('confronta quello che l\'agente sa e dice con quello che c\'è davvero. Contorno arancione con l\'orologio: un file che ha letto ed è poi cambiato (da un altro agente o fuori dalla sessione) senza che lui lo rileggesse, un ricordo scaduto. Caselle viola tratteggiate con il punto di domanda: file che ha cercato, aperto o citato e che non esistono, i percorsi inventati; più chiare se poi qualcuno li ha creati (era un\'intenzione). A destra, le sue affermazioni («i test passano», «ho corretto X»…) confrontate con quello che ha fatto nello stesso turno: ancorata se c\'è un fatto che la prova, senza prove se non c\'è, smentita se l\'ultimo esito è un fallimento. L\'indice di ancoraggio è la quota di affermazioni ancorate. Clic su una voce per andare a quel momento.'))}</p>
         <p><b>${esc(tr('Sorprese (sismografo e cause)'))}</b>: ${esc(tr('ogni punta del sismografo è un fallimento (un test rosso, un comando che non va, un file che non c\'è…), alta quanto era inatteso: di più se prima funzionava, di meno se era il primo tentativo o un test appena scritto. Il colore dice cosa ha fatto dopo: verde si corregge, rosso insiste con lo stesso comando, grigio si ferma. A destra le catene: l\'errore, i file che cita, la prima modifica (verde se tocca un file citato, arancione se cerca altrove) e la conferma, quando lo stesso comando torna a riuscire. In ufficio, «!?» sopra la testa per una sorpresa forte e una nuvoletta grigia per chi insiste.'))}</p>
+        <p><b>${esc(tr('Pacco'))}</b>: ${esc(tr('ogni barra è una chiamata a Claude: in alto quello che parte (la parte fissa, la memoria, la conversazione, i risultati degli strumenti, il tuo prompt in giallo), in basso quello che torna. La barra cresce di chiamata in chiamata e cade a ogni compattazione; la linea rossa è il limite del contesto. Clic su una barra per aprire il pacco e leggerne i blocchi; a destra i blocchi che pesano di più, perché viaggiano di nuovo in ogni chiamata. Ogni numero ha un segno: = misurato, Δ derivato, ~ stimato.'))}</p>
         <p><b>${esc(tr('Zoom'))}</b>: ${esc(tr('rotella per ingrandire attorno al cursore, trascina per spostarti (nei grafici 3D con Maiusc o con il tasto destro, perché il trascinamento li ruota), doppio clic o il tasto «1:1» per tornare alla vista intera. Il territorio ingrandito mostra i nomi dei file; il sismografo ingrandisce solo il tempo.'))}</p>
         <p class="dim">${esc(tr('Motore lessicale sperimentale: confronta le parole importanti (anche dentro i nomi dei file e del codice), non il significato profondo. Funziona tutto sul computer, senza scaricare modelli.'))}</p>
         <p class="dim">${esc(tr('La mappa è ricostruita da quello che l\'agente fa (file, comandi, ricerche, esiti), non da quello che pensa: i suoi pensieri non sono visibili.'))}</p>
@@ -127,7 +131,7 @@
     const e = el();
     e.querySelector('.x').onclick = closeWorldMap;
     e.querySelector('.wm-help-btn').onclick = () => { const l = e.querySelector('.wm-legend'); l.hidden = !l.hidden; };
-    e.querySelector('.wm-agent').onchange = ev => { W.aid = ev.target.value; W.data = null; W.mind = null; W.T = null; W.layoutSig = ''; for (const k in ZBOX) if (W.zoom[k]) setZoom(k, { k: 1, x: 0, y: 0 }, 0, 0); refresh(); };
+    e.querySelector('.wm-agent').onchange = ev => { W.aid = ev.target.value; W.data = null; W.mind = null; W.parcel = null; W.T = null; W.layoutSig = ''; for (const k in ZBOX) if (W.zoom[k]) setZoom(k, { k: 1, x: 0, y: 0 }, 0, 0); refresh(); };
     for (const s of e.querySelectorAll('select[data-ax]')) s.onchange = ev => { W.axes[Number(ev.target.dataset.ax)] = ev.target.value; };
     const range = e.querySelector('input[type=range]');
     range.oninput = () => { W.playing = false; const [a, b] = span(); W.T = Number(range.value) >= 1000 ? null : a + (b - a) * Number(range.value) / 1000; };
@@ -163,6 +167,14 @@
     seis.onclick = () => { const sp = W.spikeHover; if (sp && !justPanned(seis)) { W.playing = false; W.T = sp.t; } };
     zoomable('terr'); zoomable('gterr'); zoomable('seis', { axis: 'x' });
     zoomable('traj', { pan: panGesture }); zoomable('bub', { pan: panGesture });
+    // 2.19: la vista PACCO disegna da sé (parcel.js); da qui prende il riquadro, gli aiuti e lo zoom sul tempo
+    if (window.PlatypusParcel) {
+      PlatypusParcel.mount(e.querySelector('.wm-parcel'), {
+        esc, fitCanvas, justPanned, zoomOf: () => zoomOf('ptl'), where: () => ({ sid: W.sid, aid: W.aid, replay: W.replay }),
+        stats: txt => { const s = e.querySelector('.wm-stats'); if (s._t !== txt) { s.textContent = txt; s._t = txt; } },
+      });
+      zoomable('ptl', { axis: 'x' });
+    }
   }
 
   function setView(v) {
@@ -171,11 +183,12 @@
     e.classList.toggle('view-mind', W.view === 'mind');
     e.classList.toggle('view-ground', W.view === 'ground');
     e.classList.toggle('view-surp', W.view === 'surp');
+    e.classList.toggle('view-parcel', W.view === 'parcel');
     for (const b of e.querySelectorAll('.wm-views button')) b.classList.toggle('on', b.dataset.v === W.view);
     const vh = e.querySelector('.wm-vhelp'), vn = VIEW_NAMES.find(x => x[0] === W.view);
     if (vh && vn) vh.textContent = vn[3] + ' ' + tr('Con [ e ] cambi vista.');
     W.layoutSig = '';
-    if ((W.view === 'mind' && !W.mind) || (usesGround() && !W.ground)) refresh();
+    if ((W.view === 'mind' && !W.mind) || (usesGround() && !W.ground) || (W.view === 'parcel' && !W.parcel)) refresh();
   }
   async function refresh() {
     if (W.fetching) return;
@@ -195,6 +208,12 @@
       if (usesGround()) {
         const g = await (await apiFetch('/api/grounding?' + q)).json();
         if (g && g.ok) { W.ground = g; W.groundSeq++; }
+      }
+      // 2.19: i pacchi solo con la vista PACCO davanti, e solo per un agente alla volta (fino a 2000 chiamate)
+      if (W.view === 'parcel' && W.aid !== 'all') {
+        let p = null;
+        try { p = await (await apiFetch('/api/parcel?' + q + '&limit=2000')).json(); } catch {}
+        if (p && p.ok) W.parcel = p; else if (!W.parcel) W.parcel = { ok: false };
       }
     } catch {} finally { W.fetching = false; }
   }
@@ -300,7 +319,7 @@
 
   // ---------------------------------------------------------------- zoom dei grafici: rotella, trascina, doppio clic
   // per ogni grafico: schermo = disegno * k + (x, y). Il sismografo ingrandisce solo il tempo (asse x).
-  const ZBOX = { terr: '.wm-terr', gterr: '.wm-gterr', traj: '.wm-traj', bub: '.wm-bub', seis: '.wm-seis' };
+  const ZBOX = { terr: '.wm-terr', gterr: '.wm-gterr', traj: '.wm-traj', bub: '.wm-bub', seis: '.wm-seis', ptl: '.wm-ptl' };
   const ZOOM_MAX = 8;
   const zoomOf = key => W.zoom[key] || { k: 1, x: 0, y: 0 };
   // nei grafici 3D il trascinamento ruota: si sposta con Maiusc o con il tasto destro
@@ -1051,7 +1070,7 @@
   function panelSig() {
     const e = el();
     return [W.view, W.aid, W.T, W.playing, W.axes.join(), JSON.stringify(W.zoom), JSON.stringify(W.hover), JSON.stringify(W.mhover), JSON.stringify(W.shover),
-      oid(W.data), oid(W.mind), oid(W.ground), W.srcChange ? W.srcChange.t : 0,
+      oid(W.data), oid(W.mind), oid(W.ground), W.srcChange ? W.srcChange.t : 0, oid(W.parcel), window.PlatypusParcel ? PlatypusParcel.sig() : '',
       // la misura di ogni tela: un pannello può cambiare altezza da solo (la legenda "?", il testo sotto la stella)
       e ? [...e.querySelectorAll('canvas')].map(c => c.clientWidth + 'x' + c.clientHeight).join(',') : ''].join('|');
   }
@@ -1081,6 +1100,7 @@
       if (W.view === 'mind') { drawBubble(t); if (!still) { drawStar(); drawComposition(); drawTimeline(); } }
       else if (W.view === 'ground') { if (!still) { drawTerritory(t, '.wm-gterr'); drawGroundPanel(); drawTimeline(); } }
       else if (W.view === 'surp') { if (!still) { drawSeismo(t); drawSurprisePanel(); drawTimeline(); } }
+      else if (W.view === 'parcel') { if (!still && window.PlatypusParcel) PlatypusParcel.draw(W.parcel, { aid: W.aid }); } // ridisegna davvero solo se qualcosa è cambiato (parcel.js)
       else { drawTrajectory(t); if (!still) { drawTerritory(t); drawRadar(); drawTimeline(); } }
     } catch (err) { console.error(err); }
     // Risparmio energetico (PERF-MAP-1, P5 di docs/plans/2.16-performance.md): come il ciclo dell'ufficio, niente

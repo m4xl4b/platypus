@@ -3956,7 +3956,7 @@ const SETTINGS_TEXTS = [
 const SETTINGS_GROUPS = [
   [tr('AVVISI'), ['budgetUSD', 'waitMin', 'stuckMin', 'errStreak', 'idleMin', 'groundingAlerts', 'alertsNotify']],
   [tr('PERMESSI DAI FUMETTI'), ['approveFromOffice', 'approveWaitSec']],
-  [tr('COSTI E REPORT'), ['pricePerMTok', 'reportHour']],
+  [tr('COSTI E REPORT'), ['pricePerMTok', 'parcelBilling', 'reportHour']],
   [tr('LIBRO DELLA BOTTEGA'), ['bottegaLearn', 'elderEnabled']],
   [tr('PAURA E CICATRICI'), ['fearEnabled']],
   [tr('VITA D\'UFFICIO'), ['partyEnabled', 'pestEnabled', 'pestName', 'catEnabled', 'hrEnabled', 'hrName', 'nightAuto', 'energySaving', 'outfits', 'weatherCity']],
@@ -3970,6 +3970,12 @@ function settingRow(k, st) {
   if (k === 'lang') return `<label title="${esc(tr('Lingua dell\'ufficio'))}"><span>${esc(tr('Lingua'))}</span><select name="lang">` +
     [['auto', tr('Automatica (come il sistema)')], ...Object.entries((window.AO_I18N && AO_I18N.langs) || { it: 'Italiano' })]
       .map(([v, l]) => `<option value="${esc(v)}" ${(st.lang || 'auto') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
+  if (k === 'parcelBilling') { // 2.19 C3: il costo nel PACCO è denaro speso (API) o solo un equivalente (abbonamento)
+    const hint = tr('Con un abbonamento il PACCO mostra il costo equivalente ai prezzi dell\'API, non denaro speso.');
+    return `<label title="${esc(hint)}"><span>${esc(tr('Come paghi Claude'))}</span><select name="parcelBilling">` +
+      [['subscription', tr('Abbonamento')], ['api', tr('API, a consumo')]]
+        .map(([v, l]) => `<option value="${v}" ${(st.parcelBilling || 'subscription') === v ? 'selected' : ''}>${esc(l)}</option>`).join('') + '</select></label>';
+  }
   if (k === 'energySaving') { // P5 di docs/plans/2.16-performance.md
     const hint = tr('Acceso: l\'ufficio a 15 fotogrammi al secondo, niente coriandoli né animazioni decorative, la mappa della realtà aggiornata meno spesso. Il meteo alle finestre resta, un po\' più a scatti. Automatico lo accende nella modalità mini e quando il computer va a batteria, se il sistema lo dice.');
     return `<label title="${esc(hint)}"><span>${esc(tr('Risparmio energetico'))}</span><select name="energySaving">` +
@@ -4109,6 +4115,7 @@ function toggleSettings() {
     for (const [k] of SETTINGS_TEXTS) body[k] = box.querySelector(`input[name=${k}]`).value;
     body.lang = box.querySelector('select[name=lang]').value;
     body.energySaving = box.querySelector('select[name=energySaving]').value;
+    body.parcelBilling = box.querySelector('select[name=parcelBilling]').value;
     for (const sel of box.querySelectorAll('select[data-fb]')) body[sel.name] = sel.value;
     if (window.embedOptionsCollect) embedOptionsCollect(box, body);
     const r = await api('/api/settings', body);

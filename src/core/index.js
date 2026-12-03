@@ -216,7 +216,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         fs.rmSync(demoParcelDir, { recursive: true, force: true });
         demoParcels = buildDemoParcels(demoParcelDir, { a: sa && { sid: sa.id, cwd: sa.cwd }, d: sd && { sid: sd.id, cwd: sd.cwd, subs } });
       } catch { demoParcels = {}; }
-      for (const [k, v] of Object.entries(demoParcels)) parcels.register(k, v);
+      for (const [k, v] of Object.entries(demoParcels)) parcels.register(k, { ...v, source: (state.sessions.get(k) || {}).kind === 'cowork' ? 'cowork' : 'code' });
     }
     return demoParcels[sid] || null;
   }
