@@ -179,6 +179,7 @@ process.on('exit', code => {
   require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
   require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
+  require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);

@@ -17,38 +17,53 @@ function write(file, lines) {
 }
 
 // dir: la cartella della demo; a: { sid, cwd }; d: { sid, cwd, subs: [{ id, type, desc }] }. Restituisce { sid → { main, cwd } }
+// La prima sessione con tempi veri (2.19.1, K1): 20-60 s fra le chiamate, una pausa di 42 minuti prima del secondo
+// prompt (la cache scade), 8 minuti prima della compattazione, l'ultima chiamata un minuto e mezzo fa.
+const gap = i => 20000 + ((i * 7919) % 41) * 1000;
+
+function sessionA(a, t0) {
+  const s = new Synth({ truth: TRUTH, fixed: 17500, model: 'claude-opus-5-5', t0, sid: a.sid, cwd: a.cwd });
+  let n = 0;
+  const call = blocks => { s.tick(gap(n++)); return s.call(blocks); };
+  s.prompt('Refactor the login so sessions survive a server restart, and keep the old tokens valid.');
+  s.attach('hook_additional_context', ['Platypus: in this project npm run test:e2e failed 3 times this week on the same timeout; run it alone before the whole suite.']);
+  let ids = call([{ thinking: 600 }, { text: 'Reading the session store and the lockfile first.' }, { tool: 'Read', input: { file_path: a.cwd + '/src/auth/session.ts' } }]);
+  s.results([{ id: ids[0], text: fake('code', 14000) }]);
+  ids = call([{ thinking: 250 }, { tool: 'Read', input: { file_path: a.cwd + '/package-lock.json' } }]);
+  s.results([{ id: ids[0], text: fake('json', 96000) }]); // il Read pesante: un lockfile intero
+  for (let i = 0; i < 30; i++) {
+    const tool = i % 3 === 0 ? { tool: 'Bash', input: { command: 'npm test -- auth' } } : i % 3 === 1 ? { tool: 'Grep', input: { pattern: 'refreshToken' } } : { tool: 'Edit', input: { file_path: a.cwd + '/src/auth/refresh.ts', old_string: 'x', new_string: 'y' } };
+    ids = call([{ thinking: 120 + (i % 5) * 40 }, tool]);
+    s.results([{ id: ids[0], text: fake(i % 3 === 0 ? 'en' : 'code', 900 + (i % 7) * 500) }]);
+    if (i === 14) s.hidden(1200); // promemoria che il transcript non registra
+  }
+  call([{ thinking: 200 }, { text: 'Sessions now survive a restart; old tokens stay valid until they expire.' }]);
+  s.tick(42 * 60000);
+  s.prompt('Bene. Ora aggiorna anche la documentazione delle API di login, per favore.');
+  s.attach('hook_additional_context', ['Platypus: docs/api/login.md was changed by ARCHITECT after you last read it.']);
+  ids = call([{ thinking: 300 }, { tool: 'Read', input: { file_path: a.cwd + '/docs/api/login.md' } }]);
+  s.results([{ id: ids[0], text: fake('en', 12000) }]);
+  call([{ text: 'Documentazione aggiornata.' }]);
+  s.tick(8 * 60000);
+  s.compact(fake('en', 5200));
+  s.prompt('Next: add a test for the logout everywhere flow.');
+  ids = call([{ thinking: 200 }, { tool: 'Read', input: { file_path: a.cwd + '/test/logout.test.ts' } }]);
+  s.results([{ id: ids[0], text: fake('code', 6000) }]);
+  for (let i = 0; i < 6; i++) {
+    ids = call([{ thinking: 150 }, { tool: 'Bash', input: { command: 'npm test -- logout' } }]);
+    s.results([{ id: ids[0], text: fake('en', 1400) }]);
+  }
+  call([{ text: 'The logout-everywhere test passes.' }]);
+  return s;
+}
+
 function buildDemo(dir, { a, d }) {
   const out = {};
-  const t0 = Date.now() - 50 * 60000;
+  const now = Date.now();
+  const t0 = now - 50 * 60000;
   if (a) {
-    const s = new Synth({ truth: TRUTH, fixed: 17500, model: 'claude-opus-5-5', t0, sid: a.sid, cwd: a.cwd });
-    s.prompt('Refactor the login so sessions survive a server restart, and keep the old tokens valid.');
-    s.attach('hook_additional_context', ['Platypus: in this project npm run test:e2e failed 3 times this week on the same timeout; run it alone before the whole suite.']);
-    let ids = s.call([{ thinking: 600 }, { text: 'Reading the session store and the lockfile first.' }, { tool: 'Read', input: { file_path: a.cwd + '/src/auth/session.ts' } }]);
-    s.results([{ id: ids[0], text: fake('code', 14000) }]);
-    ids = s.call([{ thinking: 250 }, { tool: 'Read', input: { file_path: a.cwd + '/package-lock.json' } }]);
-    s.results([{ id: ids[0], text: fake('json', 96000) }]); // il Read pesante: un lockfile intero
-    for (let i = 0; i < 30; i++) {
-      const tool = i % 3 === 0 ? { tool: 'Bash', input: { command: 'npm test -- auth' } } : i % 3 === 1 ? { tool: 'Grep', input: { pattern: 'refreshToken' } } : { tool: 'Edit', input: { file_path: a.cwd + '/src/auth/refresh.ts', old_string: 'x', new_string: 'y' } };
-      ids = s.call([{ thinking: 120 + (i % 5) * 40 }, tool]);
-      s.results([{ id: ids[0], text: fake(i % 3 === 0 ? 'en' : 'code', 900 + (i % 7) * 500) }]);
-      if (i === 14) s.hidden(1200); // promemoria che il transcript non registra
-    }
-    s.call([{ thinking: 200 }, { text: 'Sessions now survive a restart; old tokens stay valid until they expire.' }]);
-    s.prompt('Bene. Ora aggiorna anche la documentazione delle API di login, per favore.');
-    s.attach('hook_additional_context', ['Platypus: docs/api/login.md was changed by ARCHITECT after you last read it.']);
-    ids = s.call([{ thinking: 300 }, { tool: 'Read', input: { file_path: a.cwd + '/docs/api/login.md' } }]);
-    s.results([{ id: ids[0], text: fake('en', 12000) }]);
-    s.call([{ text: 'Documentazione aggiornata.' }]);
-    s.compact(fake('en', 5200));
-    s.prompt('Next: add a test for the logout everywhere flow.');
-    ids = s.call([{ thinking: 200 }, { tool: 'Read', input: { file_path: a.cwd + '/test/logout.test.ts' } }]);
-    s.results([{ id: ids[0], text: fake('code', 6000) }]);
-    for (let i = 0; i < 6; i++) {
-      ids = s.call([{ thinking: 150 }, { tool: 'Bash', input: { command: 'npm test -- logout' } }]);
-      s.results([{ id: ids[0], text: fake('en', 1400) }]);
-    }
-    s.call([{ text: 'The logout-everywhere test passes.' }]);
+    const span = sessionA(a, 1).t - 1; // quanto dura, per farla finire un minuto e mezzo fa (t0 = 0 vale "nessun t0")
+    const s = sessionA(a, now - span - 90000);
     const main = path.join(dir, 'a', a.sid + '.jsonl');
     write(main, s.lines);
     out[a.sid] = { main, cwd: a.cwd };
@@ -66,6 +81,8 @@ function buildDemo(dir, { a, d }) {
       }
       sub.call([{ text: fake('it', 1600 + i * 300) }]); // la risposta: sottile
     });
+    // le risposte arrivano dopo che l'ultimo sottoagente ha finito: l'orologio del capo passa i loro (K4)
+    lead.t = Math.max(lead.t, ...synths.map(sub => sub.t));
     lead.results(synths.map((sub, i) => ({ id: ids[i], text: fake('it', 1600 + i * 300), toolUseResult: { status: 'completed', agentId: sub.agentId } })));
     lead.call([{ thinking: 300 }, { text: 'Il report è pronto.' }]);
     const main = path.join(dir, 'd', d.sid + '.jsonl');

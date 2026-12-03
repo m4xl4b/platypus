@@ -1,7 +1,7 @@
 'use strict';
 // Il servizio del pacco (2.19, C1–C5, C7): trova i transcript di una sessione, li analizza quando qualcuno guarda
 // (pigro), tiene in memoria il risultato di poche sessioni (LRU) e risponde alle domande dell'API:
-//   summary(sid, aid)        le chiamate con i numeri per categoria, i blocchi più pesanti, le quote
+//   summary(sid, aid)        le chiamate con i numeri per categoria (senza from: l'ultima pagina), i blocchi più pesanti, le quote
 //   call(sid, aid, n, text)  i blocchi di una chiamata (con il testo solo se chiesto, riletto dal file)
 //   mail(sid)                le lettere tra gli agenti: il compito che parte, che cosa consuma, che cosa torna
 //   letter(sid, id, text)    una lettera, con il prompt e la risposta solo se chiesti
@@ -75,16 +75,17 @@ class Parcels {
   // e con la parte fissa del capo (un fork la eredita, C0)
   analysisOf(loc) {
     const { cwd, home } = loc.f;
-    if (!loc.sub) return this.analysis(loc.file, cwd, null, home);
+    if (!loc.sub) return this.analysis(loc.file, cwd, null, home, null, true);
     return this.subAnalysis(loc.f, loc.file);
   }
   subAnalysis(f, file, mainA = undefined) {
-    const m = mainA !== undefined ? mainA : this.analysis(f.main, f.cwd, null, f.home);
+    const m = mainA !== undefined ? mainA : this.analysis(f.main, f.cwd, null, f.home, null, true);
     return this.analysis(file, f.cwd, m ? new Set(m.A.calls.map(c => c.id)) : null, f.home, m ? { fixed: m.A.fixed, memory: m.A.memory } : null);
   }
 
-  // l'analisi di un transcript, dalla cache se il file non è cambiato (o è cambiato da meno di STALE_MS)
-  analysis(file, cwd, skipIds = null, home = null, parent = null) {
+  // l'analisi di un transcript, dalla cache se il file non è cambiato (o è cambiato da meno di STALE_MS);
+  // main: è il transcript principale della sessione (senza le righe dei sottoagenti, K4)
+  analysis(file, cwd, skipIds = null, home = null, parent = null, main = false) {
     const st = stamp(file);
     if (!st) return null;
     const hit = this.cache.get(file);
@@ -92,7 +93,7 @@ class Parcels {
     // un'analisi che costa tanto si rifà più di rado: al massimo il 10% del tempo del motore su una sessione viva
     if (hit && (hit.stamp === st || now - hit.at < Math.max(STALE_MS, 10 * (hit.ms || 0)))) { this.cache.delete(file); this.cache.set(file, hit); return hit; }
     const t0 = Date.now();
-    const S = C.scan(file, { skipIds });
+    const S = C.scan(file, { skipIds, main });
     const A = C.analyse(S, { memoryChars: this.memoryChars(cwd, home), parent });
     const out = { stamp: st, at: now, ms: Date.now() - t0, S, A, file };
     this.cache.delete(file);
@@ -112,17 +113,21 @@ class Parcels {
   }
 
   // ---------------------------------------------------------------- GET /api/parcel
-  summary(sid, aid, { from = 0, limit = DEF_PAGE } = {}) {
+  summary(sid, aid, { from = null, limit = DEF_PAGE } = {}) {
     const loc = this.fileOf(sid, aid);
     if (!loc) return null;
     const an = this.analysisOf(loc);
     if (!an) return null;
     const { S, A } = an;
     const lim = Math.max(1, Math.min(MAX_PAGE, Number(limit) || DEF_PAGE));
-    const start = Math.max(0, Math.min(A.calls.length, Number(from) || 0));
+    // senza from, l'ultima pagina: le chiamate più recenti (K4: la prima pagina mostrava le più vecchie). Il server
+    // passa q.get('from'), cioè null quando manca: null, undefined e '' valgono "assente"; '0' è la prima pagina
+    const noFrom = from === null || from === undefined || from === '';
+    const start = noFrom ? Math.max(0, A.calls.length - lim) : Math.max(0, Math.min(A.calls.length, Number(from) || 0));
     const model = A.calls.length ? A.calls[A.calls.length - 1].model : '';
     const tbl = prices.table();
     const calls = A.calls.slice(start, start + lim).map(c => this.row(c));
+    const pageN = calls.length ? { a: calls[0].n, b: calls[calls.length - 1].n } : null;
     // le quote del pacco intero, su tutte le chiamate
     const tot = {}; let all = 0;
     for (const c of A.calls) for (const k of C.INPUT_CATS) { tot[k] = (tot[k] || 0) + c.input[k]; all += c.input[k]; }
@@ -132,7 +137,7 @@ class Parcels {
       prices: { date: tbl.date, currency: tbl.currency, subscription: !!this.subscription() },
       fixed: { tokens: r0(A.fixed), label: 'derived', memory: r0(A.memory), changes: A.changes, inherited: r0(A.inherited) },
       thinking: A.thinking,
-      calls, heavy: this.heavy(an, 10), shares,
+      calls, heavy: this.heavy(an, 10, pageN), shares,
       error: { samples: A.error.samples, before: A.error.before, after: A.error.after, cpt: roundObj(A.cpt, 2) },
       cost: +A.calls.reduce((s, c) => s + c.cost, 0).toFixed(4),
       page: { from: start, count: calls.length, total: A.calls.length },
@@ -148,8 +153,10 @@ class Parcels {
       unseen: r0(c.unseen), cost: +c.cost.toFixed(5), compact: !!c.compact, labels,
     };
   }
-  // i blocchi più pesanti per affitto (token × chiamate), con un'etichetta breve
-  heavy(an, n) {
+  // i blocchi più pesanti per affitto (token × chiamate), con un'etichetta breve; su tutta la sessione.
+  // n: la chiamata in cui il blocco entra; last: l'ultima in cui viaggia; open: la chiamata da aprire nella pagina
+  // mostrata (la prima della pagina in cui viaggia), null se nella pagina non viaggia mai (K4)
+  heavy(an, n, page = null) {
     const { S, A } = an;
     const list = [];
     for (const [bix, r] of A.rent) {
@@ -158,7 +165,8 @@ class Parcels {
     }
     list.sort((x, y) => y.total - x.total);
     return list.slice(0, n).map(({ bix, b, r, total }) => ({
-      i: bix, n: r.first, cat: C.inputCat(b), tool: b.tool, label: b.label, tokens: r0(b.tokens), how: b.how,
+      i: bix, n: r.first, last: r.last, open: !page ? r.first : r.last < page.a || r.first > page.b ? null : Math.max(r.first, page.a),
+      cat: C.inputCat(b), tool: b.tool, label: b.label, tokens: r0(b.tokens), how: b.how,
       travelled: r.travelled, rent: { read: r0(r.read), write: r0(r.write), fresh: r0(r.fresh), total: r0(total) },
     }));
   }
@@ -207,7 +215,7 @@ class Parcels {
     const byAid = new Map(f.subs.map(s => [s.aid, s]));
     const senders = [{ aid: 'main', path: f.main }, ...f.subs.map(s => ({ aid: s.aid, path: s.path }))];
     const seen = new Set();
-    const mainA = this.analysis(f.main, f.cwd, null, f.home);
+    const mainA = this.analysis(f.main, f.cwd, null, f.home, null, true);
     for (const snd of senders) {
       if (letters.length >= MAX_LETTERS) break;
       const an = snd.aid === 'main' ? mainA : this.subAnalysis(f, snd.path, mainA);
@@ -263,7 +271,7 @@ class Parcels {
     const f = this.files(sid);
     if (!f || typeof id !== 'string') return null;
     for (const snd of [{ aid: 'main', path: f.main }, ...f.subs.map(s => ({ aid: s.aid, path: s.path }))]) {
-      const an = snd.aid === 'main' ? this.analysis(snd.path, f.cwd, null, f.home) : this.subAnalysis(f, snd.path);
+      const an = snd.aid === 'main' ? this.analysis(snd.path, f.cwd, null, f.home, null, true) : this.subAnalysis(f, snd.path);
       if (!an || !an.S.uses.has(id)) continue;
       const { S } = an;
       const ub = S.blocks[S.uses.get(id)];

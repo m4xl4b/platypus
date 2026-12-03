@@ -88,7 +88,9 @@ function userTextCat(t) {
 
 // ---------------------------------------------------------------- prima passata: righe, blocchi, chiamate
 // skipIds: i message.id da non contare (le chiamate del capo copiate in testa al transcript di un fork)
-function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
+// main: il transcript principale; le risposte di un sottoagente scritte lì (isSidechain, il formato vecchio, prima di
+// subagents/) non sono chiamate del capo (K4)
+function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false } = {}) {
   const lines = [];        // { u, p, off, bytes, t, b: [indici dei blocchi], kind }
   const byUuid = new Map(); // uuid → indice in lines
   const blocks = [];       // { line, bi, cat, tool, label, chars, img, call, tokens, how }
@@ -145,6 +147,7 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null } = {}) {
 
     if (type === 'assistant') {
       if (!msg || /synthetic/i.test(String(msg.model || '')) || o.isApiErrorMessage) return;
+      if (main && o.isSidechain === true) return;
       const id = msg.id || o.requestId || u;
       let c = callById.get(id);
       if (!c) {
