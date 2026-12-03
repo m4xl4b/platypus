@@ -26,7 +26,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-registry = "0.6"
+windows-registry = "0.101"
 tauri-winrt-notification = "0.8"
 
 [profile.release]
