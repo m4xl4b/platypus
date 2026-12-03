@@ -147,6 +147,50 @@ function run(ok) {
       const mail = svc.mail('demo-times-d');
       ok(mail && mail.letters.length === 3 && mail.letters.every((l, i) => l.t1 && l.t1 >= ends[subs.findIndex(x => x.id === l.to)] && l.t1 > l.t0), 'orari: nella demo ogni lettera torna dopo l\'ultima chiamata del suo sottoagente');
     }
+
+    // ---- la demo: i sottoagenti che i transcript finti ricevono sono tutti quelli dell'ufficio partiti con Agent (orari)
+    {
+      const { OfficeState } = require(path.join(ROOT, 'src', 'core', 'state'));
+      const { Demo } = require(path.join(ROOT, 'src', 'core', 'demo'));
+      const { demoParcelSubs } = require(path.join(ROOT, 'src', 'core', 'index'));
+      const st = new OfficeState({});
+      const demo = new Demo(st, {});
+      try {
+        demo.start({ scale: 1 });
+        const sa = st.sessions.get(demo.ids.a), sd = st.sessions.get(demo.ids.d);
+        const ds = demoParcelSubs(sd), as = demoParcelSubs(sa);
+        const officeD = [...sd.subs.values()].filter(x => !x.workflow);
+        ok(ds.length === officeD.length && ds.some(x => x.type === 'Explore') && ds.filter(x => x.type === 'general-purpose').length === 3, 'orari: la demo passa ai transcript finti tutti i sottoagenti della sessione D, anche l\'Explore');
+        ok(ds.every(x => x.id && x.parent === 'main' && x.desc), 'orari: ogni sottoagente della D ha id, descrizione e chi l\'ha mandato (il capo)');
+        const arch = as.find(x => x.type === 'architect');
+        ok(arch && arch.parent === 'main' && as.some(x => x.type === 'Explore' && x.parent === arch.id), 'orari: nella sessione A i sottoagenti mandati dall\'architetto dicono chi li ha mandati');
+        ok(demoParcelSubs({ subs: new Map([['w1', { id: 'w1', type: 'general-purpose', workflow: 'run1' }], ['g1', { id: 'g1', type: 'Explore' }]]) }).map(x => x.id).join() === 'g1', 'orari: gli agenti di un Workflow non sono lettere (nessuna chiamata Agent li fa partire)');
+
+        // i transcript finti con quei sottoagenti: la posta del motore conta le stesse lettere dell'ufficio
+        const now = Date.now();
+        const out = buildDemo(path.join(tmp, 'demo-office'), { a: { sid: sa.id, cwd: sa.cwd, subs: as }, d: { sid: sd.id, cwd: sd.cwd, subs: ds } });
+        const svc = new Parcels();
+        for (const [k, v] of Object.entries(out)) svc.register(k, v);
+        const sent = x => (x.parent === 'main' ? 'main' : x.parent);
+        for (const [name, s, subs] of [['A', sa, as], ['D', sd, ds]]) {
+          const m = svc.mail(s.id);
+          const pairs = l => l.from + '>' + l.to;
+          const want = subs.map(x => sent(x) + '>' + x.id).sort().join();
+          ok(m && m.letters.length === subs.length && m.letters.map(pairs).sort().join() === want, `orari: nella demo la sessione ${name} ha una lettera per ogni sottoagente dell'ufficio, da chi l'ha mandato (${m ? m.letters.length : 0}/${subs.length})`);
+          const ends = new Map(subs.map(x => { const d = svc.summary(s.id, x.id, { limit: 2000 }); return [x.id, d && d.calls.length ? d.calls[d.calls.length - 1].t : NaN]; }));
+          ok(subs.every(x => Number.isFinite(ends.get(x.id))), `orari: nella demo ogni sottoagente della ${name} ha il suo pacco (nessuno «non disponibile»)`);
+          ok(m && m.letters.every(l => l.t1 > l.t0 && l.t1 >= ends.get(l.to)), `orari: nella demo ${name} ogni lettera torna dopo l'ultima chiamata del suo sottoagente`);
+        }
+        const la = svc.summary(sa.id, 'main', { limit: 2000 });
+        const lastA = la && la.calls[la.calls.length - 1].t;
+        ok(la && la.calls.every((c, i) => i === 0 || c.t >= la.calls[i - 1].t) && lastA <= now - 60000 && lastA >= now - 5 * 60000, 'orari: nella demo la sessione A con la squadra resta in ordine e finisce da poco');
+        // la squadra entra dopo la compattazione: le chiamate non esatte del filo restano quelle (lettore-esatto, K5)
+        const { DEMO_LOST } = P('demo');
+        const notReady = la ? la.calls.filter(c => !c.exactReady).map(c => c.n) : [];
+        const firstComp = la ? (la.calls.find(c => c.compact) || {}).n : 0;
+        ok(notReady.length >= 2 && notReady[0] === DEMO_LOST + 1 && notReady.every(n => n < firstComp), `orari: con la squadra le chiamate non esatte della demo restano prima della compattazione (${notReady.join(', ')})`);
+      } finally { try { demo.stop(); } catch {} }
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

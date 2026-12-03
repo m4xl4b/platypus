@@ -2,8 +2,11 @@
 // Il pacco nella demo (2.19, C10): transcript finti (synth.js) scritti nella cartella dei dati di Platypus, mai in
 // quella di Claude Code, per due sessioni della demo:
 //   la prima: una compattazione, un Read pesante che paga l'affitto per 30 chiamate, il contesto di Platypus;
-//   la seconda: un capo che manda tre lettere ai suoi sottoagenti (gli stessi della demo) e riceve tre risposte sottili.
-// Si scrivono all'avvio della demo e si cancellano quando si ferma.
+//   la seconda: un capo che manda una lettera a ciascuno dei suoi sottoagenti (gli stessi della demo) e riceve risposte sottili.
+// Dalla 2.19.1 (K4) ogni sottoagente che l'ufficio della demo mostra (index.js demoParcelSubs) ha la sua lettera: una
+// chiamata Agent di chi l'ha mandato (il capo o un altro sottoagente, come l'architetto della prima sessione con i suoi
+// aiutanti) e il suo transcript in subagents/, così la posta del motore e quella dell'ufficio contano le stesse lettere.
+// Si scrivono alla prima domanda sul pacco della demo e si cancellano quando si ferma.
 // Dalla 2.19.1 (K5–K6) la prima sessione ha anche la richiesta sul filo, come Claude Code 2.1.3xx: gli strumenti di tre
 // server MCP finti (nomi generici) oltre a quelli nativi, e alcune chiamate senza un messaggio (un blob perso), così la
 // vista mostra sia la divisione esatta sia quella stimata.
@@ -23,10 +26,55 @@ function write(file, lines) {
   fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
 }
 
-// dir: la cartella della demo; a: { sid, cwd }; d: { sid, cwd, subs: [{ id, type, desc }] }. Restituisce { sid → { main, cwd } }
+// dir: la cartella della demo; a, d: { sid, cwd, subs: [{ id, type, desc, parent }] } (parent: 'main' o l'id di chi l'ha
+// mandato; senza subs la prima sessione resta com'era). Restituisce { sid → { main, cwd } }
 // La prima sessione con tempi veri (2.19.1, K1): 20-60 s fra le chiamate, una pausa di 42 minuti prima del secondo
 // prompt (la cache scade), 8 minuti prima della compattazione, l'ultima chiamata un minuto e mezzo fa.
 const gap = i => 20000 + ((i * 7919) % 41) * 1000;
+
+// le lettere: boss (un Synth) manda kids con una chiamata Agent sola; ognuno lavora, manda a sua volta i suoi (da subs,
+// per parent) e risponde; boss riprende dopo che l'ultimo ha finito. slow: 20-60 s fra le chiamate dei sottoagenti.
+// Restituisce tutti i Synth dei sottoagenti, anche quelli mandati più in basso
+function delegate(boss, kids, subs, { cwd, lang = 'it', slow = false, text = '', depth = 0 } = {}) {
+  if (!kids.length) return [];
+  const prompts = kids.map((x, i) => fake(lang, 1400 + i * 250));
+  const ids = boss.call([{ thinking: 400 }, ...(text ? [{ text }] : []), ...kids.map((x, i) => ({ tool: 'Agent', input: { description: x.desc, prompt: prompts[i], subagent_type: x.type } }))]);
+  const synths = kids.map((x, i) => boss.spawn(ids[i], { agentId: x.id, type: x.type, description: x.desc, prompt: prompts[i], fixed: 11000 }));
+  const all = [];
+  synths.forEach((sub, i) => {
+    all.push(sub);
+    const type = kids[i].type;
+    for (let k = 0; k < 4 + (i % 3) * 2; k++) {
+      if (slow) sub.tick(gap(i * 7 + k));
+      const tool = type === 'test-runner' ? { tool: 'Bash', input: { command: 'npm test -- auth' } }
+        : type === 'Explore' ? (k % 2 ? { tool: 'Grep', input: { pattern: 'token' } } : { tool: 'Read', input: { file_path: cwd + '/src/auth/m' + (k + 1) + '.ts' } })
+        : k % 2 ? { tool: 'WebFetch', input: { url: 'https://example.com/report-' + k } } : { tool: 'Read', input: { file_path: cwd + '/dati/q' + (k + 1) + '.csv' } };
+      const t = sub.call([{ thinking: 150 }, tool]);
+      sub.results([{ id: t[0], text: fake(tool.tool === 'Read' && type !== 'Explore' ? 'json' : tool.tool === 'Read' ? 'code' : 'en', 9000 + k * 3000) }]);
+    }
+    // i suoi aiutanti (l'architetto e i suoi Explore): al massimo due livelli
+    const mine = depth < 2 ? subs.filter(y => y.parent === kids[i].id) : [];
+    if (mine.length) {
+      if (slow) sub.tick(gap(i + 3));
+      all.push(...delegate(sub, mine, subs, { cwd, lang, slow, depth: depth + 1 }));
+    }
+    if (slow) sub.tick(gap(i + 5));
+    sub.call([{ text: fake(lang, 1600 + i * 300) }]); // la risposta: sottile
+  });
+  // le risposte arrivano dopo che l'ultimo sottoagente ha finito: l'orologio di chi le aspetta passa i loro (K4)
+  boss.t = Math.max(boss.t, ...synths.map(sub => sub.t));
+  boss.results(synths.map((sub, i) => ({ id: ids[i], text: fake(lang, 1600 + i * 300), toolUseResult: { status: 'completed', agentId: sub.agentId } })));
+  return all;
+}
+// i sottoagenti mandati dal capo: parent 'main', o un parent che non è fra quelli passati
+function fromLead(subs) { const ids = new Set(subs.map(x => x.id)); return subs.filter(x => !x.parent || x.parent === 'main' || !ids.has(x.parent)); }
+function writeSubs(dir, sid, synths) {
+  for (const sub of synths) {
+    const f = path.join(dir, sid, 'subagents', 'agent-' + sub.agentId + '.jsonl');
+    write(f, sub.lines);
+    fs.writeFileSync(f.slice(0, -6) + '.meta.json', JSON.stringify(sub.meta));
+  }
+}
 
 function sessionA(a, t0) {
   const s = new Synth({ truth: TRUTH, fixed: 17500, model: 'claude-opus-5-5', t0, sid: a.sid, cwd: a.cwd });
@@ -53,6 +101,14 @@ function sessionA(a, t0) {
   call([{ text: 'Documentazione aggiornata.' }]);
   s.tick(8 * 60000);
   s.compact(fake('en', 5200));
+  // la squadra della demo (K4): l'architetto e gli altri sottoagenti che l'ufficio mostra, ognuno con la sua lettera
+  const subs = Array.isArray(a.subs) ? a.subs.filter(x => x && x.id) : [];
+  if (subs.length) {
+    s.prompt('Ask the team: design the new session module, map where the tokens expire, plan the DB migration.');
+    s.tick(gap(n++));
+    s.team = delegate(s, fromLead(subs), subs, { cwd: a.cwd, lang: 'en', slow: true, text: 'Sending the work to the team.' });
+    call([{ thinking: 200 }, { text: 'The team is done: the new session module is designed and the migration is planned.' }]);
+  }
   s.prompt('Next: add a test for the logout everywhere flow.');
   ids = call([{ thinking: 200 }, { tool: 'Read', input: { file_path: a.cwd + '/test/logout.test.ts' } }]);
   s.results([{ id: ids[0], text: fake('code', 6000) }]);
@@ -74,32 +130,19 @@ function buildDemo(dir, { a, d }) {
     const main = path.join(dir, 'a', a.sid + '.jsonl');
     fs.mkdirSync(path.dirname(main), { recursive: true });
     write(main, s.wire({ servers: DEMO_MCP, drop: new Set([DEMO_LOST]), scratch: path.dirname(main) }).lines);
+    if (s.team) writeSubs(path.join(dir, 'a'), a.sid, s.team);
     out[a.sid] = { main, cwd: a.cwd };
   }
   if (d && d.subs && d.subs.length) {
     const lead = new Synth({ truth: TRUTH, fixed: 21000, model: 'claude-opus-5-5', t0, sid: d.sid, cwd: d.cwd });
     lead.prompt('Prepara il report trimestrale per il cliente: dati di vendita, benchmark e grafici.');
-    const subs = d.subs.slice(0, 3);
-    const ids = lead.call([{ thinking: 500 }, { text: 'Divido il lavoro in tre.' }, ...subs.map(x => ({ tool: 'Agent', input: { description: x.desc, prompt: fake('it', 1400 + Math.round(Math.random() * 800)), subagent_type: x.type } }))]);
-    const synths = subs.map((x, i) => lead.spawn(ids[i], { agentId: x.id, type: x.type, description: x.desc, prompt: fake('it', 1400), fixed: 11000 }));
-    synths.forEach((sub, i) => {
-      for (let k = 0; k < 4 + i * 2; k++) {
-        const t = sub.call([{ thinking: 150 }, { tool: k % 2 ? 'WebFetch' : 'Read', input: k % 2 ? { url: 'https://example.com/report-' + k } : { file_path: d.cwd + '/dati/q' + (k + 1) + '.csv' } }]);
-        sub.results([{ id: t[0], text: fake(k % 2 ? 'en' : 'json', 9000 + k * 3000) }]);
-      }
-      sub.call([{ text: fake('it', 1600 + i * 300) }]); // la risposta: sottile
-    });
-    // le risposte arrivano dopo che l'ultimo sottoagente ha finito: l'orologio del capo passa i loro (K4)
-    lead.t = Math.max(lead.t, ...synths.map(sub => sub.t));
-    lead.results(synths.map((sub, i) => ({ id: ids[i], text: fake('it', 1600 + i * 300), toolUseResult: { status: 'completed', agentId: sub.agentId } })));
+    const subs = d.subs.filter(x => x && x.id);
+    const kids = fromLead(subs);
+    const team = delegate(lead, kids, subs, { cwd: d.cwd, lang: 'it', text: 'Divido il lavoro in ' + kids.length + '.' });
     lead.call([{ thinking: 300 }, { text: 'Il report è pronto.' }]);
     const main = path.join(dir, 'd', d.sid + '.jsonl');
     write(main, lead.lines);
-    for (const sub of synths) {
-      const f = path.join(dir, 'd', d.sid, 'subagents', 'agent-' + sub.agentId + '.jsonl');
-      write(f, sub.lines);
-      fs.writeFileSync(f.slice(0, -6) + '.meta.json', JSON.stringify(sub.meta));
-    }
+    writeSubs(path.join(dir, 'd'), d.sid, team);
     out[d.sid] = { main, cwd: d.cwd };
   }
   return out;
