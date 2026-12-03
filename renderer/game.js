@@ -3224,7 +3224,10 @@ const MAIL_SPEED = 110;                   // pixel al secondo
 const MAIL_SMALL = { out: 800, back: 300 }; // senza mailOut e mailBack: una busta piccola
 const MAIL_LEDGER_MAX = 200;              // lettere ricordate per sessione (solo numeri, nomi e compito: niente testi)
 const MAIL_TEXT_MAX = 20000;              // caratteri del testo mostrati nella lettera
-const MAIL_HOW = { measured: tr('misurato'), derived: tr('derivato'), estimated: tr('stimato') };
+// i segni dei numeri sono quelli del pacco (parcel.js: = misurato, Δ derivato, ~ stimato), uguali in ogni lingua (2.19.1, UI-PARCEL-4)
+const MAIL_HOW = { measured: ['=', tr('misurato'), 'm'], derived: ['Δ', tr('derivato'), 'd'], estimated: ['~', tr('stimato'), 'e'] };
+// che cosa vogliono dire le buste (2.19.1, UI-PARCEL-10): nella posta della sessione e in fondo a ogni lettera
+const MAIL_KEY = tr('Busta bianca: un compito che parte; busta gialla: la risposta che torna. Più è grande, più token porta (in scala logaritmica); il sigillo ha il colore di chi la manda; un numero rosso: più lettere nella stessa busta.');
 // seen: sid -> (id del sottoagente -> finito?); ledger: sid -> (id -> lettera); env: le buste del piano che si guarda
 const mail = { primed: new Set(), seen: new Map(), ledger: new Map(), env: [], api: null, apiSid: '', apiT: 0 };
 
@@ -3367,9 +3370,10 @@ function mailName(sid, id, fallback) {
   const l = (mail.ledger.get(sid) || new Map()).get(id);
   return (l && l.toName) || fallback || String(id || '');
 }
-function mailRatio(l) { const r = mailNum(l.ratio) || (mailNum(l.consumed) && mailNum(l.back && l.back.tokens) ? l.consumed / l.back.tokens : 0); return r; }
+// il rapporto letti ÷ restituiti: solo con i numeri del motore (l.local: la somma di tutte le chiamate, non quello che ha letto)
+function mailRatio(l) { if (l.local) return 0; const r = mailNum(l.ratio) || (mailNum(l.consumed) && mailNum(l.back && l.back.tokens) ? l.consumed / l.back.tokens : 0); return r; }
 function ratioText(r) { return '×' + (r >= 10 ? Math.round(r) : dec(r.toFixed(1))); }
-function howMark(how) { const w = MAIL_HOW[how]; return w ? ` <i class="how" title="${esc(w)}">${esc(w[0].toUpperCase())}</i>` : ''; }
+function howMark(how) { const w = MAIL_HOW[how]; return w ? ` <i class="how ${w[2]}" title="${esc(w[1])}">${esc(w[0])}</i>` : ''; }
 function tokHow(x) { return x && mailNum(x.tokens) ? esc(tokText(mailNum(x.tokens))) + howMark(x.how) : '—'; }
 const clockText = t => new Date(t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 // la lettera: subito con quello che sa la pagina, poi con i numeri del motore, poi con il testo (dal vivo, mai salvato)
@@ -3388,11 +3392,11 @@ async function showLetter(sid, items, i = 0) {
         dd(tr('Mittente'), esc(mailName(sid, l.from, l.fromName))) + dd(tr('Destinatario'), esc(mailName(sid, l.to, l.toName))) +
         (l.type ? dd(tr('Tipo'), esc(l.type)) : '') + (l.description ? dd(tr('Compito'), esc(l.description)) : '') +
         dd(tr('Partita'), mailNum(l.t0) ? esc(clockText(l.t0)) : '—') + dd(tr('Tornata'), mailNum(l.t1) ? esc(clockText(l.t1)) : esc(tr('non ancora'))) +
-        dd(tr('Lettera'), tokHow(l.out)) + dd(tr('Letti dal sottoagente'), tokHow({ tokens: l.consumed, how: l.local ? '' : 'measured' })) +
+        dd(tr('Lettera'), tokHow(l.out)) + dd(tr('Letti dal sottoagente'), l.local ? '— <span class="dim">' + esc(tr('il motore non lo dice (la somma dei token di tutte le chiamate non vale: conta tutto di nuovo a ogni chiamata)')) + '</span>' : tokHow({ tokens: l.consumed, how: 'estimated' })) +
         (mailNum(l.files) ? dd(tr('File letti'), esc(String(mailNum(l.files)))) : '') + dd(tr('Risposta'), tokHow(l.back)) +
         (r ? dd(tr('Rapporto'), esc(tr('letti {read}, restituiti {back}', { read: tokText(mailNum(l.consumed)), back: tokText(mailNum(l.back && l.back.tokens)) })) + ' · ' + esc(ratioText(r))) : '') +
         (l.fork ? dd(tr('Fork'), esc(tr('contesto ereditato: {n} token', { n: tokText(mailNum(l.inherited)) }))) : '') + '</dl>') +
-      (note ? '<p class="dim">' + esc(note) + '</p>' : '') +
+      (note ? '<p class="dim">' + esc(note) + '</p>' : '') + '<p class="dim">' + esc(MAIL_KEY) + '</p>' +
       (full && full.prompt != null ? '<h4>' + esc(tr('Testo della lettera')) + '</h4><pre class="letter" data-k="prompt"></pre>' : '') +
       (full && full.result != null ? '<h4>' + esc(tr('Testo della risposta')) + '</h4><pre class="letter" data-k="result"></pre>' : '') +
       (items.length > 1 ? '<div class="sub dim">' + esc(trn('{n} lettera in questa busta', '{n} lettere in questa busta', items.length)) + '</div><div class="tabs">' +
@@ -3407,7 +3411,8 @@ async function showLetter(sid, items, i = 0) {
   const got = await mailFetch(sid);
   if (showLetter.tok !== tok || box.hidden) return;
   const l = got ? got.letters.find(x => x && x.to === it.id) || got.letters.find(x => x && x.id === it.id) : null;
-  if (!l) { paint(local, null, got ? '' : tr('Il motore non dà ancora la posta: qui solo quello che si è visto in ufficio, senza i testi.')); return; }
+  // senza lettera nel motore (un agente di un workflow o di una squadra non ha una chiamata Agent): lo si dice
+  if (!l) { paint(local, null, got ? tr('Il motore non ha questa lettera (per esempio un agente di un workflow o di una squadra, che non nasce da una chiamata Agent): qui solo quello che si è visto in ufficio, senza i testi.') : tr('Il motore non dà ancora la posta: qui solo quello che si è visto in ufficio, senza i testi.')); return; }
   paint(l, null, '');
   try {
     const r = await (await apiFetch('/api/mail/letter?sid=' + encodeURIComponent(sid) + '&id=' + encodeURIComponent(l.id) + '&text=1')).json();
@@ -3429,7 +3434,8 @@ function showMailList(sid) {
   box.hidden = false;
   renderMailList();
 }
-const mailWeight = l => (mailNum(l.out && l.out.tokens) + mailNum(l.back && l.back.tokens)) || mailNum(l.consumed);
+// il peso di una lettera nell'elenco: la lettera più la risposta, in token; niente altro (2.19.1, UI-PARCEL-11)
+const mailWeight = l => mailNum(l.out && l.out.tokens) + mailNum(l.back && l.back.tokens);
 async function renderMailList() {
   const sid = mailListSid;
   if (!sid) return;
@@ -3437,18 +3443,25 @@ async function renderMailList() {
   const box = $('#roomlist');
   if (mailListSid !== sid || roomListKey || box.hidden) return;
   const s = getSession(sid);
-  const letters = (got ? got.letters.filter(Boolean) : [...(mail.ledger.get(sid) || new Map()).values()]).slice();
+  // le lettere del motore, più quelle viste in ufficio che il motore non ha (solo numeri e nomi, niente testi): così il
+  // conteggio va d'accordo con il pulsante POSTA anche quando il motore risponde con un elenco vuoto o parziale
+  const led = [...(mail.ledger.get(sid) || new Map()).values()];
+  const eng = got ? got.letters.filter(Boolean) : [];
+  const known = new Set(eng.map(l => l.to));
+  const letters = eng.concat(led.filter(l => !known.has(l.to)));
+  const partial = !got || letters.length > eng.length;
   const by = { time: (a, b) => mailNum(b.t0) - mailNum(a.t0), size: (a, b) => mailWeight(b) - mailWeight(a), ratio: (a, b) => mailRatio(b) - mailRatio(a) };
   letters.sort(by[mailSort] || by.time);
   const sorts = [['time', tr('ORA')], ['size', tr('PESO')], ['ratio', tr('RAPPORTO')]];
   box.innerHTML = panelHead(`<h3>${esc(tr('POSTA DELLA SESSIONE'))}${s ? ' · ' + esc(projName(s)) : ''}</h3>`) +
-    `<div class="sub">${esc(trn('{n} lettera', '{n} lettere', letters.length))}${got ? '' : ' · ' + esc(tr('solo quelle viste da quando la pagina è aperta'))}</div>` +
+    `<div class="sub">${esc(trn('{n} lettera', '{n} lettere', letters.length))}${partial ? ' · ' + esc(got && eng.length ? tr('alcune solo come viste in ufficio, senza i numeri del motore') : tr('solo quelle viste da quando la pagina è aperta')) : ''}</div>` +
+    `<div class="sub dim">${esc(MAIL_KEY)}</div>` +
     `<div class="tabs">${sorts.map(([k, lb]) => `<button type="button" data-sort="${k}" class="${mailSort === k ? 'on' : ''}">${lb}</button>`).join('')}</div><div class="list">` +
     (letters.length ? letters.map((l, i) => {
       const r = mailRatio(l), w = mailWeight(l);
       return `<div class="row" data-i="${i}" role="button" tabindex="0"><i class="dot ${mailNum(l.t1) ? 'done' : 'working'}"></i><span class="n">${esc(mailName(sid, l.to, l.toName))}</span>` +
-        `<span class="a" title="${esc(l.description || '')}">${esc(l.description || l.type || '')}</span><span class="d">${w ? esc(tokText(w)) : '—'}${r ? ' · ' + esc(ratioText(r)) : ''}</span></div>`;
-    }).join('') : '<div class="row">' + esc(tr('Ancora nessuna lettera tra agenti in questa sessione.')) + '</div>') + '</div>';
+        `<span class="a" title="${esc(l.description || '')}">${esc(l.description || l.type || '')}</span><span class="d"><span title="${esc(tr('token della lettera più quelli della risposta'))}">${w ? esc(tr('{n} token', { n: tokText(w) })) : '—'}</span>${r ? ` · <span title="${esc(tr('letti dal sottoagente ÷ restituiti nella risposta'))}">${esc(ratioText(r))}</span>` : ''}</span></div>`;
+    }).join('') : '<div class="sub dim">' + esc(tr('Ancora nessuna lettera tra agenti in questa sessione.')) + '</div>') + '</div>';
   box.querySelector('.x').onclick = () => { box.hidden = true; mailListSid = null; };
   for (const btn of box.querySelectorAll('button[data-sort]')) btn.onclick = () => { mailSort = btn.dataset.sort; renderMailList(); };
   for (const row of box.querySelectorAll('.row[data-i]')) {

@@ -46,6 +46,8 @@ function run(ok) {
       ok(d1 && d1.page.from === 0 && d1.calls[0].n === 1 && d1.calls[1999].n === 2000, 'orari: con from=0 esplicito, la prima pagina (le più vecchie si possono ancora chiedere)');
       const d2 = svc.summary('times-page', 'main', { from: 2400, limit: 2000 });
       ok(d2 && d2.page.from === 2400 && d2.calls.length === 100, 'orari: un from qualsiasi resta com\'era');
+      // K4: l'inizio dell'agente, uguale su ogni pagina (la prima chiamata di tutte, non della pagina)
+      ok(d && d1 && d2 && d.start === d1.calls[0].t && d2.start === d.start && d.start < d.calls[0].t, 'orari: start è la prima chiamata dell\'agente, anche sull\'ultima pagina');
       // una sessione corta: una pagina sola, dalla prima chiamata
       const t = new Synth({ t0: Date.parse('2026-12-01T08:00:00Z'), sid: 'times-short' });
       t.prompt('Just one thing.');

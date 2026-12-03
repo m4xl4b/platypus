@@ -23,6 +23,7 @@ function load() {
   ctx.window = ctx; // come nel browser: window è l'oggetto globale
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'renderer', 'parcel.js'), 'utf8'), ctx, { filename: 'parcel.js' });
+  load.last = ctx.window.PlatypusParcel || {};
   return ctx.window.PlatypusParcel && ctx.window.PlatypusParcel.axis;
 }
 
@@ -116,6 +117,45 @@ function run(ok) {
   const lab = A.placeLabels([{ x: 10, w: 150, pri: 2, align: 'left', g: 1 }, { x: 10, w: 60, pri: 1, align: 'left', g: 1 }, { x: 170, w: 250, pri: 2, align: 'left', g: 2 }, { x: 170, w: 60, pri: 1, align: 'left', g: 2 }, { x: 60, w: 40, pri: 1, align: 'left', g: 3 }], 0, 400);
   ok(lab.length === 2 && lab[0].g === 1 && lab[0].w === 150 && lab[1].g === 2 && lab[1].w === 60 && lab[1].l === 170,
     'pacco, asse: due etichette vicine non si coprono: la lunga se ci sta, se no la corta, una per gruppo, e quella che non ci sta resta fuori: ' + JSON.stringify(lab.map(l => [l.g, l.w, Math.round(l.l)])));
+
+  // ---- i bordi (dalle mutazioni sopravvissute alla revisione di K1): ogni regola provata da sola, senza sovrapposizioni
+  const ex = [{ n: 1, t: T0 }, { n: 2, t: T0 + 5 * MIN }, { n: 3, t: T0 + 5 * MIN + 299999 }];
+  ok(A.pausesOf(ex).length === 1 && A.pausesOf(ex)[0].i === 1 && A.pausesOf([{ t: T0 }, { t: T0 + 5 * MIN - 1 }]).length === 0,
+    'pacco, asse: una pausa di 5 minuti esatti conta; un millisecondo in meno no');
+  const same = []; for (let k = 0; k < 6; k++) same.push({ n: k + 1, t: T0 + 2 * MIN + k * 5000 }); // sei chiamate nello stesso minuto
+  const ts = A.timeTicks(same, same.map((c, i) => 100 + i * 200), { x0: 0, x1: 1400, first: false, last: false, w: w8 });
+  ok(ts.length === 2 && ts.every(t => t.kind === 'time'), 'pacco, asse: lo stesso minuto non si ripete anche quando c\'è posto (resta il primo, e l\'ultima chiamata): ' + ts.map(t => t.i + ':' + t.text).join(' | '));
+  const tlive = A.timeTicks(c2, c2.map((c, i) => 10 + i * 60), { x0: 0, x1: 2000, pauses: p2, live: true, nowX: 1990, w: w8 });
+  ok(!tlive.some(t => t.kind === 'end') && tlive.some(t => t.kind === 'now') && tlive.some(t => t.i === 19 && t.kind === 'time'),
+    'pacco, asse: in corso l\'ultima chiamata ha il suo orario ma non "fine", anche con "adesso" lontano');
+  const grp = A.placeLabels([{ x: 10, w: 50, pri: 2, align: 'left', g: 7 }, { x: 300, w: 50, pri: 1, align: 'left', g: 7 }], 0, 400);
+  ok(grp.length === 1 && grp[0].x === 10, 'pacco, asse: un\'etichetta sola per gruppo, anche quando la seconda ci starebbe');
+  ok(A.dur(59600) === '1 min' && A.dur(89000) === '1 min' && A.dur(91000) === '2 min' && A.dur(3599000) === '1 h',
+    'pacco, asse: le durate si arrotondano al minuto più vicino: ' + [A.dur(59600), A.dur(89000), A.dur(91000), A.dur(3599000)].join(' · '));
+  // stretto: la chiamata dopo la pausa vince sulla chiamata normale accanto
+  const pp = [{ n: 1, t: T0 }, { n: 2, t: T0 + MIN }, { n: 3, t: T0 + 2 * MIN }, { n: 4, t: T0 + 60 * MIN }, { n: 5, t: T0 + 61 * MIN }];
+  const tp = A.timeTicks(pp, [0, 100, 236, 270, 500], { x0: 0, x1: 600, pauses: A.pausesOf(pp), first: false, last: false, w: w8 });
+  ok(tp.some(t => t.i === 3) && !tp.some(t => t.i === 2), 'pacco, asse: in poco spazio l\'orario dopo una pausa vince su quello prima: ' + tp.map(t => t.i + ':' + t.text).join(' | '));
+
+  // ---- la data negli orari (K4): un orario di ieri non si confonde con uno di oggi
+  const P = load.last;
+  const now = new Date(2026, 11, 4, 10, 0).getTime(), today = new Date(2026, 11, 4, 9, 30).getTime(), yday = new Date(2026, 11, 3, 9, 30).getTime();
+  ok(A.whenOf(today, false, now) === '09:30' && /^3 dic 09:30$/.test(A.whenOf(yday, false, now)) && /dic/.test(A.whenOf(today, true, now)) && A.whenOf(0, false, now) === '',
+    'pacco, orari: hh:mm per oggi, con la data per un altro giorno o in una sessione a cavallo di due giorni: ' + [A.whenOf(today, false, now), A.whenOf(yday, false, now), A.whenOf(today, true, now)].join(' | '));
+  const ty = A.timeTicks(c2, xs, { x0: 0, x1: 500, pauses: p2, w: w8, now: c2[19].t + 86400000 });
+  ok(/^inizio \d+ dic 09:00$/.test(ty[0].text), 'pacco, asse: una sessione di ieri ha la data sull\'inizio: ' + ty[0].text);
+
+  // ---- i nomi dei blocchi (K3, UI-PARCEL-2): le chiavi del motore non arrivano a chi legge
+  const bn = P.blockName;
+  const names = [bn({ cat: 'your-prompt', label: 'prompt' }), bn({ cat: 'summary', label: 'summary' }), bn({ cat: 'memory', label: 'nested_memory' }), bn({ cat: 'reminders', label: 'reminders' }),
+    bn({ cat: 'platypus', label: 'platypus' }), bn({ cat: 'fixed', label: 'skill_listing' }), bn({ cat: 'reminders', label: 'some_new_type' }), bn({ cat: 'tool-results', label: 'Read src/a.ts' }), bn({ cat: 'hook-context', label: 'hook-context' })];
+  ok(names.every(x => !/_|^(prompt|summary|reminders|platypus|hook-context)$/.test(x)) && names[7] === 'Read src/a.ts' && names[0] === 'il tuo prompt' && names[6] === 'promemoria di sistema',
+    'pacco, blocchi: prompt, summary, nested_memory, skill_listing e le altre chiavi diventano nomi; "Read src/a.ts" resta: ' + names.join(' | '));
+
+  // ---- quanto sbagliano le stime (K3, UI-PARCEL-9): dall'errore dopo la calibrazione, mai "NaN"
+  const et = P.errText({ samples: 12, before: { n: 12, mean: 0.2 }, after: { n: 12, mean: 0.081, median: 0.05, bias: 0.01 }, cpt: { en: 3.6, code: 2.9 } });
+  ok(/8,1%/.test(et) && /12 chiamate/.test(et) && !/NaN|object/.test(et) && P.errText({ samples: 0, before: null, after: null }) === '' && P.errText({}) === '',
+    'pacco, legenda: la frase sull\'errore delle stime usa error.after e c\'è solo se ci sono campioni: ' + et);
 
   // ---- in corso o no
   const d = { calls: c2, page: { from: 0, count: 20, total: 20 } }, lastT = c2[19].t;

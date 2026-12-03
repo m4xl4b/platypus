@@ -62,10 +62,29 @@
   let esc = null; // lo stesso esc() di worldmap.js, che arriva con mount() (SEC-XSS-2: una copia sola in più non serve)
   const sign = how => { const h = HOW[how] || HOW.estimated; return `<span class="pk-h ${h.cls}" title="${esc(h.name)}">${esc(h.sign)}</span>`; };
   const num = (n, how) => `<b class="pk-n">${esc(tok(n))}</b>${sign(how)}`;
-  const hhmm = t => (t ? new Date(t).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '');
   const labelOf = (c, cat) => (c && c.labels && c.labels[cat]) || (cat === 'fixed' ? 'derived' : 'estimated');
   const sumIn = c => CATS.reduce((a, k) => a + ((c.input && c.input[k]) || 0), 0);
   const money = v => (window.aoMoney ? aoMoney(v, v > 0 && v < 0.1 ? 3 : 2) : String(v));
+  const NF0 = new Intl.NumberFormat(LOCALE);
+  const numT = (n, how) => num(n, how) + ' ' + esc(tr('token')); // un numero di token che dice la sua unità
+  // la sessione passa da un giorno all'altro? (dalla prima chiamata, anche fuori pagina, all'ultima)
+  const spansDays = d => { const a = d.start || (d.calls[0] && d.calls[0].t), b = d.calls.length && d.calls[d.calls.length - 1].t; return a > 0 && b > 0 && dayOf(a) !== dayOf(b); };
+  // i nomi dei blocchi: le etichette del motore che sono chiavi (prompt, summary, nested_memory…) non arrivano mai a chi
+  // legge; restano quelle scritte per le persone, come "Read session.ts"
+  const ATTACH_NAME = {
+    nested_memory: tr('CLAUDE.md di una cartella'), memory: tr('memoria'), instructions: tr('istruzioni'),
+    hook_additional_context: tr('contesto di un hook'), hook_blocking_error: tr('errore di un hook'), hook_stopped_continuation: tr('stop di un hook'),
+    queued_command: tr('prompt in coda'), skill_listing: tr('elenco delle skill'), agent_listing_delta: tr('elenco degli agenti'),
+    deferred_tools_delta: tr('elenco degli strumenti'), mcp_instructions_delta: tr('istruzioni dei server MCP'),
+    image: tr('immagine'), document: tr('documento'), attachment: tr('allegato'), prompt: tr('il tuo prompt'), text: tr('testo'), thinking: tr('ragionamento'),
+  };
+  function blockName(b) {
+    const ct = CAT[b.cat] || REST, l = b.label == null ? '' : String(b.label);
+    if (!l || l === b.cat || CAT[l]) return (CAT[l] || ct).name;
+    if (ATTACH_NAME[l]) return ATTACH_NAME[l];
+    if (/^[a-z]+(?:[_-][a-z]+)+$/.test(l)) return ct.name; // un'altra chiave del motore: il nome della categoria
+    return l;
+  }
 
   // ---------------------------------------------------------------- l'asse del tempo (K1 di docs/plans/2.19.1-parcel-clarity.md)
   // Funzioni pure, senza canvas: le prova scripts/unit-parcel-view.js (in una vm, da window.PlatypusParcel.axis).
@@ -76,6 +95,8 @@
   // La soglia è la durata solita della cache dei prompt: dopo una pausa più lunga la chiamata dopo riscrive la cache.
   const PAUSE_MS = 5 * 60000;
   const dayOf = t => new Date(t).toDateString();
+  // un orario con la data quando serve: se non è di oggi, o se la sessione passa da un giorno all'altro (multi)
+  function whenOf(t, multi, now = Date.now()) { return t > 0 ? fmtTime(t, multi || dayOf(t) !== dayOf(now)) : ''; }
   function fmtTime(t, withDate) {
     const d = new Date(t), hm = d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     return withDate ? d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) + ' ' + hm : hm;
@@ -137,7 +158,8 @@
   }
   // gli orari sotto le barre: l'inizio e la fine della sessione (o "adesso" quando è in corso), la prima chiamata dopo ogni
   // pausa e il primo orario di ogni giorno, poi tutti quelli che ci stanno, mai due volte lo stesso minuto.
-  // xs: il centro di ogni barra sullo schermo; o: { x0, x1, pauses, live, nowX, first, last, w(s), fmt(t, conData) }
+  // xs: il centro di ogni barra sullo schermo; o: { x0, x1, pauses, live, nowX, first, last, w(s), fmt(t, conData), now }
+  // la data compare anche sulla prima etichetta quando la sessione non è di oggi
   function timeTicks(calls, xs, o = {}) {
     const n = calls.length, after = new Set((o.pauses || []).map(p => p.i)), fmt = o.fmt || fmtTime, wOf = o.w || (s => s.length * 8);
     const timed = calls.filter(c => c.t > 0);
@@ -150,7 +172,7 @@
       if (!(t > 0)) continue;
       const day = dayOf(t), newDay = multi && day !== prevDay;
       prevDay = day;
-      const hm = fmt(t, multi && (newDay || i === 0));
+      const hm = fmt(t, (multi && (newDay || i === 0)) || (i === 0 && dayOf(t) !== dayOf(o.now || Date.now())));
       const same = hm === prevLab;
       prevLab = hm;
       if (xs[i] < x0 || xs[i] > x1) continue;
@@ -179,14 +201,14 @@
     P.drawSig = ''; P.openKey = ''; P.heavyKey = ''; P.hover = null;
     const keys = CATS.slice().reverse().map(k => `<span title="${esc(CAT[k].help)}"><i data-bg="${CAT[k].col}"></i>${esc(CAT[k].name)}</span>`).join('');
     box.innerHTML = `
-      <div class="wm-ptl"><div class="wm-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim">${esc(tr('clic su una barra per aprirla'))}</span></div>
-        <p class="pk-how">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione.'))}</p>
-        <canvas tabindex="0" aria-label="${esc(tr('Le chiamate a Claude, una barra ciascuna: frecce per scorrere'))}"></canvas><div class="wm-tip" hidden></div>
-        <div class="pk-keys">${keys}<span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span></div></div>
+      <div class="wm-ptl"><div class="wm-cap pk-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim pk-who"></span></div>
+        <p class="pk-how">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}</p>
+        <canvas tabindex="0" aria-label="${esc(tr('Le chiamate a Claude, una barra ciascuna: frecce per scorrere, Fine per tornare all\'ultima'))}"></canvas><div class="wm-tip" hidden></div>
+        <div class="pk-keys">${keys}<span title="${esc(REST.help)}"><i data-bg="${REST.col}"></i>${esc(REST.name)}</span><span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span><span class="pk-chg">${esc(tr('parte fissa cambiata'))}</span><span class="pk-sel">${esc(tr('chiamata aperta'))}</span><span class="pk-out">${esc(tr('sotto, il ritorno: stessi colori, scala sua'))}</span></div></div>
       <div class="wm-pside">
         <div class="wm-popen"><div class="wm-cap">${esc(tr('PACCO APERTO'))} <span class="dim pk-which"></span></div><div class="pk-body"></div>
           <div class="pk-text" hidden><div class="pk-th"><span class="pk-tl"></span><button type="button" class="pk-tx">${esc(tr('CHIUDI'))}</button></div><pre></pre></div></div>
-        <div class="wm-pheavy"><div class="wm-cap">${esc(tr('I PIÙ PESANTI'))} <span class="dim">${esc(tr('l\'affitto: un blocco viaggia di nuovo in ogni chiamata, fino alla compattazione'))}</span></div><div class="pk-hbody"></div></div>
+        <div class="wm-pheavy"><div class="wm-cap">${esc(tr('I PIÙ PESANTI'))} <span class="dim pk-hcap"></span></div><div class="pk-hbody"></div></div>
       </div>
       <p class="pk-legend"></p>`;
     applyDyn(box);
@@ -212,7 +234,7 @@
       if (ev.target.closest('button.pk-live')) select(null);
     });
     box.querySelector('.pk-hbody').addEventListener('click', ev => {
-      const r = ev.target.closest('[data-n]');
+      const r = ev.target.closest('[data-n]'); // solo le righe con una chiamata da aprire in questa pagina (open)
       if (!r) return;
       select(Number(r.dataset.n)); P.focus = Number(r.dataset.i); P.seq++;
     });
@@ -254,7 +276,7 @@
     const key = where().sid + '|' + where().aid + '|' + n + '|' + i;
     P.text = { key, loading: true };
     box.hidden = false;
-    tl.textContent = (b ? b.label + ' · ' : '') + tr('letto adesso dal transcript, non salvato');
+    tl.textContent = (b ? blockName(b) + ' · ' : '') + tr('letto adesso dal transcript, non salvato');
     pre.textContent = tr('Leggo…');
     const row = P.box.querySelector(`.pk-b button[data-txt="${Number(i)}"]`);
     if (row) row.closest('.pk-b').scrollIntoView({ block: 'nearest' }); // il riquadro del testo stringe l'elenco: la riga resta in vista
@@ -391,10 +413,11 @@
     for (const it of placeLabels(row, padL, w - padR)) plate(ctx, it.text, it.l + 2, 13, it.col);
     // la parte fissa cambiata (un server MCP aggiunto, la memoria modificata): un segno sotto la barra
     const changed = new Set(((d.fixed && d.fixed.changes) || []).map(x => x.n));
-    for (let i = i0; i <= i1; i++) if (changed.has(calls[i].n)) { ctx.fillStyle = C.lav; ctx.fillRect(Math.floor(X(L.x[i])) + wd / 2 - 2, base + 1, 4, 4); }
+    ctx.fillStyle = C.white;
+    for (let i = i0; i <= i1; i++) if (changed.has(calls[i].n)) { const cx = Math.floor(X(L.x[i]) + wd / 2); ctx.beginPath(); ctx.moveTo(cx, base + 1); ctx.lineTo(cx + 4, base + 7); ctx.lineTo(cx - 4, base + 7); ctx.closePath(); ctx.fill(); }
     // l'asse del tempo: una tacca e un orario sotto le barre che ci stanno; l'inizio, la fine o "adesso"
     const xs = L.x.map(u => X(u) + wd / 2), endX = X(L.end);
-    const ticks = timeTicks(calls, xs, { x0: padL, x1: w - padR, pauses, live, nowX: endX, first: !pg.from, last: lastPage, w: s => ctx.measureText(s).width });
+    const ticks = timeTicks(calls, xs, { x0: padL, x1: w - padR, pauses, live, nowX: endX, first: !pg.from, last: lastPage, now, w: s => ctx.measureText(s).width });
     ctx.textAlign = 'left';
     for (const t of ticks) {
       const strong = t.kind === 'start' || t.kind === 'end' || t.kind === 'now';
@@ -439,8 +462,7 @@
   }
   function tooltip(d, w, h, lim, L, pauses) {
     const tip = P.box.querySelector('.wm-ptl .wm-tip');
-    const calls = d.calls, t0 = calls[0].t, t1 = calls[calls.length - 1].t, multi = t0 > 0 && t1 > 0 && dayOf(t0) !== dayOf(t1);
-    const when = t => (t > 0 ? fmtTime(t, multi) : '');
+    const calls = d.calls, multi = spansDays(d), when = t => whenOf(t, multi);
     let html = '';
     if (P.hover && P.hover.n == null && P.hover.b != null && L.breaks[P.hover.b]) {
       // una pausa: quanto è durata, da quando a quando, e che cosa vuol dire per la cache
@@ -452,12 +474,12 @@
       if (!c) { tip.hidden = true; return; }
       const yp = (c.input && c.input['your-prompt']) || 0, pl = (c.input && c.input.platypus) || 0;
       const pz = pauses.find(p => p.i === i), before = i > 0 ? calls[i - 1].total : 0;
-      html = `<b>${esc(tr('chiamata {n}', { n: c.n }))}</b> · ${esc(when(c.t))}` +
+      html = `<b>${esc(tr('chiamata {n}', { n: c.n }))}</b>` + (c.t > 0 ? ' · ' + esc(tr('risposta: {t}', { t: when(c.t) })) : '') +
         (pz ? ' · ' + esc(tr('dopo una pausa di {d}', { d: dur(pz.ms) })) : '') +
         (c.compact ? ' · <span class="pk-c">' + esc(before ? tr('dopo una compattazione: {a} → {b}', { a: tok(before), b: tok(c.total) }) : tr('dopo una compattazione')) + '</span>' : '') + '<br>' +
-        `${esc(tr('parte'))} ${num(c.total, 'measured')} · ${esc(pct(c.total, lim))} ${esc(tr('del limite'))}<br>` +
+        `${esc(tr('spedito'))} ${numT(c.total, 'measured')} · ${esc(pct(c.total, lim))} ${esc(tr('del limite'))}<br>` +
         `${esc(tr('il tuo prompt'))} ${num(yp, labelOf(c, 'your-prompt'))} (${esc(pct(yp, c.total))})` + (pl ? ` · ${esc(CAT.platypus.name)} ${num(pl, labelOf(c, 'platypus'))}` : '') + '<br>' +
-        `${esc(tr('torna'))} ${num(c.output, 'measured')}`;
+        `${esc(tr('torna'))} ${numT(c.output, 'measured')}`;
     }
     if (tip._h !== html) { tip.innerHTML = html; tip._h = html; }
     tip.hidden = false;
@@ -474,7 +496,7 @@
     const key = JSON.stringify(c) + '|' + P.blocks.key + '|' + (P.blocks.list ? P.blocks.list.length : P.blocks.err ? 'e' : 'l') + '|' + P.focus + '|' + P.sel + '|' + JSON.stringify(d.prices || {});
     if (P.openKey === key) return;
     P.openKey = key;
-    const wh = tr('chiamata {n}', { n: c.n }) + (c.t ? ' · ' + hhmm(c.t) : '') + (c.model ? ' · ' + c.model : '') + (P.sel == null ? ' · ' + tr('l\'ultima') : '');
+    const wh = tr('chiamata {n}', { n: c.n }) + (c.t > 0 ? ' · ' + tr('risposta: {t}', { t: whenOf(c.t, spansDays(d)) }) : '') + (c.model ? ' · ' + c.model : '') + (P.sel == null ? ' · ' + tr('l\'ultima') : '');
     if (which.textContent !== wh) which.textContent = wh;
     const inp = c.input || {}, tot = c.total || 0, acc = sumIn(c), rest = Math.max(0, tot - acc);
     const rows = CATS.filter(k => inp[k] > 0).map(k => [k, CAT[k], inp[k], labelOf(c, k)]).sort((a, b) => b[2] - a[2]);
@@ -486,7 +508,7 @@
     const fx = ((d.fixed && d.fixed.changes) || []).find(x => x.n === c.n);
     if (fx) html += `<p class="pk-f">${esc(tr('Qui la parte fissa è cambiata di {d} token (un server MCP, la memoria o le skill).', { d: (fx.delta > 0 ? '+' : '') + tok(fx.delta) }))}</p>`;
     // ingresso
-    html += `<div class="gs"><div class="gt">${esc(tr('PARTE'))} ${num(tot, 'measured')}</div><div class="pk-bar">${rows.map(([, ct, v]) => seg(v, ct.col, ct.name)).join('')}</div>`;
+    html += `<div class="gs"><div class="gt">${esc(tr('SPEDITO'))} ${numT(tot, 'measured')}</div><div class="pk-bar">${rows.map(([, ct, v]) => seg(v, ct.col, ct.name)).join('')}</div>`;
     html += rows.map(([k, ct, v, how]) => {
       let r = `<div class="pk-r${k === 'your-prompt' ? ' you' : ''}" title="${esc(ct.help)}"><i data-bg="${ct.col}"></i><span class="l">${esc(ct.name)}</span><span class="v">${num(v, how)}</span><span class="p">${esc(pct(v, tot))}</span></div>`;
       if (k === 'tool-results' && c.tools) r += Object.entries(c.tools).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([tl, tv]) =>
@@ -495,28 +517,30 @@
     }).join('') + '</div>';
     // cache
     const ca = c.cache || {};
-    html += `<div class="gs"><div class="gt">${esc(tr('CACHE'))}</div><div class="pk-bar">${seg(ca.read || 0, C.blue, tr('letta dalla cache'))}${seg(ca.write || 0, C.orange, tr('scritta nella cache'))}${seg(ca.fresh || 0, C.yellow, tr('nuova, senza cache'))}</div>` +
-      `<div class="pk-3"><span><i data-bg="${C.blue}"></i>${esc(tr('letta'))} ${num(ca.read, 'measured')}</span><span><i data-bg="${C.orange}"></i>${esc(tr('scritta'))} ${num(ca.write, 'measured')}</span><span><i data-bg="${C.yellow}"></i>${esc(tr('nuova'))} ${num(ca.fresh, 'measured')}</span></div></div>`;
+    // colori suoi, che nessuna categoria usa: sopra, nella barra di SPEDITO, il blu e il giallo vogliono dire altro
+    const CR = C.green, CW = C.white, CF = C.red;
+    html += `<div class="gs"><div class="gt">${esc(tr('CACHE'))} <span class="dim">${esc(tr('dei token spediti'))}</span></div><div class="pk-bar">${seg(ca.read || 0, CR, tr('letta dalla cache'))}${seg(ca.write || 0, CW, tr('scritta nella cache'))}${seg(ca.fresh || 0, CF, tr('nuova, senza cache'))}</div>` +
+      `<div class="pk-3"><span title="${esc(tr('letta dalla cache'))}"><i data-bg="${CR}"></i>${esc(tr('letta'))} ${num(ca.read, 'measured')}</span><span title="${esc(tr('scritta nella cache'))}"><i data-bg="${CW}"></i>${esc(tr('scritta'))} ${num(ca.write, 'measured')}</span><span title="${esc(tr('nuova, senza cache'))}"><i data-bg="${CF}"></i>${esc(tr('nuova'))} ${num(ca.fresh, 'measured')}</span></div></div>`;
     // uscita
     const o = c.out || {};
-    html += `<div class="gs"><div class="gt">${esc(tr('TORNA'))} ${num(c.output, 'measured')}</div><div class="pk-3">${OUTS.map(([k, name, col]) => `<span><i data-bg="${col}"></i>${esc(name)} ${num(o[k] || 0, 'estimated')}</span>`).join('')}</div></div>`;
+    html += `<div class="gs"><div class="gt">${esc(tr('TORNA'))} ${numT(c.output, 'measured')}</div><div class="pk-3">${OUTS.map(([k, name, col]) => `<span><i data-bg="${col}"></i>${esc(name)} ${num(o[k] || 0, 'estimated')}</span>`).join('')}</div></div>`;
     // costo
     const pr = d.prices || {};
     if (c.cost != null) {
       html += `<div class="gs"><div class="gt">${esc(pr.subscription ? tr('COSTO EQUIVALENTE') : tr('COSTO INDICATIVO'))} <b class="pk-n">${esc(money(c.cost))}</b>${sign('derived')}</div>` +
-        `<p class="dim">${esc(tr('prezzi indicativi del {date}', { date: pr.date || '?' }))}${pr.subscription ? ' · ' + esc(tr('con l\'abbonamento non è denaro speso: è quanto costerebbe con l\'API')) : ''}</p></div>`;
+        `<p class="dim">${[priceDate(pr.date), pr.subscription ? esc(tr('con l\'abbonamento non è denaro speso: è quanto costerebbe con l\'API')) : ''].filter(Boolean).join(' · ')}</p></div>`;
     }
     // blocchi
     const bl = P.blocks;
     html += `<div class="gs"><div class="gt">${esc(tr('BLOCCHI'))} <span class="dim">${esc(tr('dal più grande'))}</span>${bl.list ? ' <span class="n">' + bl.list.length + '</span>' : ''}</div>`;
     if (bl.loading) html += `<div class="dim">${esc(tr('Carico i blocchi…'))}</div>`;
     else if (!bl.list) html += `<div class="dim">${esc(tr('Blocchi non disponibili per questa chiamata.'))}</div>`;
-    else if (!bl.list.length) html += `<div class="dim">${esc(tr('nessuno'))}</div>`;
-    else html += bl.list.map(b => {
+    else if (!bl.list.length) html += `<div class="dim">${esc(tr('nessun blocco'))}</div>`;
+    else html += `<div class="pk-b pk-bh"><i></i><span class="l">${esc(tr('BLOCCO'))}</span><span class="v">${esc(tr('TOKEN'))}</span><span class="t">${esc(tr('CHIAMATE'))}</span><span></span></div>` + bl.list.map(b => {
       const ct = CAT[b.cat] || REST;
-      const tip = ct.name + (b.tool ? ' · ' + b.tool : '') + ' · ' + trn('viaggia in {n} chiamata', 'viaggia in {n} chiamate', b.travelled || 1) + (b.chars ? ' · ' + tr('{c} caratteri', { c: b.chars }) : '');
-      return `<div class="pk-b${b.i === P.focus ? ' on' : ''}" title="${esc(tip)}"><i data-bg="${ct.col}"></i><span class="l">${esc(b.label || ct.name)}</span><span class="v">${num(b.tokens, b.how)}</span>` +
-        `<span class="t">×${esc(String(b.travelled || 1))}</span><button type="button" data-txt="${Number(b.i)}" title="${esc(tr('Leggi il testo di questo blocco, adesso, dal transcript'))}">${esc(tr('TESTO'))}</button></div>`;
+      const tip = ct.name + (b.tool ? ' · ' + b.tool : '') + ' · ' + trn('viaggia in {n} chiamata', 'viaggia in {n} chiamate', b.travelled || 1) + (b.chars ? ' · ' + trn('{c} carattere', '{c} caratteri', b.chars, { c: NF0.format(b.chars) }) : '');
+      return `<div class="pk-b${b.i === P.focus ? ' on' : ''}" title="${esc(tip)}"><i data-bg="${ct.col}"></i><span class="l">${esc(blockName(b))}</span><span class="v">${num(b.tokens, b.how)}</span>` +
+        `<span class="t">${esc(NF0.format(b.travelled || 1))}</span><button type="button" data-txt="${Number(b.i)}" title="${esc(tr('Leggi il testo di questo blocco, adesso, dal transcript'))}">${esc(tr('TESTO'))}</button></div>`;
     }).join('');
     html += '</div>';
     body.innerHTML = html;
@@ -528,9 +552,12 @@
   // ---------------------------------------------------------------- i più pesanti e di che cosa è fatto il pacco
   function drawHeavy(d) {
     const body = P.box.querySelector('.pk-hbody');
-    const key = JSON.stringify(d.heavy || []) + '|' + JSON.stringify(d.shares || {}) + '|' + P.sel;
+    const pg = d.page || {}, total = pg.total || d.calls.length;
+    const key = JSON.stringify(d.heavy || []) + '|' + JSON.stringify(d.shares || {}) + '|' + P.sel + '|' + total;
     if (P.heavyKey === key) return;
     P.heavyKey = key;
+    const cap = P.box.querySelector('.pk-hcap');
+    cap.textContent = trn('su tutta la sessione ({n} chiamata), non solo sulle barre in vista', 'su tutta la sessione ({n} chiamate), non solo sulle barre in vista', total);
     const last = d.calls[d.calls.length - 1];
     const sh = Object.entries(d.shares || {}).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]);
     let html = '';
@@ -539,24 +566,53 @@
         `<div class="pk-3">${sh.map(([k, v]) => `<span><i data-bg="${(CAT[k] || REST).col}"></i>${esc((CAT[k] || REST).name)} <b class="pk-n">${esc(pct(v, 1))}</b>${sign(labelOf(last, k))}</span>`).join('')}</div></div>`;
     }
     const hv = (d.heavy || []).slice(0, 10);
-    html += `<div class="gs"><div class="gt">${esc(tr('L\'AFFITTO'))} <span class="dim">${esc(tr('token × chiamate in cui ha viaggiato'))}</span></div>`;
-    if (!hv.length) html += `<div class="dim">${esc(tr('nessuno'))}</div>`;
-    else html += `<table class="pk-heavy"><thead><tr><th>${esc(tr('BLOCCO'))}</th><th>${esc(tr('TOKEN'))}</th><th>${esc(tr('VIAGGI'))}</th><th>${esc(tr('LETTO'))}</th><th>${esc(tr('NUOVO'))}</th></tr></thead><tbody>` +
+    html += `<div class="gs"><div class="gt">${esc(tr('L\'AFFITTO'))}</div><p class="dim">${esc(tr('Affitto = i token del blocco × le chiamate in cui è stato spedito di nuovo, fino alla compattazione. Sono token, non denaro; la parte letta dalla cache costa poco.'))}</p>`;
+    if (!hv.length) html += `<div class="dim">${esc(tr('nessun blocco'))}</div>`;
+    else html += `<table class="pk-heavy"><thead><tr><th>${esc(tr('BLOCCO'))}</th><th>${esc(tr('TOKEN'))}</th><th>${esc(tr('CHIAMATE'))}</th><th>${esc(tr('AFFITTO'))}</th><th>${esc(tr('DALLA CACHE'))}</th></tr></thead><tbody>` +
       hv.map(x => {
-        const ct = CAT[x.cat] || REST, r = x.rent || {};
-        return `<tr data-n="${Number(x.n)}" data-i="${Number(x.i)}" class="${x.n === P.sel ? 'on' : ''}" title="${esc(ct.name + (x.tool ? ' · ' + x.tool : '') + ' · ' + tr('entra nella chiamata {n}: clic per aprirla', { n: x.n }))}">` +
-          `<td class="l"><i data-bg="${ct.col}"></i>${esc(x.label || ct.name)}</td><td>${num(x.tokens, x.how)}</td><td>${esc(String(x.travelled || 0))}</td><td>${num(r.read || 0, x.how)}</td><td>${num(r.fresh || 0, x.how)}</td></tr>`;
+        const ct = CAT[x.cat] || REST, r = x.rent || {}, rent = r.total != null ? r.total : (r.read || 0) + (r.write || 0) + (r.fresh || 0);
+        // open: la chiamata da aprire in questa pagina; null: il blocco viaggia solo in chiamate prima di queste (K4)
+        const can = x.open != null;
+        const tip = ct.name + (x.tool ? ' · ' + x.tool : '') + ' · ' + (!can ? tr('entra alla chiamata {n}, prima di queste: non si apre da qui', { n: x.n })
+          : x.open === x.n ? tr('entra nella chiamata {n}: clic per aprirla', { n: x.n })
+          : tr('entra alla chiamata {n}, prima di queste; clic per aprire la chiamata {o}, la prima qui in cui viaggia', { n: x.n, o: x.open }));
+        return `<tr ${can ? `data-n="${Number(x.open)}" ` : ''}data-i="${Number(x.i)}" class="${can ? (x.open === P.sel ? 'on' : '') : 'off'}" title="${esc(tip)}">` +
+          `<td class="l"><i data-bg="${ct.col}"></i>${esc(blockName(x))}</td><td>${num(x.tokens, x.how)}</td><td>${esc(NF0.format(x.travelled || 0))}</td><td>${num(rent, x.how)}</td><td>${num(r.read || 0, x.how)}</td></tr>`;
       }).join('') + '</tbody></table>';
     html += '</div>';
     body.innerHTML = html;
     applyDyn(body);
   }
 
+  // quanto sbagliano le stime: l'errore medio dopo la calibrazione sulla sessione (error.after di calls.js), se c'è
+  function errText(e) {
+    const a = e && e.after;
+    if (!a || !(a.n > 0) || !Number.isFinite(a.mean)) return '';
+    return trn('Su questa sessione le stime sbagliano in media del {p}%, controllate su {n} chiamata misurata.', 'Su questa sessione le stime sbagliano in media del {p}%, controllate su {n} chiamate misurate.', a.n, { p: NF1.format(a.mean * 100) });
+  }
+  // la data dei prezzi nella lingua di chi legge; niente riga se non c'è
+  function priceDate(dt) {
+    const t = Date.parse(dt || '');
+    return t ? esc(tr('prezzi indicativi del {date}', { date: new Date(t).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }) })) : '';
+  }
+  // chi mostra la vista: la sessione, l'agente e la sua prima chiamata (K4: un sottoagente scelto non resta nascosto)
+  function drawWho(d) {
+    const el = P.box.querySelector('.pk-who'), w = where();
+    const s = window.getSession ? getSession(w.sid) : null;
+    const a = s ? (w.aid === 'main' ? s.main : (s.subs || []).find(x => x.id === w.aid)) : null;
+    const name = a && window.agentName ? agentName(a) : w.aid;
+    const title = s ? (s.title || (window.projName ? projName(s) : s.project) || '') : '';
+    const ok = d && d.ok && d.calls && d.calls.length, pg = (ok && d.page) || {};
+    const start = ok ? d.start || (!pg.from && d.calls[0].t) || 0 : 0;
+    const txt = [title ? tr('sessione «{s}»', { s: title }) : '', tr('{a}, {r}', { a: name, r: w.aid === 'main' ? tr('agente principale') : tr('sottoagente') }),
+      start ? tr('prima chiamata {t}', { t: whenOf(start, spansDays(d)) }) : ''].filter(Boolean).join(' · ');
+    if (el.textContent !== txt) { el.textContent = txt; el.parentNode.title = txt; }
+  }
   function drawLegend(d) {
     const p = P.box.querySelector('.pk-legend');
     const e = d.error || {};
     const txt = tr('= misurato: il numero che l\'API ha scritto nel transcript. Δ derivato: una differenza fra numeri misurati, come la parte fissa. ~ stimato: un totale misurato diviso fra i blocchi in base alla loro lunghezza.') +
-      (e.ratio != null ? ' ' + tr('Le stime sbagliano in media del {p}%, con {c} caratteri per token calibrati su questa sessione.', { p: NF1.format(e.ratio * 100), c: e.cpt != null ? NF1.format(e.cpt) : '?' }) : '') +
+      (errText(e) ? ' ' + errText(e) : '') +
       ' ' + UNSEEN;
     if (p._t !== txt) { p.textContent = txt; p._t = txt; }
   }
@@ -579,6 +635,7 @@
       : !d.ok ? tr('I pacchi di questo agente non sono disponibili.')
       : !d.calls || !d.calls.length ? tr('Ancora nessuna chiamata a Claude per questo agente.') : '';
     P.box.classList.toggle('pk-empty', !!msg);
+    if (o && o.aid !== 'all') drawWho(d); else P.box.querySelector('.pk-who').textContent = '';
     const cv = P.box.querySelector('.wm-ptl canvas');
     if (msg) {
       const s = 'msg|' + msg + '|' + cv.clientWidth + 'x' + cv.clientHeight;
@@ -586,16 +643,23 @@
         P.drawSig = s; P.openKey = ''; P.heavyKey = ''; P.bars = null;
         const { ctx, w: cw, h: ch } = P.api.fitCanvas(cv);
         ctx.fillStyle = PAL.tint.bg; ctx.fillRect(0, 0, cw, ch);
-        ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace'; ctx.textAlign = 'left'; ctx.fillText(msg, 12, 24);
-        // la frase di C8, a capo dove serve
-        ctx.fillStyle = C.lav; ctx.font = '16px VT, monospace';
-        let line = '', y = 48;
-        for (const word of UNSEEN.split(' ')) {
-          if (line && ctx.measureText(line + ' ' + word).width > cw - 24) { ctx.fillText(line, 12, y); y += 18; line = word; } else line = line ? line + ' ' + word : word;
-        }
-        if (line) ctx.fillText(line, 12, y);
+        // il messaggio, a capo dove serve, e sotto il perché quando lo si sa (la frase di C8 resta nella legenda: qui
+        // parlerebbe di claude.ai e del cloud a proposito di un agente che sta su questo computer)
+        const wrap = (txt, y, lh) => {
+          let line = '';
+          for (const word of txt.split(' ')) {
+            if (line && ctx.measureText(line + ' ' + word).width > cw - 24) { ctx.fillText(line, 12, y); y += lh; line = word; } else line = line ? line + ' ' + word : word;
+          }
+          if (line) ctx.fillText(line, 12, y);
+          return y + lh;
+        };
+        ctx.textAlign = 'left';
+        ctx.fillStyle = C.lgrey; ctx.font = '20px VT, monospace';
+        const y = wrap(msg, 24, 22);
+        const why = d && !d.ok ? tr('Su questo computer non c\'è il suo transcript, o non si riesce a leggerlo.') : '';
+        if (why) { ctx.fillStyle = C.lgrey; ctx.font = '16px VT, monospace'; wrap(why, y + 4, 18); }
         P.box.querySelector('.pk-body').innerHTML = ''; P.box.querySelector('.pk-hbody').innerHTML = '';
-        P.box.querySelector('.pk-which').textContent = '';
+        P.box.querySelector('.pk-which').textContent = ''; P.box.querySelector('.pk-hcap').textContent = '';
         P.box.querySelector('.wm-ptl .wm-tip').hidden = true;
       }
       P.api.stats('');
@@ -608,10 +672,10 @@
     const comp = d.calls.filter(c => c.compact).length, pg = d.page || {};
     const part = pg.total > d.calls.length ? ' · ' + tr('chiamate {a}–{b} di {t}', { a: d.calls[0].n, b: d.calls[d.calls.length - 1].n, t: pg.total }) : '';
     P.api.stats(trn('{n} chiamata', '{n} chiamate', d.calls.length) + ' · ' + trn('{n} compattazione', '{n} compattazioni', comp) +
-      (d.fixed ? ' · ' + tr('parte fissa {f}', { f: tok(d.fixed.tokens) }) + ' Δ' : '') + part);
+      (d.fixed ? ' · ' + tr('parte fissa {f} (derivata)', { f: tok(d.fixed.tokens) }) : '') + part);
   }
   // quello che cambia il disegno senza dati nuovi: il mouse, la chiamata aperta, i blocchi arrivati
   function sig() { return hoverSig() + '|' + P.sel + '|' + P.seq; }
 
-  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur } };
+  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur, whenOf }, blockName, errText, HOW };
 })();

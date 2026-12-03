@@ -396,7 +396,8 @@ body.tiny .podlabel small { display: none; }
 #info dd { margin: 0; word-break: break-word; }
 #info .al { color: var(--orange); }
 /* posta interna (2.19, C7): la lettera (misurato / derivato / stimato con una lettera sola, il testo dal vivo) e la posta della sessione */
-#info .how { font-style: normal; color: var(--dim); border: var(--bw-1) solid var(--dim); padding: 0 var(--sp-2); margin-left: var(--sp-4); }
+#info .how { font-style: normal; color: var(--dim); margin-left: var(--sp-2); cursor: help; } /* gli stessi segni e colori del pacco (UI-PARCEL-4) */
+#info .how.m { color: var(--green); } #info .how.d { color: var(--blue); } #info .how.e { color: var(--orange); }
 #info h4 { margin: var(--sp-8) 0 var(--sp-4); font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--acc); }
 #info pre.letter { margin: 0; padding: var(--sp-8); max-height: 30vh; overflow: auto; background: var(--black); color: var(--ink); font-family: 'VT', monospace; font-size: var(--fs-16); line-height: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
 #info .sub { margin-top: var(--sp-8); }
@@ -544,7 +545,8 @@ body.tiny .podlabel small { display: none; }
 #worldmap .wm-ptl, #worldmap .wm-popen, #worldmap .wm-pheavy {
   position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; border: var(--bw-2) solid var(--bg2); background: var(--bg);
 }
-#worldmap .wm-ptl canvas { cursor: pointer; } #worldmap .wm-ptl .wm-tip { word-break: normal; overflow-wrap: anywhere; }
+#worldmap .wm-ptl canvas { cursor: pointer; }
+#worldmap .wm-ptl > .pk-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #worldmap .wm-ptl .wm-tip { word-break: normal; overflow-wrap: anywhere; }
 #worldmap .wm-pside { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--sp-8); min-height: 0; min-width: 0; }
 #worldmap .wm-parcel.pk-empty .wm-pside, #worldmap .wm-parcel.pk-empty .pk-legend { display: none; }
 #worldmap .wm-parcel.pk-empty { grid-template-rows: minmax(0, 1fr); }
@@ -552,6 +554,7 @@ body.tiny .podlabel small { display: none; }
 #worldmap .pk-keys i, #worldmap .pk-r i, #worldmap .pk-3 i, #worldmap .pk-b i, #worldmap .pk-heavy i { display: inline-block; width: 8px; height: 8px; margin-right: var(--sp-4); }
 #worldmap .pk-keys .pk-lim { color: var(--red); } #worldmap .pk-keys .pk-cmp { color: var(--ink); }
 #worldmap .pk-keys .pk-lim::before { content: '- - '; } #worldmap .pk-keys .pk-cmp::before { content: '¦ '; }
+#worldmap .pk-keys .pk-chg::before { content: '▲ '; color: var(--ink); } #worldmap .pk-keys .pk-sel::before { content: '▯ '; color: var(--ink); }
 #worldmap .pk-keys .pk-pau { color: var(--dim); } #worldmap .pk-keys .pk-pau::before { content: '// '; color: var(--lav); }
 #worldmap .pk-how { margin: 0; padding: var(--sp-4) var(--sp-8) 0; color: var(--ink); line-height: 16px; }
 #worldmap .pk-body, #worldmap .pk-hbody { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-8); line-height: 16px; }
@@ -575,7 +578,10 @@ body.tiny .podlabel small { display: none; }
 #worldmap .pk-h { display: inline-block; min-width: 10px; margin-left: var(--sp-2); text-align: center; cursor: help; }
 #worldmap .pk-h.m { color: var(--green); } #worldmap .pk-h.d { color: var(--blue); } #worldmap .pk-h.e { color: var(--orange); }
 #worldmap .pk-live { margin-bottom: var(--sp-8); }
-#worldmap .pk-b { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto 40px auto; gap: var(--sp-4); align-items: center; padding: var(--sp-2) 0; }
+#worldmap .pk-b { display: grid; grid-template-columns: 12px minmax(0, 1fr) 64px 64px auto; gap: var(--sp-4); align-items: center; padding: var(--sp-2) 0; }
+#worldmap .pk-b .v { text-align: right; }
+#worldmap .pk-b.pk-bh { font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--dim); }
+#worldmap .pk-b.pk-bh .l { color: var(--dim); }
 #worldmap .pk-b.on { background: var(--bg2); }
 #worldmap .pk-b .l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 #worldmap .pk-b .t { text-align: right; color: var(--dim); }
@@ -591,6 +597,7 @@ body.tiny .podlabel small { display: none; }
 #worldmap .pk-heavy td { text-align: right; padding: var(--sp-2) 0; white-space: nowrap; }
 #worldmap .pk-heavy td.l { text-align: left; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 #worldmap .pk-heavy tbody tr { cursor: pointer; }
+#worldmap .pk-heavy tbody tr.off { cursor: default; color: var(--dim); } #worldmap .pk-heavy tbody tr.off td.l { color: var(--dim); }
 #worldmap .pk-heavy tbody tr:hover, #worldmap .pk-heavy tbody tr.on { background: var(--bg2); }
 #worldmap .pk-legend { margin: 0; color: var(--dim); line-height: 16px; }
 /* bolla del contesto e stella polare */
@@ -813,9 +820,9 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 @media (max-width: 1000px) { #worldmap .wm-axes label { flex: 1 1 100%; } }
 /* il pacco in una finestra stretta: il pacco aperto sopra i più pesanti */
 @media (max-width: 760px) { #worldmap .wm-pside { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); } }
-/* il pacco in una finestra bassa: i colori delle categorie si leggono nel pacco aperto, la frase dei segni scorre */
+/* il pacco in una finestra bassa: la legenda dei colori e la frase dei segni stanno in due righe che scorrono */
 @media (max-height: 640px) {
-  #worldmap .pk-keys { display: none; }
+  #worldmap .pk-keys { max-height: 36px; overflow-y: auto; gap: 0 var(--sp-8); padding: var(--sp-2) var(--sp-8); } /* 2.19.1: la legenda resta, in due righe che scorrono */
   #worldmap .pk-legend { max-height: 32px; overflow: auto; }
 }
 @media (max-width: 520px) { #bottega .hist .hrow { grid-template-columns: 1fr; } }
