@@ -27,6 +27,11 @@
 //   GET  /api/bottega/hints  {sid}  cosa direbbe il Nonno adesso: azioni in corso che corrispondono a una lezione
 //   GET  /api/embed          il motore del significato: fonte in uso, stato di ogni fonte, cache (vedi embed/)
 //   GET  /api/grounding      {sid, aid, replay}  mappa contro territorio: ricordi scaduti, modifiche alla cieca, percorsi inventati, affermazioni, sorprese
+//   GET  /api/parcel         {sid, aid, from, limit}  il pacco (2.19): le chiamate a Claude con i token per categoria, i più pesanti
+//   GET  /api/parcel/call    {sid, aid, n, text}  i blocchi di una chiamata; il testo solo con text=1, riletto ora dal transcript
+//   GET  /api/parcel/block   {sid, aid, i}  il testo di un blocco, riletto ora dal transcript
+//   GET  /api/mail           {sid}  le lettere tra gli agenti: compito, consumo, risposta, rapporto di compressione
+//   GET  /api/mail/letter    {sid, id, text}  una lettera; prompt e risposta solo con text=1
 //   GET  /api/hello          {n}  il saluto: la prova che questo è il Platypus dell'utente, e un numero per chiedere la sessione
 //   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
 //                            {ticket}  oppure per chi porta un biglietto: vale una volta, per 30 secondi
@@ -57,6 +62,8 @@ const i18n = require('../i18n');
 const { tr } = i18n;
 const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
+const { Parcels } = require('./parcel');
+const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
 const wsl = require('./wsl');
@@ -191,6 +198,40 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     state.extraClaude = [...extraWatchers.keys()];
   }
   const extraTimer = setInterval(() => scanExtraClaude().catch(() => {}), 120 * 1000);
+
+  // ---- il pacco (2.19): che cosa parte verso Claude a ogni chiamata e che cosa torna, dai transcript (src/core/parcel)
+  // Il transcript di una sessione: quello che un osservatore sta già leggendo, o quello con quel nome nella cartella
+  // la demo (C10): i suoi transcript finti nascono alla prima domanda, nella cartella dei dati, e spariscono con lei
+  const demoParcelDir = path.join(dataDir(), 'demo-parcel');
+  let demoParcels = null;
+  function demoParcel(sid) {
+    if (!demo.on) {
+      if (demoParcels) { for (const k of Object.keys(demoParcels)) parcels.forget(k); demoParcels = null; try { fs.rmSync(demoParcelDir, { recursive: true, force: true }); } catch {} }
+      return null;
+    }
+    if (!demoParcels) {
+      const sa = state.sessions.get(demo.ids.a), sd = state.sessions.get(demo.ids.d);
+      const subs = sd ? [...sd.subs.values()].filter(x => x.type === 'general-purpose').slice(0, 3).map(x => ({ id: x.id, type: x.type, desc: x.desc || x.description || '' })) : [];
+      try {
+        fs.rmSync(demoParcelDir, { recursive: true, force: true });
+        demoParcels = buildDemoParcels(demoParcelDir, { a: sa && { sid: sa.id, cwd: sa.cwd }, d: sd && { sid: sd.id, cwd: sd.cwd, subs } });
+      } catch { demoParcels = {}; }
+      for (const [k, v] of Object.entries(demoParcels)) parcels.register(k, v);
+    }
+    return demoParcels[sid] || null;
+  }
+  function locateSession(sid) {
+    const s = state.sessions.get(sid) || (replay && replay.state && replay.state.sessions.get(sid));
+    if (s && s.demo) return demoParcel(sid);
+    demoParcel(''); // la demo è finita: si toglie quello che aveva lasciato
+    const cwd = (s && s.cwd) || '';
+    for (const w of [watcher, ...extraWatchers.values(), ...coworkWatchers.values()]) {
+      for (const [p, rec] of w.files) if (rec.sessionId === sid && !rec.agentId && !rec.journal && !rec.runId) return { main: p, cwd };
+    }
+    const p = findSessionFile(base, sid);
+    return p ? { main: p, cwd } : null;
+  }
+  const parcels = new Parcels({ locate: locateSession, claudeHome: base || claudeDir(), subscription: () => state.settings.parcelBilling !== 'api' });
 
   // ---- permessi approvabili dall'ufficio: l'hook PermissionRequest resta in attesa della tua risposta
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
@@ -902,6 +943,18 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/api/settings') return json(res, 200, state.settings);
     if (url.pathname === '/api/store') return json(res, 200, storeInfo());
     if (url.pathname === '/api/cowork-scan') return json(res, 200, state.coworkScan || {});
+    if (url.pathname === '/api/parcel' || url.pathname === '/api/parcel/call' || url.pathname === '/api/parcel/block' || url.pathname === '/api/mail' || url.pathname === '/api/mail/letter') {
+      const q = url.searchParams, sid = q.get('sid') || '', aid = q.get('aid') || 'main', text = q.get('text') === '1';
+      let out = null;
+      try {
+        if (url.pathname === '/api/parcel') out = parcels.summary(sid, aid, { from: q.get('from'), limit: q.get('limit') });
+        else if (url.pathname === '/api/parcel/call') out = parcels.call(sid, aid, q.get('n'), { text });
+        else if (url.pathname === '/api/parcel/block') out = parcels.block(sid, aid, Number(q.get('i')));
+        else if (url.pathname === '/api/mail') out = parcels.mail(sid);
+        else out = parcels.letter(sid, q.get('id') || '', { text });
+      } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      return out ? json(res, 200, out) : json(res, 404, { ok: false, error: 'session' });
+    }
     if (url.pathname === '/api/agentmap') return json(res, 200, agentMap(url.searchParams));
     if (url.pathname === '/api/agentmind') return json(res, 200, agentMind(url.searchParams));
     if (url.pathname === '/api/embed') return json(res, 200, embedder.status());

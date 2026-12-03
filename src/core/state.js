@@ -94,6 +94,7 @@ const DEFAULT_SETTINGS = {
   claudeDirs: '',       // altre cartelle di configurazione di Claude Code (es. dentro WSL), separate da ;
   wslAllUsers: false,   // WSL: segui tutti gli utenti Linux, root compreso (di base solo quello predefinito; SEC-DATA-6)
   lang: 'auto',         // lingua: auto (quella del sistema), it, en
+  parcelBilling: 'subscription', // il pacco (2.19): con un abbonamento il costo è "equivalente" (prezzi dell'API), con l'API è speso
   energySaving: 'auto', // risparmio energetico dell'ufficio: auto (striscia mini o a batteria), on, off (2.16, docs/plans/2.16-energy-contract.md)
   // significato con gli embedding (vedi embed/): auto | ollama | onnx | tfidf; Ollama solo su loopback.
   // Di base automatico (deciso da Max il 2026-11-18, dopo che sei modelli di Ollama hanno battuto il TF-IDF con
@@ -227,6 +228,7 @@ class OfficeState extends EventEmitter {
         if (k === 'lang') { this.settings.lang = str === 'auto' || i18n.LANGS[str] ? str : 'auto'; continue; }
         // SEC-DATA-3: le cartelle da seguire stanno su questo computer (o dentro WSL): una cartella di rete non si salva
         if (k === 'coworkDirs' || k === 'claudeDirs') { this.settings[k] = cleanDirList(str); continue; }
+        if (k === 'parcelBilling') { this.settings.parcelBilling = str === 'api' ? 'api' : 'subscription'; continue; }
         if (k === 'energySaving') { this.settings.energySaving = ['auto', 'on', 'off'].includes(str) ? str : 'auto'; continue; }
         if (Object.values(feedback.FEATURES).includes(k)) { this.settings[k] = feedback.cleanMode(k, str); continue; }
         if (embedOpts.SETTINGS.includes(k)) { this.settings[k] = embedOpts.cleanSetting(k, str, this.settings[k]); continue; }
