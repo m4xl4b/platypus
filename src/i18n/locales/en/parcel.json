@@ -186,5 +186,6 @@
   "strumenti di Claude Code": "Claude Code's own tools",
   "sulla sessione: {t} token, {r} letti dalla cache, {w} scritti nella cache, {f} nuovi": "over the session: {t} tokens, {r} read from the cache, {w} written to the cache, {f} new",
   "Il prompt di sistema, a parte: {t} token per chiamata.": "The system prompt, apart: {t} tokens per call.",
-  "≡ esatto: il testo spedito davvero, dalla richiesta che il transcript registra (si vede aprendo una chiamata).": "≡ exact: the text really sent, from the request the transcript records (shown when you open a call)."
+  "≡ esatto: il testo spedito davvero, dalla richiesta che il transcript registra (si vede aprendo una chiamata).": "≡ exact: the text really sent, from the request the transcript records (shown when you open a call).",
+  "ritorno senza dettaglio": "return without detail"
 }

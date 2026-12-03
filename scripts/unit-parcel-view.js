@@ -178,6 +178,10 @@ function run(ok) {
   const none = P.mcpHtml({ mcp: null });
   ok(/Claude Code più vecchio/.test(none) && !/<table/.test(none), 'pacco, K6: senza i dati, la sezione dice che questo transcript non lo dice');
 
+  // ---- K8: il ritorno senza dettaglio (verde pieno) ha la sua voce nella legenda solo quando c'è
+  ok(A.hasPlainReturn([{ output: 500, out: {} }]) && A.hasPlainReturn([{ output: 500 }]) && !A.hasPlainReturn([{ output: 500, out: { text: 300, thinking: 200 } }]) && !A.hasPlainReturn([{ output: 0 }]) && !A.hasPlainReturn([]),
+    'pacco, K8: un ritorno misurato senza divisione si riconosce; uno diviso o vuoto no');
+
   // ---- in corso o no
   const d = { calls: c2, page: { from: 0, count: 20, total: 20 } }, lastT = c2[19].t;
   ok(A.isLive(d, {}, lastT + 2 * MIN) && !A.isLive(d, {}, lastT + 3 * 3600000) && !A.isLive(d, { replay: true }, lastT) &&

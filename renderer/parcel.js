@@ -197,6 +197,10 @@
     if (o.live && o.nowX != null) { const text = tr('adesso'); items.push({ x: o.nowX, w: wOf(text), pri: 6, align: 'right', i: n, t: 0, text, kind: 'now' }); }
     return placeLabels(items, x0, x1);
   }
+  // c'è un ritorno senza dettaglio (output misurato ma non diviso fra ragionamento, testo e strumenti)? Si disegna verde
+  // pieno, e allora la legenda lo nomina (K8)
+  const plainOut = c => (c.output || 0) > 0 && !OUTS.some(([k]) => ((c.out || {})[k] || 0) > 0);
+  const hasPlainReturn = calls => calls.some(plainOut);
   // la sessione è in corso? lo dice worldmap.js quando lo sa; altrimenti: non è una registrazione e l'ultima chiamata è recente
   function isLive(d, w, now = Date.now()) {
     if (w && w.replay) return false;
@@ -215,7 +219,7 @@
       <div class="wm-ptl"><div class="wm-cap pk-cap">${esc(tr('IL PACCO DI OGNI CHIAMATA'))} <span class="dim pk-who"></span></div>
         <p class="pk-how" title="${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}">${esc(tr('Come si legge: ogni barra è una chiamata a Claude, sopra quanto parte e sotto quanto torna; cresce con la conversazione e cade a ogni compattazione. Clic su una barra per aprirla.'))}</p>
         <canvas tabindex="0" aria-label="${esc(tr('Le chiamate a Claude, una barra ciascuna: frecce per scorrere, Fine per tornare all\'ultima'))}"></canvas><div class="wm-tip" hidden></div>
-        <div class="pk-keys">${keys}<span title="${esc(REST.help)}"><i data-bg="${REST.col}"></i>${esc(REST.name)}</span><span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span><span class="pk-chg">${esc(tr('parte fissa cambiata'))}</span><span class="pk-sel">${esc(tr('chiamata aperta'))}</span><span class="pk-out">${esc(tr('sotto, il ritorno: stessi colori, scala sua'))}</span></div></div>
+        <div class="pk-keys">${keys}<span title="${esc(REST.help)}"><i data-bg="${REST.col}"></i>${esc(REST.name)}</span><span class="pk-lim">${esc(tr('limite del contesto'))}</span><span class="pk-cmp">${esc(tr('compattazione'))}</span><span class="pk-pau">${esc(tr('pausa di oltre {n} min', { n: PAUSE_MS / 60000 }))}</span><span class="pk-chg">${esc(tr('parte fissa cambiata'))}</span><span class="pk-sel">${esc(tr('chiamata aperta'))}</span><span class="pk-out">${esc(tr('sotto, il ritorno: stessi colori, scala sua'))}</span><span class="pk-plain" hidden><i data-bg="${C.green}"></i>${esc(tr('ritorno senza dettaglio'))}</span></div></div>
       <div class="wm-pside">
         <div class="wm-popen"><div class="wm-cap">${esc(tr('PACCO APERTO'))} <span class="dim pk-which"></span></div><div class="pk-body"></div>
           <div class="pk-text" hidden><div class="pk-th"><span class="pk-tl"></span><button type="button" class="pk-tx">${esc(tr('CHIUDI'))}</button></div><pre></pre></div></div>
@@ -361,6 +365,8 @@
     const X = u => (padL + u) * z.k + z.x;
     const bwz = L.bw * z.k, wd = Math.max(1, bwz >= 4 ? bwz - 1 : bwz);
     P.bars = { calls, padL, L, z: { k: z.k, x: z.x }, x0: padL, x1: w - padR };
+    const kp = P.box.querySelector('.pk-plain'), plain = hasPlainReturn(calls);
+    if (kp && kp.hidden === plain) kp.hidden = !plain;
     // righe dei token
     const st = step(yMax, inH);
     ctx.strokeStyle = PAL.tint.raised; ctx.lineWidth = 1; ctx.fillStyle = C.lav; ctx.textAlign = 'right';
@@ -714,5 +720,5 @@
   // quello che cambia il disegno senza dati nuovi: il mouse, la chiamata aperta, i blocchi arrivati
   function sig() { return hoverSig() + '|' + P.sel + '|' + P.seq; }
 
-  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur, whenOf }, blockName, errText, whyText, mcpHtml, HOW };
+  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur, whenOf, hasPlainReturn }, blockName, errText, whyText, mcpHtml, HOW };
 })();
