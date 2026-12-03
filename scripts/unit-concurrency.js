@@ -203,13 +203,17 @@ async function run(ok) {
       const bot = new FileBottega(path.join(old, 'bottega'));
       bot.learn(proj, [{ kind: 'flaky-command', key: 'npm run e2e', sid: 's-vecchia', t: Date.now() - 3600000, agent: 'Claude', excerpt: 'FAIL e2e' }]);
       bot.stop();
-      const pC = 47990 + Math.floor(Math.random() * 9);
+      // una porta che non è mai quella dei due motori di prima (pA, pA + 30): con la stessa porta si riusava la loro
+      // sessione, che per questo motore non vale (401 a ogni richiesta), o si trovava la porta ancora occupata
+      const pC = pA + 20;
+      SESSIONS.delete(pC);
       const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: { ...env(pC), PLATYPUS_DATA_DIR: old }, stdio: ['ignore', 'pipe', 'pipe'] });
       kids.push(e);
       let costs = null, book = null, report = null;
       for (let i = 0; i < 60; i++) {
         await session(pC, old);
         const c = await get(pC, '/api/stats/costs?days=3');
+        if (c.status === 401) SESSIONS.delete(pC); // una sessione che non vale più si chiede di nuovo
         const day = c.json && c.json.find && c.json.find(x => x.day === today);
         if (day && day.projects['progetto.vecchio']) { costs = day; break; }
         await sleep(250);
