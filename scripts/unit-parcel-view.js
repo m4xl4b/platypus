@@ -157,6 +157,27 @@ function run(ok) {
   ok(/8,1%/.test(et) && /12 chiamate/.test(et) && !/NaN|object/.test(et) && P.errText({ samples: 0, before: null, after: null }) === '' && P.errText({}) === '',
     'pacco, legenda: la frase sull\'errore delle stime usa error.after e c\'è solo se ci sono campioni: ' + et);
 
+  // ---- K6: il segno esatto, i perché tradotti, la sezione MCP (solo numeri e nomi dei server)
+  ok(P.HOW && P.HOW.exact && P.HOW.exact.sign && P.HOW.exact.sign !== P.HOW.estimated.sign, 'pacco, K6: le righe "exact" hanno il loro segno, diverso da ~ stimato');
+  const codes = ['no-request', 'missing-base', 'missing-messages', 'missing-shape', 'too-big', 'qualcosa-di-nuovo'];
+  const whys = codes.map(P.whyText);
+  ok(whys.every((w, i) => w && !w.includes(codes[i]) && !/[a-z]+-[a-z]+/.test(w)) && new Set(whys).size === whys.length,
+    'pacco, K6: i perché di una chiamata non esatta sono frasi, mai il codice del motore: ' + whys.join(' | '));
+  // esc arriva con mount() (le prime righe): un riquadro finto basta per averla
+  const fakeMount = { esc: x => String(x).replace(/[&<>"']/g, '_'), justPanned: () => false, zoomOf: () => ({ k: 1, x: 0 }), where: () => ({}), fitCanvas: () => ({}), stats: () => {} };
+  try { P.mount({ innerHTML: '', querySelector: () => ({ addEventListener() {}, set onclick(v) {} }) }, fakeMount); } catch (e) { /* il riquadro finto non regge tutto: basta esc */ }
+  const mcp = { calls: 6, shapes: 1, how: 'estimated', system: { chars: 9000, tokens: 3000 }, groups: [
+    { key: 'built-in', server: null, tools: 7, chars: 7560, perCall: 2520, session: { tokens: 15120, read: 10080, write: 5040, fresh: 0, calls: 6 } },
+    { key: 'mcp:linear', server: 'linear', tools: 3, chars: 6480, perCall: 2160, session: { tokens: 12960, read: 8640, write: 4320, fresh: 0, calls: 6 } },
+    { key: 'mcp:github', server: 'github', tools: 6, chars: 12960, perCall: 4320, session: { tokens: 25920, read: 17280, write: 8640, fresh: 0, calls: 6 } }] };
+  let mh = '';
+  try { mh = P.mcpHtml({ mcp }); } catch (e) { mh = 'ERR ' + e.message; }
+  const rowsOrder = [...mh.matchAll(/<td class="l">([^<]+)<\/td>/g)].map(x => x[1]);
+  ok(rowsOrder.join() === 'github,linear,strumenti di Claude Code' && /4,3k/.test(mh) && /26k/.test(mh),
+    'pacco, K6: i server MCP dal più pesante per chiamata, gli strumenti nativi in fondo, per chiamata e sulla sessione: ' + rowsOrder.join(' | '));
+  const none = P.mcpHtml({ mcp: null });
+  ok(/Claude Code più vecchio/.test(none) && !/<table/.test(none), 'pacco, K6: senza i dati, la sezione dice che questo transcript non lo dice');
+
   // ---- in corso o no
   const d = { calls: c2, page: { from: 0, count: 20, total: 20 } }, lastT = c2[19].t;
   ok(A.isLive(d, {}, lastT + 2 * MIN) && !A.isLive(d, {}, lastT + 3 * 3600000) && !A.isLive(d, { replay: true }, lastT) &&

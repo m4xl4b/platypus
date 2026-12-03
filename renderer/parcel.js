@@ -34,7 +34,18 @@
     measured: { sign: '=', name: tr('misurato'), cls: 'm' },
     derived: { sign: 'Δ', name: tr('derivato'), cls: 'd' },
     estimated: { sign: '~', name: tr('stimato'), cls: 'e' },
+    // 2.19.1 (K5–K6): il testo spedito davvero, letto dalla richiesta registrata nel transcript
+    exact: { sign: '≡', name: tr('esatto: il testo spedito davvero; i token sono stimati dai caratteri e riportati al totale misurato'), cls: 'x' },
   };
+  // perché una chiamata non ha la divisione esatta: i codici del motore (wire.js) non arrivano mai a chi legge
+  const WHY = {
+    'no-request': tr('la richiesta di questa chiamata non è nel transcript'),
+    'missing-base': tr('una parte della richiesta sta in un file che non c\'è più'),
+    'missing-messages': tr('alcuni messaggi di questa richiesta non sono in nessun file qui'),
+    'missing-shape': tr('il prompt di sistema e gli strumenti di questa richiesta mancano'),
+    'too-big': tr('i file da cercare sono troppo grandi per leggerli adesso'),
+  };
+  const whyText = code => WHY[code] || tr('la richiesta esatta di questa chiamata non si ricostruisce');
 
   // C8: Claude Code e Cowork sul computer si leggono allo stesso modo (source: 'code' | 'cowork'); il resto non lascia file
   const UNSEEN = tr('La chat su claude.ai e le sessioni di Cowork nel cloud non lasciano file su questo computer: il loro pacco non si può vedere.');
@@ -264,7 +275,9 @@
     P.blocks = { key, list: null, err: false, loading: true };
     apiFetch(callQuery(n)).then(r => r.json()).then(d => {
       if (P.blocks.key !== key) return;
-      P.blocks = { key, list: d && d.ok && Array.isArray(d.blocks) ? d.blocks.slice().sort((a, b) => (b.tokens || 0) - (a.tokens || 0)) : null, err: !(d && d.ok), loading: false };
+      const good = !!(d && d.ok);
+      P.blocks = { key, list: good && Array.isArray(d.blocks) ? d.blocks.slice().sort((a, b) => (b.tokens || 0) - (a.tokens || 0)) : null, err: !good, loading: false,
+        call: good && d.call && d.call.n === n ? d.call : null, exact: good ? d.exact || null : null, why: good ? d.exactWhy || null : null };
       P.seq++;
     }).catch(() => { if (P.blocks.key === key) { P.blocks = { key, list: null, err: true, loading: false }; P.seq++; } });
   }
@@ -490,10 +503,12 @@
   // ---------------------------------------------------------------- il pacco aperto
   function drawOpen(d) {
     const body = P.box.querySelector('.pk-body'), which = P.box.querySelector('.pk-which');
-    const n = shownN(), c = d.calls.find(x => x.n === n);
-    if (!c) return;
+    const n = shownN(), c0 = d.calls.find(x => x.n === n);
+    if (!c0) return;
     wantBlocks(n);
-    const key = JSON.stringify(c) + '|' + P.blocks.key + '|' + (P.blocks.list ? P.blocks.list.length : P.blocks.err ? 'e' : 'l') + '|' + P.focus + '|' + P.sel + '|' + JSON.stringify(d.prices || {});
+    // aperta, la chiamata può avere la divisione esatta (K5): allora i numeri e i segni vengono da lì
+    const c = P.blocks.call || c0;
+    const key = JSON.stringify(c) + '|' + P.blocks.key + '|' + (P.blocks.list ? P.blocks.list.length : P.blocks.err ? 'e' : 'l') + '|' + P.focus + '|' + P.sel + '|' + JSON.stringify(d.prices || {}) + '|' + JSON.stringify(d.mcp || null) + '|' + JSON.stringify(P.blocks.call) + '|' + P.blocks.why;
     if (P.openKey === key) return;
     P.openKey = key;
     const wh = tr('chiamata {n}', { n: c.n }) + (c.t > 0 ? ' · ' + tr('risposta: {t}', { t: whenOf(c.t, spansDays(d)) }) : '') + (c.model ? ' · ' + c.model : '') + (P.sel == null ? ' · ' + tr('l\'ultima') : '');
@@ -504,6 +519,8 @@
     const seg = (v, col, t) => `<i data-w="${(v / Math.max(1, tot) * 100).toFixed(2)}%" data-bg="${col}" title="${esc(t)}"></i>`;
     let html = '';
     if (P.sel != null) html += `<button type="button" class="pk-live">${esc(tr('TORNA ALL\'ULTIMA'))}</button>`;
+    if (P.blocks.exact) html += `<p class="pk-x">${sign('exact')} ${esc(trn('Esatta: il testo spedito davvero, {n} messaggio, letto dalla richiesta nel transcript.', 'Esatta: il testo spedito davvero, {n} messaggi, letti dalla richiesta nel transcript.', P.blocks.exact.messages || 0))}</p>`;
+    else if (P.blocks.why) html += `<p class="dim">${sign('estimated')} ${esc(tr('Stimata come nella 2.19: {why}.', { why: whyText(P.blocks.why) }))}</p>`;
     if (c.compact) html += `<p class="pk-c">${esc(tr('Prima di questa chiamata il contesto è stato compattato: la storia è diventata un riassunto.'))}</p>`;
     const fx = ((d.fixed && d.fixed.changes) || []).find(x => x.n === c.n);
     if (fx) html += `<p class="pk-f">${esc(tr('Qui la parte fissa è cambiata di {d} token (un server MCP, la memoria o le skill).', { d: (fx.delta > 0 ? '+' : '') + tok(fx.delta) }))}</p>`;
@@ -530,6 +547,7 @@
       html += `<div class="gs"><div class="gt">${esc(pr.subscription ? tr('COSTO EQUIVALENTE') : tr('COSTO INDICATIVO'))} <b class="pk-n">${esc(money(c.cost))}</b>${sign('derived')}</div>` +
         `<p class="dim">${[priceDate(pr.date), pr.subscription ? esc(tr('con l\'abbonamento non è denaro speso: è quanto costerebbe con l\'API')) : ''].filter(Boolean).join(' · ')}</p></div>`;
     }
+    html += mcpHtml(d);
     // blocchi
     const bl = P.blocks;
     html += `<div class="gs"><div class="gt">${esc(tr('BLOCCHI'))} <span class="dim">${esc(tr('dal più grande'))}</span>${bl.list ? ' <span class="n">' + bl.list.length + '</span>' : ''}</div>`;
@@ -547,6 +565,24 @@
     applyDyn(body);
     const f = body.querySelector('.pk-b.on');
     if (f) f.scrollIntoView({ block: 'nearest' });
+  }
+
+  // quanto costano i server MCP (K6): gli strumenti di ogni server viaggiano in ogni chiamata, letti o scritti in cache.
+  // Dal riepilogo (summary.mcp): solo numeri e nomi dei server, mai le descrizioni degli strumenti
+  function mcpHtml(d) {
+    const m = d.mcp;
+    let h = `<div class="gs"><div class="gt">${esc(tr('QUANTO COSTANO I TUOI SERVER MCP'))}</div>`;
+    if (!m || !Array.isArray(m.groups) || !m.groups.length) return h + `<div class="dim">${esc(tr('Questo transcript non lo dice (Claude Code più vecchio, o la forma della richiesta sta in un altro file).'))}</div></div>`;
+    const g = m.groups.slice().sort((a, b) => (a.server ? 0 : 1) - (b.server ? 0 : 1) || (b.perCall || 0) - (a.perCall || 0)); // gli strumenti nativi in fondo
+    h += `<p class="dim">${esc(trn('Gli strumenti di ogni server partono in ogni chiamata: qui per chiamata e su {n} chiamata della sessione.', 'Gli strumenti di ogni server partono in ogni chiamata: qui per chiamata e su {n} chiamate della sessione.', m.calls || 0))}</p>`;
+    h += `<table class="pk-heavy pk-mcp"><thead><tr><th>${esc(tr('SERVER'))}</th><th>${esc(tr('STRUMENTI'))}</th><th>${esc(tr('PER CHIAMATA'))}</th><th>${esc(tr('SESSIONE'))}</th><th>${esc(tr('DALLA CACHE'))}</th></tr></thead><tbody>`;
+    h += g.map(x => {
+      const ss = x.session || {}, name = x.server || tr('strumenti di Claude Code');
+      const tip = tr('sulla sessione: {t} token, {r} letti dalla cache, {w} scritti nella cache, {f} nuovi', { t: tok(ss.tokens), r: tok(ss.read), w: tok(ss.write), f: tok(ss.fresh) });
+      return `<tr class="${x.server ? '' : 'off'}" title="${esc(tip)}"><td class="l">${esc(name)}</td><td>${esc(NF0.format(x.tools || 0))}</td><td>${num(x.perCall, 'estimated')}</td><td>${num(ss.tokens, 'estimated')}</td><td>${num(ss.read, 'estimated')}</td></tr>`;
+    }).join('') + '</tbody></table>';
+    if (m.system && m.system.tokens) h += `<p class="dim">${esc(tr('Il prompt di sistema, a parte: {t} token per chiamata.', { t: tok(m.system.tokens) }))}${sign('estimated')}</p>`;
+    return h + '</div>';
   }
 
   // ---------------------------------------------------------------- i più pesanti e di che cosa è fatto il pacco
@@ -612,6 +648,7 @@
     const p = P.box.querySelector('.pk-legend');
     const e = d.error || {};
     const txt = tr('= misurato: il numero che l\'API ha scritto nel transcript. Δ derivato: una differenza fra numeri misurati, come la parte fissa. ~ stimato: un totale misurato diviso fra i blocchi in base alla loro lunghezza.') +
+      (d.wire && d.wire.ready ? ' ' + tr('≡ esatto: il testo spedito davvero, dalla richiesta che il transcript registra (si vede aprendo una chiamata).') : '') +
       (errText(e) ? ' ' + errText(e) : '') +
       ' ' + UNSEEN;
     if (p._t !== txt) { p.textContent = txt; p._t = txt; }
@@ -677,5 +714,5 @@
   // quello che cambia il disegno senza dati nuovi: il mouse, la chiamata aperta, i blocchi arrivati
   function sig() { return hoverSig() + '|' + P.sel + '|' + P.seq; }
 
-  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur, whenOf }, blockName, errText, HOW };
+  window.PlatypusParcel = { mount, draw, sig, axis: { PAUSE_MS, pausesOf, layout, idxAt, placeLabels, timeTicks, isLive, dur, whenOf }, blockName, errText, whyText, mcpHtml, HOW };
 })();

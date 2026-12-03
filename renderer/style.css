@@ -577,6 +577,8 @@ body.tiny .podlabel small { display: none; }
 /* i tre segni: un simbolo e un colore */
 #worldmap .pk-h { display: inline-block; min-width: 10px; margin-left: var(--sp-2); text-align: center; cursor: help; }
 #worldmap .pk-h.m { color: var(--green); } #worldmap .pk-h.d { color: var(--blue); } #worldmap .pk-h.e { color: var(--orange); }
+#worldmap .pk-h.x { color: var(--ink); } #worldmap .pk-body p.pk-x { color: var(--ink); }
+#worldmap .pk-mcp tbody tr { cursor: help; }
 #worldmap .pk-live { margin-bottom: var(--sp-8); }
 #worldmap .pk-b { display: grid; grid-template-columns: 12px minmax(0, 1fr) 64px 64px auto; gap: var(--sp-4); align-items: center; padding: var(--sp-2) 0; }
 #worldmap .pk-b .v { text-align: right; }
