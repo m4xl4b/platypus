@@ -112,7 +112,7 @@ const COLLECTIONS = {
       cache: { read: 'number', write: 'number', fresh: 'number' },
       input: {
         fixed: 'number', memory: 'number', 'your-prompt': 'number', 'history-text': 'number', 'history-thinking': 'number',
-        'tool-calls': 'number', 'tool-results': 'number', reminders: 'number', 'hook-context': 'number', platypus: 'number', summary: 'number',
+        'tool-calls': 'number', 'tool-results': 'number', reminders: 'number', 'hook-context': 'number', platypus: 'number', 'agent-mail': 'number', summary: 'number',
       },
       tools: NUM,                                     // i risultati degli strumenti per strumento
       out: { thinking: 'number', text: 'number', 'tool-calls': 'number' },

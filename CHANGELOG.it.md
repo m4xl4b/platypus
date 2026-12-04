@@ -4,6 +4,15 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.2: le tue parole sono tue
+
+Dopo la 2.19.1, una sessione con un team di agenti mostrava il tuo prompt a circa il 30% di ogni pacco. Le parole non erano tue: i messaggi che i compagni mandano al capo arrivano come testo dell'utente, e Platypus li contava come tuo prompt. In quella sessione i tuoi prompt erano lo 0,1%.
+
+- **Una categoria nuova, i messaggi di altri agenti** (verde). I messaggi dei compagni (`<teammate-message>`), degli altri agenti (`<agent-message>`) e delle altre sessioni (`<cross-session-message>`) hanno il loro colore nelle barre, nel pacco aperto e nella legenda, anche quando arrivano come comando in coda mentre l'agente lavora.
+- **Il tuo prompt è solo quello che hai scritto.** Dove Claude Code dice da dove viene un messaggio (`origin`, nella 2.1.3xx), conta come tuo prompt solo un messaggio scritto o accettato da una persona; un messaggio di un altro agente va nella sua categoria, una notifica di sistema fra i promemoria. La divisione ricostruita e quella esatta (`≡`) lo leggono allo stesso modo.
+- **Verificato sulle sessioni vere di questo progetto** (solo numeri, niente tenuto): la sessione con il team passa dal 26% di "tuo prompt" allo 0,1%, con il 26% di messaggi di altri agenti; nelle altre il tuo prompt è ora fra lo 0 e il 3%.
+- **Attenzione:** lo storico già salvato tiene la divisione vecchia, quindi "Le tue parole nel pacco" del Libro resta alta per le sessioni passate finché non escono dai 180 giorni. Le prove dell'asse del tempo non dipendono più dal giorno in cui girano.
+
 ## 2.19.1: il pacco, reso chiaro
 
 Dopo la 2.19 il dente di sega era difficile da leggere, e gli orari delle chiamate non sembravano tornare con le sessioni sullo schermo. La 2.19.1 rende il pacco più chiaro, corregge due motivi per cui gli orari potevano sembrare sbagliati (una pagina vecchia di chiamate, orari senza data), e legge la richiesta come Claude Code la registra.

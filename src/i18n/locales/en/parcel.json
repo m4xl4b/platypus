@@ -25,6 +25,8 @@
   "testo aggiunto dagli hook, tranne quello di Platypus": "text added by hooks, except Platypus's",
   "contesto di Platypus": "Platypus context",
   "i messaggi che Platypus aggiunge con i suoi hook": "the messages Platypus adds with its hooks",
+  "messaggi di altri agenti": "messages from other agents",
+  "i messaggi dei compagni di un team, degli altri agenti e delle altre sessioni: non li hai scritti tu": "messages from teammates, other agents and other sessions: you did not write them",
   "il tuo prompt": "your prompt",
   "le tue parole": "your own words",
   "non attribuito": "unassigned",

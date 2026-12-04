@@ -513,6 +513,7 @@ function body(ok, tmp) {
     ok(T('<system-reminder>\nContents of /work/demo/CLAUDE.md:\n# rules</system-reminder>') === 'memory', 'filo: la memoria (CLAUDE.md)');
     ok(T('<system-reminder>\nThe date is today.</system-reminder>') === 'reminders' && T('Please fix it') === 'your-prompt', 'filo: promemoria e prompt');
     ok(T('<system-reminder>\nThe following skills are available for use</system-reminder>') === 'fixed', 'filo: gli elenchi (skill, strumenti differiti) nella parte fissa');
+    ok(T('Another Claude session sent a message:\n<teammate-message teammate_id="reader">\nDone.</teammate-message>') === 'agent-mail' && T('<system-reminder>\n<agent-message from="w">x</agent-message></system-reminder>') === 'agent-mail' && T('Please check how <teammate-message> is parsed') === 'your-prompt', 'filo: i messaggi di altri agenti (2.19.2), non un tag citato nel tuo prompt');
   }
 
   // ---------------------------------------------------------------- lettura grezza

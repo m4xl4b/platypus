@@ -203,7 +203,7 @@ function collector(file, { kind = 'own', budget = null, lines = false } = {}) {
         return;
       }
       if (lines && t === 'user' && o.message && (o.isCompactSummary || o.isMeta)) {
-        for (const b of blocksOf(o.message.content)) if (b && b.type === 'text') putCat(b.text, o.isCompactSummary ? 'summary' : C().PLATYPUS_SIG.test(b.text || '') ? 'platypus' : 'reminders');
+        for (const b of blocksOf(o.message.content)) if (b && b.type === 'text') putCat(b.text, o.isCompactSummary ? 'summary' : C().isAgentMail(b.text) ? 'agent-mail' : C().PLATYPUS_SIG.test(b.text || '') ? 'platypus' : 'reminders');
       }
       if (lines && (t === 'user' || t === 'assistant') && o.message && typeof o.message === 'object') {
         if (t === 'user') {
@@ -294,6 +294,7 @@ function attachCat(type, text) {
   let cat = c.ATTACH_CAT[type] || 'reminders';
   if ((cat === 'hook-context' || cat === 'reminders') && c.PLATYPUS_SIG.test(text || '')) cat = 'platypus';
   if (cat === 'your-prompt' && String(text || '').includes('<task-notification')) cat = 'reminders';
+  if ((cat === 'your-prompt' || cat === 'reminders') && c.isAgentMail(text)) cat = 'agent-mail';
   return cat;
 }
 const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
@@ -383,6 +384,7 @@ function sourcesFor(file, { forkParent = null, maxOther = MAX_SOURCES } = {}) {
 function wireTextCat(t) {
   const s = String(t || '').trimStart();
   if (SUMMARY_PREFIX.test(s)) return 'summary';
+  if (C().isAgentMail(s)) return 'agent-mail'; // il messaggio di un altro agente (2.19.2)
   const inner = s.replace(/^<system-reminder>\s*/, '');
   if (C().PLATYPUS_SIG.test(inner)) return 'platypus';
   if (MEMORY_SIG.test(inner.slice(0, 2000))) return 'memory';

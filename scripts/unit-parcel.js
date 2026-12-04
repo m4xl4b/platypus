@@ -115,6 +115,38 @@ function body(ok, tmp) {
   const c0 = A.calls[0];
   ok(c0.input.platypus > 0 && c0.input['hook-context'] === 0, 'contesto di Platypus: riconosciuto dalla firma, separato da quello degli altri hook');
   ok(A.calls.every(c => Math.abs(C.INPUT_CATS.reduce((x, k) => x + c.input[k], 0) - c.total) < 2), 'categorie: la somma di ogni chiamata è il totale misurato');
+
+  // ---------------------------------------------------------------- i messaggi di altri agenti (2.19.2)
+  console.log('pacco: i messaggi di altri agenti non sono il tuo prompt');
+  {
+    const m = new Synth({ truth: TRUTH, fixed: 9000 });
+    m.prompt('Start the team and follow the plan, please.').origin = { kind: 'human' };
+    let ids = m.call([{ text: 'Starting.' }, { tool: 'Agent', input: { name: 'reader', prompt: 'Read the plan' } }]);
+    m.results([{ id: ids[1], text: 'Spawned successfully.' }]);
+    // un compagno del team: senza origin, una riga prima del tag (come lo scrive Claude Code 2.1.3xx)
+    m.prompt('Another Claude session sent a message:\n<teammate-message teammate_id="reader">\n' + fake('en', 6000) + '\n</teammate-message>');
+    // un messaggio di un altro agente: riga meta con origin peer
+    const am = m.prompt('A message arrived:\n<agent-message from="worker">' + fake('en', 1500) + '</agent-message>');
+    am.isMeta = true; am.origin = { kind: 'peer' };
+    // un peer senza tag riconosciuto: conta per l'origin
+    m.prompt('Hello from another session, here is the status: ' + fake('en', 400)).origin = { kind: 'peer' };
+    // una notifica di sistema non meta, senza tag: è un promemoria
+    m.prompt('Background command finished with exit code 0.').origin = { kind: 'task-notification' };
+    // un messaggio arrivato mentre l'agente lavorava: un comando in coda
+    m.attach('queued_command', 'Another Claude session sent a message:\n<teammate-message teammate_id="checker">' + fake('en', 800) + '</teammate-message>');
+    m.call([{ text: 'Got the reports.' }]);
+    const f = write(path.join(tmp, 'claude', 'projects', '-work-mail'), m.sid + '.jsonl', m.lines);
+    const MS = C.scan(f), MA = C.analyse(MS);
+    const cats = MS.blocks.filter(b => !b.a && b.cat !== 'tool-results').map(b => b.cat);
+    ok(JSON.stringify(cats) === JSON.stringify(['your-prompt', 'agent-mail', 'agent-mail', 'agent-mail', 'reminders', 'agent-mail']), `messaggi di altri agenti: il compagno, l'agente, il peer e il comando in coda hanno la loro categoria; solo il messaggio human è il tuo prompt (${cats.join(', ')})`);
+    const last = MA.calls[MA.calls.length - 1];
+    ok(last.input['agent-mail'] > 10 * last.input['your-prompt'] && last.input['your-prompt'] > 0, `messaggi di altri agenti: nell'ultima chiamata ${Math.round(last.input['agent-mail'])} token di messaggi contro ${Math.round(last.input['your-prompt'])} del tuo prompt`);
+    ok(C.isAgentMail('<system-reminder>\n<cross-session-message from="x">hi</cross-session-message>') && C.isAgentMail('<system-reminder id="a1b2c3">\nThe following message arrived while you were working:\n<agent-message from="w">x</agent-message>') &&!C.isAgentMail('Please look at <teammate-message> handling in the parser') && !C.isAgentMail('Fix this:\nsee below\n<teammate-message>'), 'messaggi di altri agenti: il tag all\'inizio o dopo una sola riga, non citato in mezzo a un testo');
+    m.prompt('Another Claude session sent a message:\n<teammate-message teammate_id="x">pasted by me</teammate-message>').origin = { kind: 'human' };
+    m.call([{ text: 'ok' }]);
+    const HS = C.scan(write(path.join(tmp, 'claude', 'projects', '-work-mail'), m.sid + '-b.jsonl', m.lines));
+    ok(HS.blocks.filter(b => !b.a && b.cat !== 'tool-results').pop().cat === 'your-prompt', 'messaggi di altri agenti: un messaggio con origin human resta il tuo prompt anche se contiene il tag');
+  }
   ok(A.calls.every(c => Math.abs(c.split.thinking + c.split.text + c.split['tool-calls'] - c.u.out) < 1), 'output: pensiero, testo e chiamate sommano l\'output misurato');
   const big = C.blocksOf(S, A, compactAt - 1).map(i => S.blocks[i]);
   ok(big.some(b => b === S.blocks[lock]) && !C.blocksOf(S, A, compactAt).some(i => i === lock), 'blocchi di una chiamata: il lockfile c\'è prima della compattazione e non dopo');
