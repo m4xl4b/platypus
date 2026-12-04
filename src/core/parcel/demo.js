@@ -108,6 +108,10 @@ function sessionA(a, t0) {
     s.tick(gap(n++));
     s.team = delegate(s, fromLead(subs), subs, { cwd: a.cwd, lang: 'en', slow: true, text: 'Sending the work to the team.' });
     call([{ thinking: 200 }, { text: 'The team is done: the new session module is designed and the migration is planned.' }]);
+    // un messaggio di un compagno del team (2.19.2): arriva come testo dell'utente, ma non è il tuo prompt
+    s.prompt('Another Claude session sent a message:\n<teammate-message teammate_id="' + String(subs[0].id).slice(0, 40) + '">\n' + fake('en', 2600) + '\n</teammate-message>');
+    s.tick(gap(n++));
+    call([{ thinking: 120 }, { text: 'Noted the migration risks from the team.' }]);
   }
   s.prompt('Next: add a test for the logout everywhere flow.');
   ids = call([{ thinking: 200 }, { tool: 'Read', input: { file_path: a.cwd + '/test/logout.test.ts' } }]);

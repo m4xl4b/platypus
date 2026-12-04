@@ -12,7 +12,7 @@
 
   // le categorie dell'ingresso, dal basso verso l'alto della barra: in fondo quello che c'è sempre, in cima il tuo prompt
   // (giallo acceso: si vede quanto è sottile). Platypus ha il suo colore, separato dagli altri hook.
-  const CATS = ['fixed', 'memory', 'summary', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'your-prompt'];
+  const CATS = ['fixed', 'memory', 'summary', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'agent-mail', 'your-prompt'];
   const CAT = {
     fixed: { name: tr('parte fissa'), col: C.dgrey, help: tr('prompt di sistema, strumenti (anche MCP), elenchi di skill e agenti') },
     memory: { name: tr('memoria'), col: C.lav, help: tr('i file CLAUDE.md e le altre memorie: dimensione probabile') },
@@ -24,6 +24,7 @@
     reminders: { name: tr('promemoria di sistema'), col: C.brown, help: tr('promemoria e allegati aggiunti da Claude Code') },
     'hook-context': { name: tr('contesto degli hook'), col: C.orange, help: tr('testo aggiunto dagli hook, tranne quello di Platypus') },
     platypus: { name: tr('contesto di Platypus'), col: C.pink, help: tr('i messaggi che Platypus aggiunge con i suoi hook') },
+    'agent-mail': { name: tr('messaggi di altri agenti'), col: C.green, help: tr('i messaggi dei compagni di un team, degli altri agenti e delle altre sessioni: non li hai scritti tu') },
     'your-prompt': { name: tr('il tuo prompt'), col: C.yellow, help: tr('le tue parole') },
   };
   const REST = { name: tr('non attribuito'), col: PAL.tint.raised, help: tr('la parte del totale misurato che non si sa a chi dare') };

@@ -27,7 +27,7 @@ const tk = require('./tokens');
 const prices = require('./prices');
 const wireReq = require('./wire'); // (in scan, `wire` è la forma della richiesta)
 
-const INPUT_CATS = ['fixed', 'memory', 'your-prompt', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'summary'];
+const INPUT_CATS = ['fixed', 'memory', 'your-prompt', 'history-text', 'history-thinking', 'tool-calls', 'tool-results', 'reminders', 'hook-context', 'platypus', 'agent-mail', 'summary'];
 const OUT_CATS = ['thinking', 'text', 'tool-calls'];
 const IMAGE_TOKENS = 1500;    // un'immagine: non si sa la misura, si stima (≈ 1100×1100 px / 750)
 const BLOCK_OVERHEAD = 4;     // l'involucro di un blocco (tipo, id): pochi token, sempre
@@ -85,6 +85,30 @@ function userTextCat(t) {
   if (s.startsWith('<system-reminder>') || s.startsWith('[Request interrupted') || s.startsWith('<task-notification')) return 'reminders';
   if (/^Stop hook feedback|^[A-Za-z]+ hook (?:feedback|additional context)/i.test(s)) return 'hook-context';
   return 'your-prompt';
+}
+// i messaggi di altri agenti (2.19.2): un compagno di un team, un SendMessage, un'altra sessione. Arrivano come testo
+// dell'utente (quelli dei compagni senza `origin`, con una riga "Another Claude session…" prima del tag), ma non sono
+// parole di chi lavora: hanno una categoria loro. Un comando in coda arriva dentro <system-reminder id="…"> con una
+// riga che lo presenta
+const AGENT_MAIL_SIG = /^(?:<system-reminder(?:\s[^>\n]{0,200})?>\s*)?(?:[^\n<]{0,160}\n\s*)?<(?:teammate-message|agent-message|cross-session-message)\b/;
+const isAgentMail = t => AGENT_MAIL_SIG.test(String(t || '').trimStart());
+// da dove viene una riga user, quando Claude Code lo scrive (2.1.3xx: origin.kind 'human', 'peer', 'task-notification'…)
+const originOf = o => (o && o.origin && typeof o.origin === 'object' ? String(o.origin.kind || '') : '');
+// la categoria del testo di una riga user: le righe meta sono promemoria; dove la riga dice da dove viene, solo
+// `human` sono parole tue (un messaggio di un altro agente, `peer`, ha la sua categoria; il resto è un promemoria)
+function lineTextCat(o, t) {
+  const k = originOf(o);
+  if (o.isMeta) return isAgentMail(t) ? 'agent-mail' : PLATYPUS_SIG.test(t || '') ? 'platypus' : 'reminders';
+  if (k === 'human') return userTextCat(t);
+  if (isAgentMail(t)) return 'agent-mail';
+  const cat = userTextCat(t);
+  if (cat !== 'your-prompt' || !k) return cat;
+  return k === 'peer' ? 'agent-mail' : 'reminders';
+}
+function lineImageCat(o) {
+  const k = originOf(o);
+  if (o.isMeta && k !== 'human') return 'reminders';
+  return !k || k === 'human' ? 'your-prompt' : k === 'peer' ? 'agent-mail' : 'reminders';
 }
 
 // ---------------------------------------------------------------- prima passata: righe, blocchi, chiamate
@@ -215,6 +239,9 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false, own = 
       if ((cat === 'hook-context' || cat === 'reminders') && PLATYPUS_SIG.test(text)) cat = 'platypus';
       // un comando in coda che è la lettera di ritorno di un sottoagente: non sono parole di chi lavora
       if (cat === 'your-prompt' && text.includes('<task-notification')) cat = 'reminders';
+      // un comando in coda (o un promemoria) che è il messaggio di un altro agente
+      // (più blocchi resi: il messaggio può non essere il primo; il comando in coda lo dice da solo)
+      if ((cat === 'your-prompt' || cat === 'reminders') && (isAgentMail(text) || isAgentMail(typeof at.prompt === 'string' ? at.prompt : '') || (r && o.rendered.some(x => x && isAgentMail(typeof x.content === 'string' ? x.content : textOfContent(x.content)))))) cat = 'agent-mail';
       const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: String(at.type || 'attachment').slice(0, 40), chars: tk.charsOf(text), img: 0, call: -1, tokens: 0, how: 'estimated', r });
       if (bix >= 0) { rec.b.push(bix); noteOf(text, bix); }
       return;
@@ -229,7 +256,7 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false, own = 
       return;
     }
     if (typeof content === 'string') {
-      const cat = o.isMeta ? (PLATYPUS_SIG.test(content) ? 'platypus' : 'reminders') : userTextCat(content);
+      const cat = lineTextCat(o, content);
       const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: cat === 'your-prompt' ? 'prompt' : cat, chars: tk.charsOf(content), img: 0, call: -1, tokens: 0, how: 'estimated' });
       if (bix >= 0) { rec.b.push(bix); noteOf(content, bix); }
       return;
@@ -244,10 +271,10 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false, own = 
         const txt = textOfContent(bl.content);
         chars = tk.charsOf(txt); img = imagesIn(bl.content);
       } else if (bl.type === 'text') {
-        cat = o.isMeta ? (PLATYPUS_SIG.test(bl.text || '') ? 'platypus' : 'reminders') : userTextCat(bl.text);
+        cat = lineTextCat(o, bl.text);
         label = cat === 'your-prompt' ? 'prompt' : cat; chars = tk.charsOf(bl.text);
       } else if (bl.type === 'image' || bl.type === 'document') {
-        cat = o.isMeta ? 'reminders' : 'your-prompt'; label = bl.type; img = 1;
+        cat = lineImageCat(o); label = bl.type; img = 1;
       } else return;
       const bix = addBlock({ line: li, bi, cat, tool, label, chars, img, call: -1, tokens: 0, how: 'estimated' });
       if (bix < 0) return;
@@ -604,4 +631,4 @@ function textOf(file, S, bix) {
   return null;
 }
 
-module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT };
+module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT, isAgentMail };

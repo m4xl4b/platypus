@@ -29,7 +29,9 @@ function load() {
 
 // le chiamate finte: raffiche a 30 s, una pausa di 42 min, una di 4 min (sotto soglia), una chiamata senza orario
 const MIN = 60000;
-const T0 = new Date(2026, 11, 3, 9, 0, 0).getTime(); // ora locale: la prova non dipende dal fuso
+// oggi alle 9, ora locale: la prova non dipende dal fuso né dal giorno in cui gira (un orario di un altro giorno
+// porta la data, e le prove sugli orari senza data fallirebbero il giorno dopo)
+const T0 = (() => { const d = new Date(); d.setHours(9, 0, 0, 0); return d.getTime(); })();
 function calls(spec) {
   const out = []; let t = T0, n = 1;
   for (const s of spec) {

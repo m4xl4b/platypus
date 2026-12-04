@@ -4,6 +4,15 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.2: your words are yours
+
+After 2.19.1, a session run with an agent team showed your prompt at about 30% of every parcel. The words were not yours: the messages teammates send to the lead arrive as user text, and Platypus counted them as your prompt. On that session your own prompts were 0.1%.
+
+- **A new category, messages from other agents** (green). Messages from teammates (`<teammate-message>`), from other agents (`<agent-message>`) and from other sessions (`<cross-session-message>`) have their own colour in the bars, in the opened parcel and in the legend, also when they arrive as a queued command while the agent is working.
+- **Only what you typed is your prompt.** Where Claude Code says where a message comes from (`origin`, in 2.1.3xx), only a message typed or accepted by a person counts as your prompt; a message from another agent goes to its category, a system notification among the reminders. The rebuilt split and the exact one (`≡`) read it the same way.
+- **Checked on the real sessions of this project** (numbers only, nothing kept): the agent-team session goes from 26% "your prompt" to 0.1%, with 26% of messages from other agents; on the others your prompt is now 0–3%.
+- **Mind that** the history already saved keeps the old split, so the Book's "your words in the parcel" stays high for past sessions until they leave the 180-day window. The tests of the time axis no longer depend on the day they run.
+
 ## 2.19.1: the parcel, made clear
 
 After 2.19 the sawtooth was hard to read, and the times of the calls did not seem to match the sessions on screen. 2.19.1 makes the parcel clearer, fixes two reasons why the times could look wrong (an old page of calls, times without a date), and reads the request as Claude Code records it.
