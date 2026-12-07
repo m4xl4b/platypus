@@ -14,6 +14,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const core = (...p) => require(path.join(ROOT, 'src', 'core', ...p));
 const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), 'pl-sec-' + name + '-'));
+// i motori di prova ripartono sulla stessa porta: se il sistema non l'ha ancora lasciata si riprova (engine-start.js)
+const { startEngine } = require('./engine-start');
 
 // ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // motore: statistiche, lettura delle trascrizioni, espressioni regolari (SEC-FUZZ-*)
@@ -608,7 +610,7 @@ async function api(ok) {
     fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'it' }));
     // la porta: quella delle prove più uno quando è data (smoke-test usa quella), se no una libera scelta dal sistema
     const want = Number(process.env.PLATYPUS_TEST_PORT);
-    const start = () => startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+    const start = () => startEngine(p => startCore({ port: p, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }), want ? want + 1 : 0);
     // una richiesta come la fa un programma locale: nessun Origin; hdr: intestazioni in più
     const call = (port, p, method = 'GET', body, hdr = {}) => new Promise(resolve => {
       const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'Content-Type': 'application/json', ...hdr } }, res => {
@@ -628,9 +630,9 @@ async function api(ok) {
       '/api/fear', '/api/risks', '/api/stats/costs', '/api/stats/honors', '/api/report', '/api/archive', '/api/shell/events', '/events', '/api/non-esiste'];
     const POSTS = ['/api/approve', '/api/settings', '/api/feedback/hooks', '/api/bottega/claudemd', '/api/store', '/api/focus', '/api/resume', '/api/open-folder', '/api/bottega', '/api/bottega/learn',
       '/api/demo', '/api/cowork', '/api/cowork-scan', '/api/embed', '/api/replay', '/api/non-esiste'];
-    let engine = start();
+    let engine = null;
     try {
-      await engine.ready;
+      engine = await start();
       let port = engine.server.address().port;
       const sess = typeof engine.newSession === 'function' ? engine.newSession() : '';
       const S = { 'X-Platypus-Session': sess };
@@ -782,8 +784,7 @@ async function api(ok) {
       // ---- un altro avvio del motore (stessa cartella, stesso gettone): le sessioni di prima non valgono più
       engine.stop();
       await sleep(400);
-      engine = start();
-      await engine.ready;
+      engine = await start();
       port = engine.server.address().port;
       const old = await call(port, '/api/state', 'GET', undefined, S), oldEv = await call(port, '/events?s=' + sess);
       const fresh = typeof engine.newSession === 'function' ? engine.newSession() : '';
@@ -892,7 +893,7 @@ async function api(ok) {
     // senza PLATYPUS_TEST_PORT (in CI) la prima partenza prende una porta libera e le altre riusano quella: gli hook
     // scritti nel settings.json finto nominano la porta, e un motore su un'altra porta non li riconoscerebbe come suoi
     let enginePort = want ? want + 1 : 0;
-    const start = () => startCore({ port: enginePort, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
+    const start = () => startEngine(p => startCore({ port: p, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }), enginePort);
     const readS =() => JSON.parse(fs.readFileSync(setFile, 'utf8'));
     const cmds = s => Object.values(s.hooks || {}).flatMap(gs => gs.flatMap(g => g.hooks || [])).map(h => h.command || h.url || '');
     const ours = s => cmds(s).filter(c => c.includes('/platypus-hook'));
@@ -957,15 +958,13 @@ async function api(ok) {
       // ---- all'avvio il motore riscrive i suoi hook vecchi, una volta, con una copia di sicurezza; il resto non lo tocca.
       // Quelli di feedback solo se c'erano già, e solo per gli eventi che avevano
       fs.rmSync(setFile + '.platypus-backup', { force: true });
-      engine = start();
-      await engine.ready;
+      engine = await start();
       const port = engine.server.address().port;
       enginePort = port;
       engine.stop(); await sleep(400);
       fs.writeFileSync(setFile, JSON.stringify(oldSet(port), null, 2));
       const before = fs.readFileSync(setFile, 'utf8');
-      engine = start();
-      await engine.ready;
+      engine = await start();
       s = readS();
       const after = fs.readFileSync(setFile, 'utf8');
       const fbNow = ours(s).filter(c => c.endsWith('/feedback'));
@@ -978,16 +977,16 @@ async function api(ok) {
       const stamp = fs.readFileSync(setFile, 'utf8');
       const m1 = fs.statSync(setFile).mtimeMs;
       await sleep(30);
-      engine = start(); await engine.ready; engine.stop(); await sleep(400);
+      engine = await start(); engine.stop(); await sleep(400);
       const sameTwice = fs.readFileSync(setFile, 'utf8') === stamp && fs.statSync(setFile).mtimeMs === m1;
       const mine = JSON.stringify({ model: 'opus', hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mio' }] }] } }, null, 2);
       fs.writeFileSync(setFile, mine);
-      engine = start(); await engine.ready; engine.stop(); await sleep(400);
+      engine = await start(); engine.stop(); await sleep(400);
       const untouched = fs.readFileSync(setFile, 'utf8') === mine;
       // un altro Platypus (un'altra porta) con gli hook già nuovi: non sono di questo motore
       hooks.install({ port: 47998, base, dir: tmp });
       const foreign = fs.readFileSync(setFile, 'utf8');
-      engine = start(); await engine.ready;
+      engine = await start();
       ok(sameTwice && untouched && fs.readFileSync(setFile, 'utf8') === foreign, `SEC-HOOK-1: al secondo avvio non si riscrive niente; senza hook nostri non se ne installano; quelli di un'altra porta restano com'erano (${sameTwice} ${untouched})`);
 
       // ---- il motore: un hook in chiaro, o su TLS senza la chiave giusta, è rifiutato e non cambia lo stato
@@ -1079,8 +1078,7 @@ async function api(ok) {
     const want = Number(process.env.PLATYPUS_TEST_PORT);
     let engine = null;
     try {
-      engine = startCore({ port: want ? want + 1 : 0, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
-      await engine.ready;
+      engine = await startEngine(p => startCore({ port: p, base, includeCowork: false, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }), want ? want + 1 : 0);
       const port = engine.server.address().port;
       const sess = engine.newSession();
       // una richiesta con la sessione; di uno stream torna l'inizio, con close() per chiuderlo
