@@ -197,7 +197,7 @@ class Parcels {
   mcpOf(W) {
     const m = W.mcp();
     if (!m) return null;
-    return { calls: m.calls, shapes: m.shapes, how: 'estimated', cpt: m.cpt, system: m.system, groups: m.groups.map(g => ({ key: g.key, server: g.server, tools: g.tools, chars: g.chars, perCall: g.perCall, session: g.session })) };
+    return { calls: m.calls, shapes: m.shapes, how: 'estimated', cpt: m.cpt, system: m.system, groups: m.groups.map(g => ({ key: g.key, server: g.server, tools: g.tools, deferred: g.deferred || 0, chars: g.chars, perCall: g.perCall, session: g.session })) };
   }
   // i blocchi più pesanti per affitto (token × chiamate), con un'etichetta breve; su tutta la sessione.
   // n: la chiamata in cui il blocco entra; last: l'ultima in cui viaggia; open: la chiamata da aprire nella pagina
@@ -257,7 +257,10 @@ class Parcels {
     // exact: quanti messaggi sono partiti, i punti di cache (in token, dove cadono), il fattore che porta le stime dai
     // caratteri esatti al totale misurato; null se la chiamata non ha la sua richiesta completa
     const exact = x ? { messages: ex.messages, scale: +x.scale.toFixed(3), cacheKnown: ex.cacheKnown, cache: ex.cache ? ex.cache.map(b => ({ at: b.at, index: b.index, ttl: b.ttl, upTo: b.upTo == null ? null : r0(b.upTo * x.scale) })) : null, fixed: { system: r0(ex.fixed.system * x.scale), tools: r0(ex.fixed.tools * x.scale) } } : null;
-    return { ok: true, sid, aid: aid || 'main', call: this.row(c, ex), blocks, out, fixed: r0(A.fixed), memory: r0(A.memory), exact, exactWhy: why };
+    // la parte fissa aperta (2.19.6): solo per una chiamata esatta; titoli e nomi riletti ora dalla forma, mai nello storico
+    const prev = k > 0 ? A.calls[k - 1] : null;
+    const fd = x ? W.fixedDetail(c.id, ex, { prevId: prev ? prev.id : null, scale: x.scale, u: c.u, gapMs: prev && c.t && prev.t ? c.t - prev.t : null }) : null;
+    return { ok: true, sid, aid: aid || 'main', call: this.row(c, ex), blocks, out, fixed: r0(A.fixed), memory: r0(A.memory), exact, exactWhy: why, fixedDetail: fd ? roundDeep(fd) : null };
   }
 
   // il testo di un blocco solo (dal pannello: "apri")
@@ -374,6 +377,13 @@ function exactInput(c, ex) {
 }
 
 function clipText(s) { if (s == null) return null; s = String(s); return s.length > MAX_TEXT ? s.slice(0, MAX_TEXT) + '\n…' : s; }
+// i numeri con la virgola di un oggetto annidato, arrotondati all'unità (i token stimati della parte fissa aperta)
+function roundDeep(v) {
+  if (typeof v === 'number') return Number.isInteger(v) ? v : Math.round(v);
+  if (Array.isArray(v)) return v.map(roundDeep);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, roundDeep(x)]));
+  return v;
+}
 function roundObj(o, d) { const f = 10 ** d; return Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, Math.round((v || 0) * f) / f])); }
 
 module.exports = { Parcels };

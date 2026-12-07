@@ -59,6 +59,7 @@
     blocks: { key: '', list: null, err: false, loading: false },
     text: { key: '', loading: false }, seq: 0,
     drawSig: '', openKey: '', heavyKey: '', bars: null,
+    fx: new Set(), // le parti aperte della parte fissa (2.19.6): 'fx', 'fx:sys', 'fx:sys:1', 'fx:tools', 'fx:g:<gruppo>', 'fx:list', 'fx:chg'
   };
 
   // ---------------------------------------------------------------- numeri e segni
@@ -247,6 +248,8 @@
     box.querySelector('.pk-body').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-txt]');
       if (b) { openText(Number(b.dataset.txt)); return; }
+      const fx = ev.target.closest('[data-fx]');
+      if (fx) { const k = fx.dataset.fx; if (P.fx.has(k)) P.fx.delete(k); else P.fx.add(k); P.seq++; return; }
       if (ev.target.closest('button.pk-live')) select(null);
     });
     box.querySelector('.pk-hbody').addEventListener('click', ev => {
@@ -282,7 +285,8 @@
       if (P.blocks.key !== key) return;
       const good = !!(d && d.ok);
       P.blocks = { key, list: good && Array.isArray(d.blocks) ? d.blocks.slice().sort((a, b) => (b.tokens || 0) - (a.tokens || 0)) : null, err: !good, loading: false,
-        call: good && d.call && d.call.n === n ? d.call : null, exact: good ? d.exact || null : null, why: good ? d.exactWhy || null : null };
+        call: good && d.call && d.call.n === n ? d.call : null, exact: good ? d.exact || null : null, why: good ? d.exactWhy || null : null,
+        fd: good ? d.fixedDetail || null : null };
       P.seq++;
     }).catch(() => { if (P.blocks.key === key) { P.blocks = { key, list: null, err: true, loading: false }; P.seq++; } });
   }
@@ -507,6 +511,81 @@
     tip.style.top = Math.max(0, Math.min(h - 90, P.hover.y + 12)) + 'px';
   }
 
+  // ---------------------------------------------------------------- la parte fissa aperta (2.19.6)
+  // Dalla chiamata aperta (fixedDetail): prompt di sistema per blocco e sezione, strumenti per gruppo e uno per uno (i
+  // differiti a 0), elenchi spediti nei messaggi, e che cosa è cambiato rispetto alla chiamata prima. Titoli e nomi
+  // arrivano dal motore solo qui, letti ora dalla forma della richiesta
+  const kindName = k => (k === 'deferred_tools_delta' ? tr('nomi degli strumenti differiti') : k === 'listing' ? tr('elenco') : ATTACH_NAME[k] || k);
+  const fxToggle = (key, open) => `<button type="button" class="pk-fxt" data-fx="${esc(key)}" aria-expanded="${open}">${open ? '▾' : '▸'}</button>`;
+  const fxDelta = d => trn('{c} carattere', '{c} caratteri', Math.abs(d), { c: (d > 0 ? '+' : '−') + NF0.format(Math.abs(d)) });
+  function fixedHtml(fd, tot) {
+    const how = 'estimated';
+    const row = (depth, label, v, { key = null, note = '', cls = '', title = '' } = {}) => {
+      const open = key ? P.fx.has(key) : false;
+      return `<div class="pk-r sub fx${depth}${cls ? ' ' + cls : ''}"${title ? ` title="${esc(title)}"` : ''}><i></i><span class="l">${key ? fxToggle(key, open) : ''}${esc(label)}${note ? ` <span class="dim">${esc(note)}</span>` : ''}</span><span class="v">${num(v, how)}</span><span class="p">${esc(pct(v, tot))}</span></div>`;
+    };
+    let h = '';
+    // il prompt di sistema
+    const sy = fd.system || { blocks: [] };
+    h += row(1, tr('prompt di sistema'), sy.tokens, { key: 'fx:sys', note: trn('{n} blocco', '{n} blocchi', sy.blocks.length), title: tr('le istruzioni di Claude Code, in blocchi: viaggiano in ogni chiamata, quasi sempre lette dalla cache') });
+    if (P.fx.has('fx:sys')) for (const b of sy.blocks) {
+      const secs = b.sections || [], titled = secs.filter(x => x.title).length;
+      const bk = 'fx:sys:' + b.i;
+      h += row(2, tr('blocco {n}', { n: b.i + 1 }), b.tokens, { key: titled ? bk : null, note: titled ? trn('{n} sezione', '{n} sezioni', titled) : tr('senza titoli') });
+      if (titled && P.fx.has(bk)) for (const x of secs) h += row(Math.min(5, 3 + Math.max(0, (x.level || 1) - 1)), x.title || tr('senza titolo'), x.tokens, { cls: x.title ? '' : 'off' });
+    }
+    // gli strumenti
+    const tl = fd.tools || { groups: [] };
+    const nT = tl.groups.reduce((s, g) => s + g.tools.length, 0);
+    h += row(1, tr('strumenti'), tl.tokens, { key: 'fx:tools', note: trn('{n} strumento', '{n} strumenti', nT) + (tl.deferred ? ' · ' + trn('{n} differito', '{n} differiti', tl.deferred) : ''), title: tr('nome, descrizione e schema di ogni strumento: partono in ogni chiamata, prima di tutto il resto') });
+    if (P.fx.has('fx:tools')) for (const g of tl.groups) {
+      const gk = 'fx:g:' + g.key;
+      h += row(2, g.server || tr('strumenti di Claude Code'), g.tokens, { key: gk, note: trn('{n} strumento', '{n} strumenti', g.tools.length) + (g.deferred ? ' · ' + trn('{n} differito', '{n} differiti', g.deferred) : '') });
+      if (P.fx.has(gk)) for (const t of g.tools) h += row(3, t.name, t.tokens, { cls: t.deferred ? 'off' : '', note: t.deferred ? tr('differito: pesa solo quando si carica') : t.server ? tr('del server') : '' });
+    }
+    // gli elenchi, spediti come messaggi
+    const ls = fd.listings || [];
+    if (ls.length) {
+      const lt = ls.reduce((s, l) => s + l.tokens, 0);
+      h += row(1, tr('elenchi'), lt, { key: 'fx:list', note: trn('{n} tipo', '{n} tipi', ls.length), title: tr('skill, agenti, istruzioni dei server MCP, nomi degli strumenti differiti: partono come messaggi in testa alla conversazione') });
+      if (P.fx.has('fx:list')) for (const l of ls) h += row(2, kindName(l.kind), l.tokens, { note: l.pieces > 1 ? trn('{n} pezzo', '{n} pezzi', l.pieces) : '' });
+    }
+    if (!fd.sectionsKnown) h += `<p class="dim">${esc(tr('Le sezioni del prompt di sistema non si leggono: la forma della richiesta non c\'è più.'))}</p>`;
+    return h;
+  }
+  // il cambio della parte fissa rispetto alla chiamata prima, in parole
+  function fixedChangeHtml(fd) {
+    const ch = fd && fd.change;
+    if (!ch) return '';
+    const parts = [];
+    const tname = t => (t.server ? t.server + ' · ' : '') + t.name;
+    const c = ch.counts || {};
+    const addD = (ch.added || []).filter(t => t.deferred).length, addN = (c.added || 0) - addD;
+    if (addD) parts.push(trn('{n} strumento differito aggiunto', '{n} strumenti differiti aggiunti', addD));
+    if (addN > 0) parts.push(trn('{n} strumento aggiunto', '{n} strumenti aggiunti', addN));
+    if (c.removed) parts.push(trn('{n} strumento tolto', '{n} strumenti tolti', c.removed) + ((ch.removed || []).length ? ' (' + ch.removed.slice(0, 3).map(tname).join(', ') + (c.removed > 3 ? '…' : '') + ')' : ''));
+    if (c.resized) parts.push(trn('{n} strumento cambiato', '{n} strumenti cambiati', c.resized));
+    if ((ch.system || []).length) parts.push(trn('{n} blocco del prompt di sistema cambiato', '{n} blocchi del prompt di sistema cambiati', ch.system.length));
+    const what = parts.length ? parts.join(', ') : tr('nessuna differenza visibile (ordine o testo della stessa lunghezza)');
+    const ca = ch.cache || {};
+    const eff = ca.effect === 'appended' ? tr('La cache della parte fissa è rimasta valida.')
+      : ca.effect === 'rewritten' ? tr('La cache è stata riscritta: {w} token scritti.', { w: tok(ca.write) })
+      : ca.effect === 'expired' ? tr('Più di un\'ora dalla chiamata prima: la cache era scaduta comunque.') : '';
+    const open = P.fx.has('fx:chg');
+    let h = `<p class="pk-f">${fxToggle('fx:chg', open)}${esc(tr('Rispetto alla chiamata prima: {what}.', { what }))}${eff ? ' ' + esc(eff) : ''}</p>`;
+    if (open) {
+      const li = (sgn, t, extra = '') => `<div class="pk-r sub fx2${t.deferred ? ' off' : ''}"><i></i><span class="l">${esc(sgn + ' ' + tname(t))}${extra ? ` <span class="dim">${esc(extra)}</span>` : ''}</span><span class="v">${t.tokens == null ? '' : num(t.tokens, 'estimated')}</span><span class="p"></span></div>`;
+      for (const t of ch.added || []) h += li('+', t, t.deferred ? tr('differito') : '');
+      for (const t of ch.removed || []) h += li('−', t);
+      for (const t of ch.resized || []) h += li('±', { ...t, tokens: null }, fxDelta(t.delta));
+      for (const b of ch.system || []) {
+        h += li('±', { name: tr('blocco {n} del prompt di sistema', { n: b.i + 1 }), tokens: b.tokens }, fxDelta(b.delta));
+        for (const x of b.sections || []) h += li(x.added ? '+' : x.removed ? '−' : '±', { name: x.title || tr('senza titolo'), tokens: null }, fxDelta(x.delta)).replace('fx2', 'fx3');
+      }
+    }
+    return h;
+  }
+
   // ---------------------------------------------------------------- il pacco aperto
   function drawOpen(d) {
     const body = P.box.querySelector('.pk-body'), which = P.box.querySelector('.pk-which');
@@ -515,7 +594,7 @@
     wantBlocks(n);
     // aperta, la chiamata può avere la divisione esatta (K5): allora i numeri e i segni vengono da lì
     const c = P.blocks.call || c0;
-    const key = JSON.stringify(c) + '|' + P.blocks.key + '|' + (P.blocks.list ? P.blocks.list.length : P.blocks.err ? 'e' : 'l') + '|' + P.focus + '|' + P.sel + '|' + JSON.stringify(d.prices || {}) + '|' + JSON.stringify(d.mcp || null) + '|' + JSON.stringify(P.blocks.call) + '|' + P.blocks.why;
+    const key = JSON.stringify(c) + '|' + P.blocks.key + '|' + (P.blocks.list ? P.blocks.list.length : P.blocks.err ? 'e' : 'l') + '|' + P.focus + '|' + P.sel + '|' + JSON.stringify(d.prices || {}) + '|' + JSON.stringify(d.mcp || null) + '|' + JSON.stringify(P.blocks.call) + '|' + P.blocks.why + '|' + [...P.fx].join(',') + '|' + (P.blocks.fd ? P.blocks.fd.shapeHash : '');
     if (P.openKey === key) return;
     P.openKey = key;
     const wh = tr('chiamata {n}', { n: c.n }) + (c.t > 0 ? ' · ' + tr('risposta: {t}', { t: whenOf(c.t, spansDays(d)) }) : '') + (c.model ? ' · ' + c.model : '') + (P.sel == null ? ' · ' + tr('l\'ultima') : '');
@@ -530,11 +609,15 @@
     else if (P.blocks.why) html += `<p class="dim">${sign('estimated')} ${esc(tr('Stimata come nella 2.19: {why}.', { why: whyText(P.blocks.why) }))}</p>`;
     if (c.compact) html += `<p class="pk-c">${esc(tr('Prima di questa chiamata il contesto è stato compattato: la storia è diventata un riassunto.'))}</p>`;
     const fx = ((d.fixed && d.fixed.changes) || []).find(x => x.n === c.n);
-    if (fx) html += `<p class="pk-f">${esc(tr('Qui la parte fissa è cambiata di {d} token (un server MCP, la memoria o le skill).', { d: (fx.delta > 0 ? '+' : '') + tok(fx.delta) }))}</p>`;
+    const fxw = fixedChangeHtml(P.blocks.fd);
+    if (fxw) html += fxw;
+    else if (fx) html += `<p class="pk-f">${esc(tr('Qui la parte fissa è cambiata di {d} token (un server MCP, la memoria o le skill).', { d: (fx.delta > 0 ? '+' : '') + tok(fx.delta) }))}</p>`;
     // ingresso
     html += `<div class="gs"><div class="gt">${esc(tr('SPEDITO'))} ${numT(tot, 'measured')}</div><div class="pk-bar">${rows.map(([, ct, v]) => seg(v, ct.col, ct.name)).join('')}</div>`;
     html += rows.map(([k, ct, v, how]) => {
-      let r = `<div class="pk-r${k === 'your-prompt' ? ' you' : ''}" title="${esc(ct.help)}"><i data-bg="${ct.col}"></i><span class="l">${esc(ct.name)}</span><span class="v">${num(v, how)}</span><span class="p">${esc(pct(v, tot))}</span></div>`;
+      const fxBtn = k === 'fixed' && P.blocks.fd ? `<button type="button" class="pk-fxt" data-fx="fx" aria-expanded="${P.fx.has('fx')}" title="${esc(tr('Apri la parte fissa: prompt di sistema, strumenti, elenchi'))}">${P.fx.has('fx') ? '▾' : '▸'}</button>` : '';
+      let r = `<div class="pk-r${k === 'your-prompt' ? ' you' : ''}${fxBtn ? ' fx' : ''}" title="${esc(ct.help)}"><i data-bg="${ct.col}"></i><span class="l">${fxBtn}${esc(ct.name)}</span><span class="v">${num(v, how)}</span><span class="p">${esc(pct(v, tot))}</span></div>`;
+      if (k === 'fixed' && P.blocks.fd && P.fx.has('fx')) r += fixedHtml(P.blocks.fd, tot);
       if (k === 'tool-results' && c.tools) r += Object.entries(c.tools).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([tl, tv]) =>
         `<div class="pk-r sub"><i></i><span class="l">${esc(tl)}</span><span class="v">${num(tv, how)}</span><span class="p">${esc(pct(tv, tot))}</span></div>`).join('');
       return r;

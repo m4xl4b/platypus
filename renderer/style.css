@@ -572,6 +572,14 @@ body.tiny .podlabel small { display: none; }
 #worldmap .pk-r .p { text-align: right; color: var(--dim); }
 #worldmap .pk-r.you .l, #worldmap .pk-r.you .p { color: var(--yellow); }
 #worldmap .pk-r.sub { color: var(--dim); } #worldmap .pk-r.sub .l { padding-left: var(--sp-8); }
+/* la parte fissa aperta (2.19.6): un triangolo per aprire, un rientro per livello, i differiti spenti */
+#worldmap .pk-fxt { display: inline-block; min-width: 12px; min-height: 0; height: auto; margin-right: var(--sp-4); padding: 0; border: 0; background: none; box-shadow: none; text-transform: none; color: var(--green); font: inherit; line-height: inherit; cursor: pointer; }
+#worldmap .pk-fxt:focus-visible { outline: var(--bw-2) solid var(--yellow); }
+#worldmap .pk-r.sub.fx1 .l { padding-left: var(--sp-8); } #worldmap .pk-r.sub.fx2 .l { padding-left: calc(var(--sp-8) * 2); }
+#worldmap .pk-r.sub.fx3 .l { padding-left: calc(var(--sp-8) * 3); } #worldmap .pk-r.sub.fx4 .l { padding-left: calc(var(--sp-8) * 4); }
+#worldmap .pk-r.sub.fx5 .l { padding-left: calc(var(--sp-8) * 5); }
+#worldmap .pk-r.sub.fx1 { color: var(--lgrey); } #worldmap .pk-r.sub.off { opacity: 0.6; }
+#worldmap .pk-body p.pk-f .pk-fxt { color: var(--lav); }
 #worldmap .pk-3 { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-16); }
 #worldmap .pk-n { color: var(--ink); font-weight: normal; }
 /* i tre segni: un simbolo e un colore */

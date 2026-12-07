@@ -150,13 +150,14 @@ function sig(v, d = 0) {
 // lines: anche gli hash dei messaggi del transcript (righe user; righe assistant unite per message.id), con le loro
 // posizioni: { role, parts: [[offset, byte], …] }. Il testo serve solo per l'hash, non si tiene
 function collector(file, { kind = 'own', budget = null, lines = false } = {}) {
-  const ix = { file, kind, blobs: new Map(), msgs: new Map(), cats: new Map(), reqs: new Map(), shapes: new Map(), order: [], fork: null, types: {}, byCall: new Map(), calls: [], truncated: false };
+  const ix = { file, kind, blobs: new Map(), msgs: new Map(), cats: new Map(), kinds: new Map(), reqs: new Map(), shapes: new Map(), order: [], fork: null, types: {}, byCall: new Map(), calls: [], truncated: false };
   let cur = null; // l'assistant in corso: { id, parts, blocks } (blocks null dopo done: si rileggono dalle parti)
   // le righe user di fila fra due assistant, unite in un messaggio solo (gli allegati restano fuori): confermato sulle
   // sessioni vere, spiega tutti gli hash che non sono un blob né una riga sola. Ogni prefisso di 2+ righe ha il suo hash,
   // da un solo sha256 che cresce con la corsa (lineare, non quadratico; il testo non si tiene), fino a MAX_RUN righe
   let urun = null; // { parts, h: lo sha256 di '{"content":[' + i blocchi finora, n: i blocchi }
-  const putCat = (text, cat) => { for (const [, f] of fpsOf(text)) if (!ix.cats.has(f) && room()) { ix.cats.set(f, cat); take(); } };
+  // kind: il tipo dell'allegato (skill_listing, environment…), per la parte fissa aperta (2.19.6)
+  const putCat = (text, cat, kind = null) => { for (const [, f] of fpsOf(text)) if (!ix.cats.has(f) && room()) { ix.cats.set(f, cat); if (kind) ix.kinds.set(f, kind); take(); } };
   const putHash = (role, h, parts) => { if (!room()) return; if (!ix.msgs.has(h)) { ix.msgs.set(h, { role, parts: parts.slice(0, 2000) }); take(); } };
   const putMsg = (role, content, parts) => putHash(role, msgHash(role, content), parts);
   const endAsst = () => { if (cur && cur.blocks) putMsg('assistant', cur.blocks, cur.parts); cur = null; };
@@ -199,7 +200,7 @@ function collector(file, { kind = 'own', budget = null, lines = false } = {}) {
       if (lines && t === 'attachment' && Array.isArray(o.rendered)) {
         const at = o.attachment && typeof o.attachment === 'object' ? String(o.attachment.type || '') : '';
         const texts = o.rendered.map(x => (x && typeof x.content === 'string' ? x.content : textOfContent(x && x.content)));
-        for (const tx of [...texts, texts.join('\n')]) putCat(tx, attachCat(at, tx));
+        for (const tx of [...texts, texts.join('\n')]) putCat(tx, attachCat(at, tx), at.slice(0, 60) || null);
         return;
       }
       if (lines && t === 'user' && o.message && (o.isCompactSummary || o.isMeta)) {
@@ -406,7 +407,8 @@ function safeJson(v) { try { return JSON.stringify(v ?? '') || ''; } catch { ret
 // il riassunto numerico di un messaggio: per blocco la categoria (provvisoria per i risultati: lo strumento si sa solo
 // dentro la richiesta), i caratteri per tipo, le immagini, gli id per collegare chiamate e risultati. Niente testo.
 // catOf(impronta) → categoria: per i testi che il transcript sa classificare (allegati, righe meta, riassunto)
-function summarise(message, catOf = null) {
+// kindOf(impronta) → il tipo dell'allegato, se l'impronta è di un allegato
+function summarise(message, catOf = null, kindOf = null) {
   if (!message || typeof message !== 'object') return null;
   const role = message.role === 'assistant' ? 'assistant' : 'user';
   const content = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : Array.isArray(message.content) ? message.content : [];
@@ -423,13 +425,55 @@ function summarise(message, catOf = null) {
       const imgs = Array.isArray(bl.content) ? bl.content.filter(x => x && (x.type === 'image' || x.type === 'document')).length : 0;
       blocks.push({ cat: 'tool-results', chars: tk.charsOf(textOfContent(bl.content)), img: imgs, tuid: str(bl.tool_use_id) });
     } else if (bl.type === 'text') {
-      let cat = null, by = null;
-      if (catOf) for (const [k, f] of fpsOf(bl.text)) { const c = catOf(f); if (c) { cat = c; by = k; break; } }
-      blocks.push({ cat: cat || wireTextCat(bl.text), chars: tk.charsOf(bl.text), ...(by ? { by } : {}) });
+      // più allegati in un testo solo (il primo messaggio di sistema della richiesta, 2.19.6): un pezzo per allegato
+      const parts = catOf ? splitBundle(bl.text, catOf, kindOf) : null;
+      if (parts) { blocks.push(...parts); continue; }
+      let cat = null, by = null, kind = null;
+      if (catOf) for (const [k, f] of fpsOf(bl.text)) { const c = catOf(f); if (c) { cat = c; by = k; kind = kindOf ? kindOf(f) : null; break; } }
+      blocks.push({ cat: cat || wireTextCat(bl.text), chars: tk.charsOf(bl.text), ...(by ? { by } : {}), ...(kind ? { kind } : {}) });
     }
     else if (bl.type === 'image' || bl.type === 'document') blocks.push({ cat: 'your-prompt', chars: {}, img: 1 });
   }
   return { role, blocks };
+}
+
+// Claude Code 2.1.3xx manda gli allegati di sistema (ambiente, modello, elenchi di strumenti differiti, agenti, istruzioni
+// MCP, skill, auto mode, data…) in un messaggio solo, uniti da una riga vuota e senza <system-reminder> (2.19.6, sulle
+// sessioni vere). Il testo si taglia dove, dopo una riga vuota, comincia un allegato noto: l'impronta della testa
+// (o, per l'ultimo pezzo corto, quella intera). Ogni pezzo prende la categoria e il tipo del suo allegato; quello che
+// non si riconosce resta con il pezzo prima. null se non si trova almeno un taglio (vale la classificazione di prima)
+const BUNDLE_MIN = 200;   // caratteri: sotto, un testo è un allegato solo
+const BUNDLE_SCAN = 4000; // righe vuote provate al massimo per testo
+function splitBundle(text, catOf, kindOf = null) {
+  const t = String(text || '');
+  if (t.length < BUNDLE_MIN || t.indexOf('\n\n') < 0) return null;
+  // la categoria e il tipo di un allegato che comincia in p (e, per l'ultimo pezzo, finisce con il testo)
+  const at = p => {
+    const s = normText(t.slice(p, p + 200));
+    if (s.length < 16) return null;
+    const keys = [];
+    if (t.length - p > 80 && s.length > 64) keys.push(fpOf('H' + s.slice(0, 64)));
+    else keys.push(fpOf('F' + normText(t.slice(p))));
+    for (const f of keys) { const c = catOf(f); if (c) return { cat: c, kind: kindOf ? kindOf(f) : null }; }
+    return null;
+  };
+  const cuts = [];
+  let tries = 0;
+  for (let i = t.indexOf('\n\n'); i >= 0 && tries < BUNDLE_SCAN; i = t.indexOf('\n\n', i + 2), tries++) {
+    let p = i + 2;
+    while (p < t.length && t[p] === '\n') p++;
+    if (p >= t.length) break;
+    if (cuts.length && cuts[cuts.length - 1].p === p) continue;
+    const m = at(p);
+    if (m) cuts.push({ p, ...m });
+  }
+  if (!cuts.length) return null;
+  const first = at(0);
+  const pieces = [{ p: 0, ...(first || { cat: null, kind: null }) }, ...cuts];
+  return pieces.map((x, j) => {
+    const piece = t.slice(x.p, j + 1 < pieces.length ? pieces[j + 1].p : t.length);
+    return { cat: x.cat || wireTextCat(piece), chars: tk.charsOf(piece), ...(x.cat ? { by: 'split' } : {}), ...(x.kind ? { kind: x.kind } : {}) };
+  });
 }
 
 // i punti di cache di una richiesta, in forma normale [{ at: 'tools'|'system'|'messages', index, block, ttl }].
@@ -483,21 +527,98 @@ function breakpointsOf(cc, hashes = []) {
 }
 
 // ---------------------------------------------------------------- gli strumenti per server (K6)
-// tools: [{ name, chars }] → per gruppo (i nativi insieme, poi un gruppo per server MCP), caratteri e token stimati
+// tools: [{ name, chars, deferred? }] → per gruppo (i nativi insieme, poi un gruppo per server MCP), caratteri e token
+// stimati. Gli strumenti differiti contano fra gli strumenti del gruppo (deferred) ma non nei caratteri né nei token (2.19.6)
 function groupTools(tools, { cpt = FIXED_CPT } = {}) {
   const groups = new Map();
   let chars = 0;
   for (const t of tools || []) {
     const m = /^mcp__(.+?)__(.+)$/.exec(String(t.name || ''));
     const key = m ? 'mcp:' + m[1].slice(0, 60) : 'built-in';
-    const g = groups.get(key) || { key, server: m ? m[1].slice(0, 60) : null, tools: 0, chars: 0, tokens: 0 };
-    g.tools++; g.chars += t.chars || 0; chars += t.chars || 0;
+    const g = groups.get(key) || { key, server: m ? m[1].slice(0, 60) : null, tools: 0, chars: 0, tokens: 0, deferred: 0, deferredChars: 0 };
+    g.tools++;
+    if (t.deferred) { g.deferred++; g.deferredChars += t.chars || 0; } else { g.chars += t.chars || 0; chars += t.chars || 0; }
     groups.set(key, g);
   }
   const list = [...groups.values()];
   for (const g of list) g.tokens = Math.round(g.chars / cpt);
   list.sort((a, b) => (a.server === null) - (b.server === null) || b.chars - a.chars);
   return { groups: list, chars, tokens: Math.round(chars / cpt) };
+}
+
+// ---------------------------------------------------------------- la parte fissa aperta (2.19.6)
+const CACHE_TTL_MS = 60 * 60 * 1000; // la cache del prompt di sistema dura un'ora (cacheControl, ttl 1h)
+// un titolo di sezione: una riga markdown con lettere, cifre e punteggiatura semplice (mai percorsi, indirizzi, codice)
+const TITLE = /^(#{1,3}) ([\p{L}\p{N} &()'’.,:!?-]{1,80})$/u;
+const MAX_SECTIONS = 80;
+// le sezioni di un blocco del prompt di sistema: [{ title (null prima del primo titolo), level, chars }]; i titoli dentro
+// un blocco di codice (```) non contano. I caratteri delle sezioni sommano a quelli del blocco
+function sectionsOf(text) {
+  const out = [];
+  let cur = { title: null, level: 0, chars: 0 }, fence = false;
+  const lines = String(text || '').split('\n');
+  lines.forEach((line, i) => {
+    const n = line.length + (i < lines.length - 1 ? 1 : 0);
+    if (/^\s*```/.test(line)) fence = !fence;
+    const m = !fence && out.length < MAX_SECTIONS ? TITLE.exec(line.replace(/\r$/, '')) : null;
+    if (m) {
+      if (cur.chars || cur.title) out.push(cur);
+      cur = { title: m[2].trim(), level: m[1].length, chars: 0 };
+    }
+    cur.chars += n;
+  });
+  if (cur.chars || cur.title) out.push(cur);
+  return out;
+}
+// gli strumenti di una forma per gruppo, uno per uno (dal più pesante): nativi, un gruppo per server MCP; i differiti
+// in fondo con 0 token. tok(caratteri) → token
+function toolGroups(tools, tok) {
+  const groups = new Map();
+  for (const t of tools || []) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(String(t.name || ''));
+    const key = m ? 'mcp:' + m[1].slice(0, 60) : 'built-in';
+    const g = groups.get(key) || { key, server: m ? m[1].slice(0, 60) : null, chars: 0, tokens: 0, deferred: 0, deferredChars: 0, tools: [] };
+    const tokens = t.deferred ? 0 : tok(t.chars);
+    g.tools.push({ name: m ? m[2].slice(0, 120) : t.name, chars: t.chars, tokens, ...(t.deferred ? { deferred: true } : {}), ...(t.server ? { server: true } : {}) });
+    if (t.deferred) { g.deferred++; g.deferredChars += t.chars; } else { g.chars += t.chars; g.tokens += tokens; }
+    groups.set(key, g);
+  }
+  const list = [...groups.values()];
+  for (const g of list) g.tools.sort((a, b) => (a.deferred ? 1 : 0) - (b.deferred ? 1 : 0) || b.chars - a.chars);
+  list.sort((a, b) => b.tokens - a.tokens || b.deferredChars - a.deferredChars);
+  const sum = k => list.reduce((s, g) => s + g[k], 0);
+  return { groups: list, chars: sum('chars'), tokens: sum('tokens'), deferred: sum('deferred'), deferredChars: sum('deferredChars') };
+}
+// che cosa cambia da una forma all'altra: strumenti aggiunti, tolti, cambiati (caratteri), blocchi del prompt di
+// sistema cambiati e, se si conoscono le sezioni, le sezioni cambiate per titolo. pd, nd: le sezioni (shapeDetail) o null
+const MAX_DIFF = 50;
+function shapeDiff(ps, ns, pd, nd, tok) {
+  const short = n => { const m = /^mcp__(.+?)__(.+)$/.exec(n); return m ? { name: m[2].slice(0, 120), server: m[1].slice(0, 60) } : { name: n, server: null }; };
+  const one = t => ({ ...short(t.name), chars: t.chars, tokens: t.deferred ? 0 : tok(t.chars), ...(t.deferred ? { deferred: true } : {}) });
+  const pm = new Map(ps.tools.map(t => [t.name, t])), nm = new Map(ns.tools.map(t => [t.name, t]));
+  const added = ns.tools.filter(t => !pm.has(t.name)), removed = ps.tools.filter(t => !nm.has(t.name));
+  const resized = ns.tools.filter(t => pm.has(t.name) && (pm.get(t.name).chars !== t.chars || !!pm.get(t.name).deferred !== !!t.deferred));
+  const system = [];
+  const nb = Math.max(ps.blocks.length, ns.blocks.length);
+  for (let i = 0; i < nb; i++) {
+    const a = ps.blocks[i] || 0, b = ns.blocks[i] || 0;
+    const secs = [];
+    if (pd && nd && pd[i] && nd[i]) {
+      const key = s => (s.title || '') + '|' + s.level;
+      const before = new Map(pd[i].map(s => [key(s), s])), after = new Map(nd[i].map(s => [key(s), s]));
+      for (const [k, s] of after) { const o = before.get(k); if (!o || o.chars !== s.chars) secs.push({ title: s.title, level: s.level, delta: s.chars - (o ? o.chars : 0), ...(o ? {} : { added: true }) }); }
+      for (const [k, s] of before) if (!after.has(k)) secs.push({ title: s.title, level: s.level, delta: -s.chars, removed: true });
+    }
+    if (a !== b || secs.length) system.push({ i, delta: b - a, tokens: tok(b - a), sections: secs.slice(0, MAX_DIFF) });
+  }
+  return {
+    added: added.slice(0, MAX_DIFF).map(one), removed: removed.slice(0, MAX_DIFF).map(one),
+    resized: resized.slice(0, MAX_DIFF).map(t => ({ ...short(t.name), delta: t.chars - pm.get(t.name).chars, ...(t.deferred ? { deferred: true } : {}) })),
+    counts: { added: added.length, removed: removed.length, resized: resized.length },
+    system,
+    // quanto pesa il cambio nella parte fissa (i differiti non pesano)
+    tokens: tok(ns.systemChars + ns.toolChars - ps.systemChars - ps.toolChars),
+  };
 }
 
 // ---------------------------------------------------------------- Wire: un transcript con le sue richieste
@@ -644,9 +765,10 @@ class Wire {
   }
   // la categoria di un'impronta, negli indici già letti (il proprio, le sue righe, gli altri file aperti)
   catOf(f) { for (const c of this.cands) if (c.ix && c.ix.cats && c.ix.cats.has(f)) return c.ix.cats.get(f); return null; }
+  kindOf(f) { for (const c of this.cands) if (c.ix && c.ix.kinds && c.ix.kinds.has(f)) return c.ix.kinds.get(f); return null; }
   keepSum(h, o) {
     if (!this.local) this.cand(1); // le impronte del file proprio prima di classificare
-    const s = o && o.type === 'api-request-blob' ? summarise(o.message, f => this.catOf(f)) : null;
+    const s = o && o.type === 'api-request-blob' ? summarise(o.message, f => this.catOf(f), f => this.kindOf(f)) : null;
     if (!s) return null;
     this.sums.set(h, s);
     while (this.sums.size > this.maxSummaries) this.sums.delete(this.sums.keys().next().value);
@@ -682,7 +804,9 @@ class Wire {
       } catch {} finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
     }
   }
-  // la forma (prompt di sistema e strumenti): caratteri per tipo e, per strumento, nome e caratteri
+  // la forma (prompt di sistema e strumenti): caratteri per tipo e per blocco e, per strumento, nome, caratteri, se è
+  // differito (defer_loading: non pesa nel prefisso finché non si carica, 2.19.6) e se è uno strumento del server (type).
+  // toolChars: solo gli strumenti che partono davvero (non differiti); deferredChars a parte
   shape(h) {
     if (!h) return null;
     if (this.shapeSums.has(h)) return this.shapeSums.get(h);
@@ -690,11 +814,22 @@ class Wire {
     let out = null;
     const o = f ? lineAt(f.file, f.v[0], f.v[1]) : null;
     if (o && o.shape && typeof o.shape === 'object') {
-      const system = {};
-      for (const x of Array.isArray(o.shape.system) ? o.shape.system : []) if (x && typeof x.text === 'string') tk.addChars(system, { [tk.kindOf(x.text)]: x.text.length });
+      const system = {}, blocks = [];
+      for (const x of Array.isArray(o.shape.system) ? o.shape.system : []) {
+        const n = x && typeof x.text === 'string' ? x.text.length : 0;
+        blocks.push(n);
+        if (n) tk.addChars(system, { [tk.kindOf(x.text)]: n });
+      }
       const tools = (Array.isArray(o.shape.tools) ? o.shape.tools : []).filter(t => t && typeof t === 'object').slice(0, 2000)
-        .map(t => ({ name: String(t.name || '?').slice(0, 120), chars: safeJson({ name: t.name, description: t.description, input_schema: t.input_schema }).length }));
-      out = { hash: h, system, systemChars: Object.values(system).reduce((s, v) => s + v, 0), tools, toolChars: tools.reduce((s, t) => s + t.chars, 0) };
+        .map(t => ({
+          name: String(t.name || '?').slice(0, 120), chars: safeJson({ name: t.name, description: t.description, input_schema: t.input_schema }).length,
+          ...(t.defer_loading === true ? { deferred: 1 } : {}), ...(typeof t.type === 'string' && t.type && t.type !== 'custom' ? { server: 1 } : {}),
+        }));
+      const sum = l => l.reduce((s, t) => s + t.chars, 0);
+      out = {
+        hash: h, system, systemChars: blocks.reduce((s, v) => s + v, 0), blocks: blocks.slice(0, 64), tools,
+        toolChars: sum(tools.filter(t => !t.deferred)), deferredChars: sum(tools.filter(t => t.deferred)), deferred: tools.filter(t => t.deferred).length,
+      };
     }
     // si tiene solo una forma trovata: una che manca può arrivare con il file che cresce
     if (out) { if (this.shapeSums.size > 64) this.shapeSums.clear(); this.shapeSums.set(h, out); }
@@ -755,7 +890,7 @@ class Wire {
         let tool = '';
         if (b.cat === 'tool-results') { tool = toolOf.get(b.tuid) || '?'; tools[tool] = (tools[tool] || 0) + t; }
         else if (b.cat === 'tool-calls') tool = b.tool || '';
-        if (list) list.push({ msg: mi, bi, role: m.role, cat: b.cat, by: b.by || null, tool, id: b.id || b.tuid || null, chars: n, images: b.img || 0, tokens: t });
+        if (list) list.push({ msg: mi, bi, role: m.role, cat: b.cat, by: b.by || null, kind: b.kind || null, tool, id: b.id || b.tuid || null, chars: n, images: b.img || 0, tokens: t });
       });
       upTo.push(pos);
     });
@@ -764,10 +899,74 @@ class Wire {
     const cache = bp.known ? bp.list.map(b => ({ ...b, upTo: b.at === 'tools' ? fixedTools : b.at === 'system' ? input.fixed : b.index != null && upTo[b.index] != null ? upTo[b.index] : null })) : null;
     return {
       exact: true, tokensHow: 'estimated', link: link.link, messages: msgs.length,
-      input, chars, tools, fixed: { system: fixedSys, tools: fixedTools, systemChars: sh.systemChars, toolChars: sh.toolChars },
+      input, chars, tools, fixed: { system: fixedSys, tools: fixedTools, systemChars: sh.systemChars, toolChars: sh.toolChars, deferredChars: sh.deferredChars || 0 },
       total: link.total, rest: link.total != null ? link.total - sum : null, thinkingBlocks,
       cache, cacheKnown: bp.known, shapeHash: req.shapeHash,
       ...(list ? { blocks: list } : {}),
+    };
+  }
+
+  // ---------------------------------------------------------------- la parte fissa aperta (2.19.6)
+  // le sezioni dei blocchi del prompt di sistema (titoli markdown), rilette ora dalla riga della forma: non si tengono
+  shapeDetail(h) {
+    const f = h ? this.find('shapes', h) : null;
+    const o = f ? lineAt(f.file, f.v[0], f.v[1]) : null;
+    if (!o || !o.shape || typeof o.shape !== 'object') return null;
+    return (Array.isArray(o.shape.system) ? o.shape.system : []).slice(0, 64).map(x => sectionsOf(x && typeof x.text === 'string' ? x.text : ''));
+  }
+
+  // la parte fissa di una chiamata esatta, pezzo per pezzo: i blocchi del prompt di sistema e le loro sezioni, gli
+  // strumenti per gruppo (i differiti a parte, a 0), gli elenchi spediti nei messaggi (per tipo) e che cosa è cambiato
+  // rispetto alla chiamata prima, con l'effetto sulla cache. ex: la divisione della chiamata (split con blocks);
+  // prevId: la chiamata prima; scale: il fattore della chiamata (exactInput); u: { cr, cw, in } della chiamata;
+  // gapMs: il tempo dalla chiamata prima. I token sono caratteri / FIXED_CPT × scale (la conversazione: quelli di split)
+  fixedDetail(callId, ex, { prevId = null, scale = 1, fixedCpt = FIXED_CPT, u = null, gapMs = null } = {}) {
+    const link = this.own.byCall.get(callId);
+    if (!link || !ex) return null;
+    const req = this.own.reqs.get(link.req);
+    const sh = req && this.shape(req.shapeHash);
+    if (!sh) return null;
+    const tok = c => c / fixedCpt * scale;
+    const det = this.shapeDetail(req.shapeHash);
+    const system = sh.blocks.map((n, i) => ({
+      i, chars: n, tokens: tok(n),
+      sections: det && det[i] ? det[i].map(s => ({ title: s.title, level: s.level, chars: s.chars, tokens: tok(s.chars) })) : null,
+    }));
+    const tools = toolGroups(sh.tools, tok);
+    const lists = new Map();
+    for (const b of ex.blocks || []) {
+      if (b.cat !== 'fixed') continue;
+      const k = b.kind || 'listing';
+      const l = lists.get(k) || { kind: k, pieces: 0, chars: 0, tokens: 0 };
+      l.pieces++; l.chars += b.chars; l.tokens += b.tokens * scale;
+      lists.set(k, l);
+    }
+    const listings = [...lists.values()].sort((a, b) => b.tokens - a.tokens);
+    const sysT = system.reduce((s, b) => s + b.tokens, 0), toolT = tools.tokens, listT = listings.reduce((s, l) => s + l.tokens, 0);
+    // il cambio rispetto alla chiamata prima: solo se la forma è un'altra
+    let change = null;
+    const pl = prevId ? this.own.byCall.get(prevId) : null;
+    const preq = pl ? this.own.reqs.get(pl.req) : null;
+    if (preq && preq.shapeHash && preq.shapeHash !== req.shapeHash) {
+      const ps = this.shape(preq.shapeHash);
+      if (ps) {
+        const pd = this.shapeDetail(preq.shapeHash);
+        change = shapeDiff(ps, sh, pd, det, tok);
+        // il prefisso in cache è strumenti → sistema → messaggi: se la cache letta copre ancora la parte fissa di prima,
+        // il cambio è stato aggiunto senza toccarla (gli strumenti differiti); se no la cache è stata riscritta, o è
+        // scaduta (più di un'ora dalla chiamata prima)
+        const prev = (ps.systemChars + ps.toolChars) / fixedCpt * scale;
+        const cr = u ? Number(u.cr) || 0 : null;
+        change.cache = {
+          effect: cr == null ? null : gapMs != null && gapMs > CACHE_TTL_MS ? 'expired' : cr >= prev * 0.9 ? 'appended' : 'rewritten',
+          read: cr, write: u ? Number(u.cw) || 0 : null, prefix: prev,
+        };
+      }
+    }
+    return {
+      how: 'estimated', sectionsKnown: !!det, shapeHash: req.shapeHash, sameShape: !!(preq && preq.shapeHash === req.shapeHash),
+      tokens: sysT + toolT + listT, system: { chars: sh.systemChars, tokens: sysT, blocks: system },
+      tools, listings, change,
     };
   }
 
@@ -803,6 +1002,7 @@ class Wire {
       const u = link.u || { in: 0, cw: 0, cr: 0 };
       let pos = 0;
       for (const t of sh.tools) {
+        if (t.deferred) continue; // un differito non è nel prefisso (2.19.6)
         const m = /^mcp__(.+?)__/.exec(t.name);
         const key = m ? 'mcp:' + m[1].slice(0, 60) : 'built-in';
         const len = t.chars / cpt, a = pos, z = pos + len;
@@ -819,7 +1019,7 @@ class Wire {
     const r = x => Math.round(x);
     const groups = per.groups.map(g => {
       const s = acc.get(g.key) || { tokens: 0, read: 0, write: 0, fresh: 0, calls: 0 };
-      return { key: g.key, server: g.server, tools: g.tools, chars: g.chars, perCall: g.tokens, session: { tokens: r(s.tokens), read: r(s.read), write: r(s.write), fresh: r(s.fresh), calls: s.calls } };
+      return { key: g.key, server: g.server, tools: g.tools, deferred: g.deferred, chars: g.chars, perCall: g.tokens, session: { tokens: r(s.tokens), read: r(s.read), write: r(s.write), fresh: r(s.fresh), calls: s.calls } };
     });
     return { calls, callsTotal: this.own.calls.length, shapes: new Set([...this.own.byCall.values()].map(l => (this.own.reqs.get(l.req) || {}).shapeHash).filter(Boolean)).size, tokensHow: 'estimated', cpt, groups, system: { chars: last.systemChars, tokens: r(last.systemChars / cpt) } };
   }
@@ -862,7 +1062,7 @@ function open(file, opts = {}) {
 }
 
 const LIMITS = Object.freeze({ MAX_RUN, LOCAL_BYTES, MAX_SOURCES, MAX_SOURCE_BYTES, MAX_INDEX, MAX_SUMMARIES, SRC_CACHE, IMAGE_TOKENS });
-module.exports = { open, Wire, SourceCache, LIMITS, msgHash, headOf, collector, indexFile, scanRaw, sourcesFor, summarise, wireTextCat, breakpointsOf, groupTools, FIXED_CPT, SUMMARY_PREFIX };
+module.exports = { open, Wire, SourceCache, LIMITS, msgHash, headOf, collector, indexFile, scanRaw, sourcesFor, summarise, wireTextCat, breakpointsOf, groupTools, FIXED_CPT, SUMMARY_PREFIX, splitBundle, sectionsOf, toolGroups, shapeDiff, fpsOf };
 
 // da sola, per la conferma sulla struttura vera (solo con il permesso di Max): stampa per ogni file dato solo tipi,
 // forme, lunghezze e conteggi, mai un valore, un percorso o un testo.
