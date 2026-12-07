@@ -12,6 +12,7 @@ Four small bugs left after 2.19.2.
 - **A reminder with attributes is a reminder.** `<system-reminder id="…">` was not recognised as a system reminder, so what it carried could fall into your prompt.
 - **Past sessions are read again.** The history saved before 2.19.2 kept the old split, and the Book's "your words in the parcel" stayed high for past sessions. Platypus now rewrites those calls in the background, one session at a time and within the usual sweep budget, from the transcripts still on the computer; a call whose transcript is gone keeps its numbers. Calls saved by 2.19.2 are not read again: there, a CI notice still counts as your prompt (about 0.1%).
 - **The envelope no longer flies behind the notice board.** An envelope whose arc crossed the floor's notice board disappeared behind it: it now flies flat, or goes round below the board.
+- **Tauri shell:** `serde_json` 1.0.154 → 1.0.157, for two advisories published on 2026-12-06 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
 ## 2.19.2: your words are yours
 

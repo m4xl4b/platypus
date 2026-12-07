@@ -12,6 +12,7 @@ Quattro piccoli bug rimasti dopo la 2.19.2.
 - **Un promemoria con attributi è un promemoria.** `<system-reminder id="…">` non era riconosciuto come promemoria di sistema, e quello che portava poteva finire nel tuo prompt.
 - **Le sessioni passate si rileggono.** Lo storico salvato prima della 2.19.2 teneva la divisione vecchia, e "Le tue parole nel pacco" del Libro restava alta per le sessioni passate. Ora Platypus riscrive quelle chiamate in sottofondo, una sessione alla volta e nel solito limite di ogni passata, dai transcript ancora sul computer; una chiamata il cui transcript non c'è più tiene i suoi numeri. Le chiamate salvate dalla 2.19.2 non si rileggono: lì un avviso della CI conta ancora come tuo prompt (circa lo 0,1%).
 - **La busta non vola più dietro la bacheca.** Una busta il cui arco attraversava la bacheca del piano spariva dietro di lei: ora vola piatta, o fa il giro sotto la bacheca.
+- **Shell Tauri:** `serde_json` da 1.0.154 a 1.0.157, per due segnalazioni pubblicate il 2026-12-06 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
 
 ## 2.19.2: le tue parole sono tue
 
