@@ -27,58 +27,37 @@ Tre immagini dello stesso sistema: le parti e cosa passa fra loro, una richiesta
 
 ```mermaid
 flowchart TB
-  subgraph CLA["Claude Code e Cowork"]
-    CC["agenti di Claude Code<br/>CLI, app desktop, sottoagenti"]
-    TR[("transcript e registro<br/>~/.claude/projects")]
-    CW[("cartelle di Cowork")]
-    SET[("settings.json<br/>hook")]
-    MD[("CLAUDE.md<br/>di un progetto")]
-  end
+  CC["Claude Code e Cowork<br/>agenti, sottoagenti, CLI e app desktop"]
+  FILES[("~/.claude<br/>transcript, registro, settings.json<br/>e il CLAUDE.md di ogni progetto")]
   subgraph ENG["Motore: src/core, Node.js, nessuna dipendenza npm"]
-    SRC["sources.js<br/>legge transcript e registro"]
-    HK["punti degli hook<br/>/platypus-hook/*"]
-    ST["state.js<br/>sessioni, agenti, costi, allarmi"]
-    AN["analisi<br/>mappa, bolla, verifica, sorpresa,<br/>pacco, rischio e paura"]
-    BK["bottega.js<br/>libro di bottega"]
-    FB["feedback.js e regole<br/>risposte agli agenti"]
-    HI["history.js e store/"]
-    NT["notify.js"]
-    OS["hooks.js, claudemd.js, osint.js<br/>scritture su file e sistema"]
-    SRV["index.js<br/>API HTTP e SSE su 127.0.0.1"]
+    direction TB
+    IN["Ingresso<br/>sources.js legge i transcript<br/>punti degli hook /platypus-hook/*"]
+    ST["Stato<br/>state.js: sessioni, agenti, costi, allarmi"]
+    AN["Analisi<br/>mappa, bolla, verifica, sorpresa,<br/>pacco, rischio e paura, libro di bottega"]
+    OUT["Risposte e scritture<br/>feedback agli agenti, hooks.js,<br/>claudemd.js, osint.js"]
+    SRV["Server e avvisi<br/>index.js: API HTTP e SSE su 127.0.0.1<br/>notify.js"]
+    IN --> ST --> AN
+    ST --> SRV
+    AN --> SRV
+    AN --> OUT
   end
   DB[("~/.platypus<br/>platypus.db, opzioni, chiavi")]
-  EMB["motori del significato, facoltativi<br/>Ollama in locale, ONNX"]
+  EMB["Motori del significato, facoltativi<br/>Ollama in locale, ONNX"]
   PAGE["Interfaccia: renderer/<br/>ufficio, mappa, pacco, Libro"]
-  EL["guscio Electron<br/>src/main.js, preload"]
-  TA["guscio Tauri<br/>shells/tauri"]
+  SHELL["Guscio: Electron (src/main.js)<br/>o Tauri (shells/tauri)"]
 
-  CC -- scrive --> TR
-  TR --> SRC
-  CW --> SRC
-  CC -- "eventi degli hook: curl, TLS, chiave" --> HK
-  SRC --> ST
-  HK --> ST
-  ST --> AN
+  CC -- "scrive i transcript" --> FILES
+  FILES -- "solo lettura" --> IN
+  CC -- "eventi degli hook: curl, TLS, chiave" --> IN
+  OUT -- "additionalContext, ask" --> CC
+  OUT -- "hook, sezione del CLAUDE.md,<br/>solo quando confermi" --> FILES
   AN <--> EMB
-  AN --> BK
-  ST --> FB
-  BK --> FB
-  FB -- "additionalContext, ask" --> CC
-  ST --> HI
-  AN --> HI
-  HI <--> DB
-  ST --> NT
-  ST --> SRV
-  AN --> SRV
+  ST -- "history.js, store/" --> DB
+  AN -- "book, risks, parcels" --> DB
   SRV -- "patch SSE, JSON" --> PAGE
   PAGE -- "chiamate API con una sessione" --> SRV
-  SRV --> OS
-  OS -- "installa o toglie gli hook" --> SET
-  OS -- "sezione fra marcatori, dopo l'anteprima" --> MD
-  NT -- "notifiche, contatori" --> EL
-  NT -- "/api/shell/events" --> TA
-  EL -- "fa girare il motore nel suo processo,<br/>mostra la pagina" --> PAGE
-  TA -- "avvia node src/standalone.js,<br/>mostra la pagina" --> PAGE
+  SRV -- "notifiche, contatori" --> SHELL
+  SHELL -- "finestra sulla pagina" --> PAGE
 ```
 
 Cosa legge e cosa scrive fuori da Platypus: i file di Claude Code si leggono soltanto, tranne `settings.json` (gli hook, quando li installi) e il `CLAUDE.md` di un progetto (la sezione del Libro, solo dopo che ne confermi l'anteprima). Tutto quello che Platypus tiene sta in `~/.platypus` (vedi *Dati sul disco*). Le sole chiamate di rete vanno ai motori del significato sullo stesso computer, quando li accendi.
