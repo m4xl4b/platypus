@@ -12,6 +12,7 @@
 //   risks        le azioni rischiose (2.14): regola, livello, prudenze, com'è finita            365 giorni
 //   daily        le statistiche per giorno e per settimana (lo stats.json di prima)            per sempre (sono piccole)
 //   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
+//   ledger       il registro di una sessione (2.20): chi ha approvato che cosa, in ordine       365 giorni
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -120,6 +121,32 @@ const COLLECTIONS = {
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 180 },
+  },
+  ledger: {
+    // _id: "<sessione>:<agente>:…" (ledger.js); t: quando è successo. Il registro del report di sessione (2.20,
+    // docs/plans/2.20-session-report.md P1): un documento per evento che conta per la ricostruzione, mai il testo.
+    // Del testo resta solo lo sha256 (sha); di un comando la forma (cmd); dei file il percorso relativo. Le regole dei
+    // permessi sono l'unica configurazione scritta: una riga ciascuna, dal filtro dei segreti.
+    fields: {
+      session: 'id', agent: 'id', kind: 'string', seq: 'number', at: 'number',
+      // un'azione: lo strumento, su che cosa, la forma del comando, l'impronta dell'input, com'è finita
+      tool: 'string', act: 'string', target: 'path', cmd: 'excerpt', sha: 'id', result: 'string', child: 'id', agentType: 'string',
+      // chi l'ha approvata o rifiutata: i campi di permissionDecision e toolDenialKind di Claude Code (misurati)
+      decision: 'string', by: 'string', reason: 'string', ruleSource: 'string', scope: 'string', category: 'string', breaker: 'string', denial: 'string',
+      mcpWrite: 'string', sandboxed: 'boolean',
+      // un turno: chi l'ha cominciato; la modalità dei permessi; un'interruzione (anche da spegnimento)
+      origin: 'string', mode: 'string', shutdown: 'boolean',
+      // una risposta dall'ufficio: quale e dopo quanti millisecondi
+      answer: 'string', latency: 'number',
+      // una compattazione; un checkpoint dei file di Claude Code; il contatore dei rifiuti
+      trigger: 'string', pre: 'number', post: 'number', file: 'path', version: 'number', backup: 'boolean', consecutive: 'number', total: 'number',
+      // la sessione: versione di Claude Code e da dove è partita
+      cc: 'string', entry: 'string',
+      // le regole dei permessi in vigore ("<dove>: <regola>")
+      rules: { allow: ['excerpt'], deny: ['excerpt'], ask: ['excerpt'] },
+    },
+    indexes: [['project', 't'], ['session', 't']],
+    retention: { days: 365 },
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

@@ -64,6 +64,7 @@ const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
+const { Ledger, inputSha } = require('./ledger');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
@@ -119,6 +120,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // prima il pacco di ogni chiamata (2.19, C9: parcel/history.js), che dà i suoi numeri per sessione al riassunto
   const summaryTimer = setInterval(() => {
     try { parcelHistory.sweep(state); } catch {}
+    try { ledger.sweep(state); } catch {}
     try { history.summarize(state, { counts: sessionCounts }); } catch {}
   }, 60000);
   summaryTimer.unref && summaryTimer.unref();
@@ -262,6 +264,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     nameOf: (s, aid) => { const a = aid === 'main' ? s.main : s.subs.get(aid); return a ? displayName(a) : aid; },
     log: msg => console.error('[platypus] ' + msg),
   });
+  // il registro delle sessioni (2.20, P1): chi ha approvato che cosa, in ordine; anche i transcript del passato
+  const ledger = new Ledger({ history, parcels, base: base || claudeDir(), log: msg => console.error('[platypus] ' + msg) });
+  const cwdOf = sid => { const s = state.sessions.get(sid); return s && !s.demo ? s.cwd : ''; };
+  let stopping = false;
 
   // ---- permessi approvabili dall'ufficio: l'hook PermissionRequest resta in attesa della tua risposta
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
@@ -276,7 +282,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     const ap = {
       id, sid: j.session_id, agentId: j.agent_id || 'main', tool: j.tool_name || '',
       text: describeTool(j.tool_name, j.tool_input), suggestions: Array.isArray(j.permission_suggestions) ? j.permission_suggestions : null,
-      res, t: Date.now(),
+      res, t: Date.now(), sha: inputSha(j.tool_input),
     };
     ap.always = !!(ap.suggestions && ap.suggestions.length);
     // 2.14 (R6): il rischio l'ha appena calcolato state.applyHook sull'agente
@@ -284,7 +290,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     ap.timer = setTimeout(() => finishApproval(id, null), wait * 1000);
     approvals.set(id, ap);
     // se rispondi nel terminale, Claude Code chiude l'hook: togliamo la richiesta
-    res.on('close', () => { if (approvals.get(id) === ap) { clearTimeout(ap.timer); approvals.delete(id); state.touch(); } });
+    res.on('close', () => { if (approvals.get(id) === ap) { clearTimeout(ap.timer); approvals.delete(id); try { ledger.office(ap, 'elsewhere', { cwd: cwdOf(ap.sid) }); } catch {} state.touch(); } });
     state.touch();
   }
   function finishApproval(id, decision) {
@@ -292,6 +298,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (!ap) return false;
     clearTimeout(ap.timer);
     approvals.delete(id);
+    try { ledger.office(ap, decision || (stopping ? 'closed' : 'timeout'), { cwd: cwdOf(ap.sid) }); } catch {} // closed: Platypus si chiude
     let out = null;
     if (decision === 'allow' || decision === 'always') {
       out = { behavior: 'allow' };
@@ -1208,6 +1215,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     clearInterval(extraTimer);
     for (const w of extraWatchers.values()) w.stop();
     for (const w of coworkWatchers.values()) w.stop();
+    stopping = true;
     for (const id of [...approvals.keys()]) finishApproval(id, null);
     if (replay) replay.stop();
     stats.stop();
@@ -1216,6 +1224,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     clearInterval(summaryTimer);
     // le sessioni appena finite: l'ultimo giro del pacco (C9), prima che il Libro salvi (le letture pesanti)
     try { parcelHistory.sweep(state); } catch {}
+    try { ledger.stop(state); } catch {}
     bottega.stop();
     embedder.stop();
     state.stop();
@@ -1253,7 +1262,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

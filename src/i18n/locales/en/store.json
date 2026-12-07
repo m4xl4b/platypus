@@ -23,6 +23,7 @@
   "messaggi agli agenti": "messages to agents",
   "esperimenti": "experiments",
   "statistiche": "statistics",
+  "registro delle sessioni": "session ledger",
   "Passi (giorni)": "Steps (days)",
   "Ogni azione degli agenti, senza testo: per quanti giorni tenerla. 0 = per sempre.": "Every action of the agents, without text: how many days to keep it. 0 = forever.",
   "Riassunti delle sessioni (giorni)": "Session summaries (days)",
