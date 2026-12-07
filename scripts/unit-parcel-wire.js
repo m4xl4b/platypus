@@ -629,6 +629,16 @@ function fixedPartTests(ok, tmp) {
     const mm = w.mcp();
     const jg = mm && mm.groups.find(x => x.server === 'jira');
     ok(!!jg && jg.perCall === 0 && jg.deferred === 2 && jg.session.tokens === 0, 'parte fissa: il costo per server MCP non conta i differiti');
+    // 2.19.7: la forma già riassunta ma non più trovabile negli indici (un altro file uscito dalla cache, o letto a
+    // pezzi): le sezioni si rileggono da dove la forma era, senza cercarla di nuovo
+    {
+      const c0 = An.calls[0], sp0 = w.split(c0.id, { cpt: TRUTH, blocks: true });
+      const h = w.own.reqs.get(w.own.byCall.get(c0.id).req).shapeHash;
+      const w2 = new W.Wire({ ...w.own, shapes: new Map() }, { shapeSums: w.shapeSums, sums: w.sums });
+      const gone = !w2.find('shapes', h);
+      const fd2 = w2.fixedDetail(c0.id, sp0, { scale: 1, u: c0.u });
+      ok(gone && !!fd2 && fd2.sectionsKnown && fd2.system.blocks[2].sections.some(x => x.title === 'Environment'), 'parte fissa: le sezioni si leggono anche quando la forma non si ritrova negli indici (riassunto già fatto)');
+    }
   }
 }
 

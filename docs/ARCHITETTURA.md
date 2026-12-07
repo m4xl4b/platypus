@@ -6,8 +6,8 @@ Platypus è diviso in tre strati indipendenti. È quello che permette di farlo g
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ Guscio desktop        src/main.js + src/preload.js         │  Electron: finestra, icona nella barra,
-│ (sostituibile)        src/autostart.js                     │  notifiche, avvio all'accesso
+│ Guscio desktop        src/main.js + src/preload.js         │  Electron (o Tauri, shells/tauri):
+│ (sostituibile)        src/autostart.js                     │  finestra, barra, notifiche, avvio
 ├────────────────────────────────────────────────────────────┤
 │ Interfaccia           renderer/  (HTML, CSS, JS, canvas)    │  la stessa pagina nella finestra
 │                                                            │  e nel browser
@@ -15,8 +15,93 @@ Platypus è diviso in tre strati indipendenti. È quello che permette di farlo g
 │ Motore                src/core/  (Node.js, nessuna         │  legge i dati di Claude Code, tiene lo
 │                       dipendenza esterna)                  │  stato, serve pagina e API su HTTP
 └────────────────────────────────────────────────────────────┘
-        ▲ transcript e registro (~/.claude)      ▲ hook (curl → 127.0.0.1:47800)
-                                                 ▲▼ hook di feedback (http → /platypus-hook/feedback, facoltativi)
+        ▲ transcript e registro (~/.claude)      ▲ hook (curl su TLS, chiave fissata → 127.0.0.1:47800)
+                                                 ▲▼ hook di feedback (/platypus-hook/feedback, facoltativi)
+```
+
+## Disegni
+
+Tre immagini dello stesso sistema: le parti e cosa passa fra loro, una richiesta di permesso dall'inizio alla fine, e il percorso di una riga del transcript. Sono scritti in Mermaid, così GitHub li disegna e cambiano con il testo. I confini di fiducia per la sicurezza sono disegnati nel modello delle minacce ([`security/THREAT_MODEL.md`](security/THREAT_MODEL.md), sezione 4).
+
+### Le parti e i flussi di dati
+
+```mermaid
+flowchart TB
+  CC["Claude Code e Cowork<br/>agenti, sottoagenti, CLI e app desktop"]
+  FILES[("~/.claude<br/>transcript, registro, settings.json<br/>e il CLAUDE.md di ogni progetto")]
+  subgraph ENG["Motore: src/core, Node.js, nessuna dipendenza npm"]
+    direction TB
+    IN["Ingresso<br/>sources.js legge i transcript<br/>punti degli hook /platypus-hook/*"]
+    ST["Stato<br/>state.js: sessioni, agenti, costi, allarmi"]
+    AN["Analisi<br/>mappa, bolla, verifica, sorpresa,<br/>pacco, rischio e paura, libro di bottega"]
+    OUT["Risposte e scritture<br/>feedback agli agenti, hooks.js,<br/>claudemd.js, osint.js"]
+    SRV["Server e avvisi<br/>index.js: API HTTP e SSE su 127.0.0.1<br/>notify.js"]
+    IN --> ST --> AN
+    ST --> SRV
+    AN --> SRV
+    AN --> OUT
+  end
+  DB[("~/.platypus<br/>platypus.db, opzioni, chiavi")]
+  EMB["Motori del significato, facoltativi<br/>Ollama in locale, ONNX"]
+  PAGE["Interfaccia: renderer/<br/>ufficio, mappa, pacco, Libro"]
+  SHELL["Guscio: Electron (src/main.js)<br/>o Tauri (shells/tauri)"]
+
+  CC -- "scrive i transcript" --> FILES
+  FILES -- "solo lettura" --> IN
+  CC -- "eventi degli hook: curl, TLS, chiave" --> IN
+  OUT -- "additionalContext, ask" --> CC
+  OUT -- "hook, sezione del CLAUDE.md,<br/>solo quando confermi" --> FILES
+  AN <--> EMB
+  ST -- "history.js, store/" --> DB
+  AN -- "libro, rischi, pacchi" --> DB
+  SRV -- "patch SSE, JSON" --> PAGE
+  PAGE -- "chiamate API con una sessione" --> SRV
+  SRV -- "notifiche, contatori" --> SHELL
+  SHELL -- "finestra sulla pagina" --> PAGE
+```
+
+Cosa legge e cosa scrive fuori da Platypus: i file di Claude Code si leggono soltanto, tranne `settings.json` (gli hook, quando li installi) e il `CLAUDE.md` di un progetto (la sezione del Libro, solo dopo che ne confermi l'anteprima). Tutto quello che Platypus tiene sta in `~/.platypus` (vedi *Dati sul disco*). Le sole chiamate di rete vanno ai motori del significato sullo stesso computer, quando li accendi.
+
+### Una richiesta di permesso, dall'inizio alla fine
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant E as Motore (index.js, state.js)
+  participant P as Pagina (renderer)
+  actor U as Tu
+  CC->>E: POST /platypus-hook/permission (curl, TLS con chiave fissata, chiave dell'hook)
+  E->>E: state.applyHook: l'agente aspetta, il suo rischio
+  alt ufficio aperto e approveFromOffice acceso
+    E-->>P: patch SSE: il fumetto con la richiesta
+    E-->>U: notifica dal guscio
+    U->>P: Y, E o N (dopo 0,4 s in vista)
+    P->>E: POST /api/approve (allow, always, deny)
+    E-->>CC: risposta dell'hook con la decisione
+  else ufficio chiuso, troppe in attesa, o nessuna risposta entro approveWaitSec (120 s)
+    E-->>CC: 204, nessuna risposta
+    Note over CC: Claude Code chiede nel suo prompt
+  end
+```
+
+Se rispondi prima nel terminale, Claude Code chiude l'hook e il fumetto sparisce.
+
+### Una riga del transcript, dal disco alla pagina e allo storico
+
+```mermaid
+flowchart TB
+  L["una riga nuova in un transcript"] --> S["sources.js<br/>legge solo quello che si è aggiunto"]
+  S --> ST["state.js<br/>agente, strumento, costo, allarmi"]
+  ST --> A1["mappa, bolla, stella polare<br/>worldmap.js, semantic.js"]
+  ST --> A2["verifica e sorpresa<br/>grounding.js, surprise.js"]
+  ST --> A3["rischio e paura<br/>risk.js, prudence.js, fear.js"]
+  A2 --> BK["libro di bottega<br/>bottega.js"]
+  ST --> Q["coda di scrittura<br/>history.js"]
+  A3 --> Q
+  Q --> DB[("platypus.db<br/>passi, sessioni, rischi")]
+  ST --> PT["state-patch.js<br/>solo le differenze"]
+  PT --> P["pagina: SSE /events"]
+  P -. "quando apri il pacco" .-> PC["parcel/<br/>rilegge il transcript, a richiesta"]
 ```
 
 ## Motore (`src/core`)
@@ -141,7 +226,7 @@ Quello che un agente manda a Claude a ogni chiamata, ricostruito dai transcript 
 - **Sorgenti.** Le sessioni di Claude Code e le sessioni Cowork locali passano dallo stesso parser; la memoria di una sessione Cowork si legge dalla sua cartella `.claude`. La chat su claude.ai e le sessioni Cowork nel cloud non lasciano file sul computer e non si possono vedere.
 - **Storico** (`parcel/history.js`). I numeri di ogni chiamata delle sessioni vere vanno in `parcels` (mai la demo), solo le chiamate nuove, al massimo ogni 5 minuti per sessione e una volta ancora quando finisce; i transcript oltre 16 MB si saltano. Cinque numeri per sessione vanno in `sessions` e diventano metriche dello storico: `fixed_share`, `tool_results_share`, `context_rent`, `compactions_per_hour`, `prompt_share`. Le chiamate salvate prima della 2.19.2 (senza la chiave `input.agent-mail`) le riscrive la passata di pulizia, una sessione per passata nel suo limite di byte (`restale`): le chiamate il cui totale torna ancora con il transcript prendono la divisione nuova, le altre `agent-mail: 0`, e i numeri della sessione si ricalcolano. Quando un file o un tipo di strumento prende una quota grande dell'input di un agente in due sessioni, il Libro impara una lezione `heavy-read` (prove: solo numeri).
 - **La richiesta vera** (`parcel/wire.js`, 2.19.1). Claude Code 2.1.3xx registra la richiesta che manda: `api-request-shape` (prompt di sistema e strumenti), un `api-request` per chiamata (`base`, `keep`, `tail` di hash dei messaggi, `cacheControl`) e un `api-request-blob` per ogni messaggio distinto. Si legge così: i messaggi della richiesta `base` tagliati a `keep`, poi i messaggi di `tail`; un hash di `tail` (sha256 del JSON a chiavi ordinate di `{ role, content }`) è un blob, oppure un messaggio che il transcript ha già: una riga utente, un messaggio dell'assistente unito per `message.id`, o una serie di righe utente unite (senza gli allegati). Le richieste seguono le chiamate in ordine. Allegati, righe meta e riassunto dentro i messaggi spediti si riconoscono da un'impronta (testo intero, primi o ultimi 64 caratteri) e tengono la loro categoria. `calls.js` raccoglie queste righe nella sua stessa passata. `summary()` (chiesto ogni 2 s) guarda solo il file della sessione: quali chiamate possono essere esatte, e il costo MCP dalla forma (`mcp`: per server `mcp__<server>__*`, gli strumenti di Claude Code a parte, caratteri e token per chiamata, sulla sessione con cache letta, scritta e nuova). Solo `GET /api/parcel/call` divide una chiamata secondo il testo spedito (`exact`, i blocchi abbinati per id dello strumento, oppure `exactWhy`) e cerca gli hash mancanti nella sessione del capo, nei sottoagenti fratelli e nelle altre sessioni del progetto: al massimo 8 file e 128 MB di byte nuovi per richiesta, un file grande letto a pezzi in più richieste, gli indici tenuti per file, dimensione, mtime e primi byte, un file cresciuto letto da dove si era fermato, gli hash persi ricordati finché un file non cambia. Solo numeri e posizioni; `parcels` tiene i numeri della 2.19. Il formato non è documentato: la lettura è stata verificata su due sessioni vere, dove ogni chiamata si è risolta (solo struttura; `docs/plans/transcript-anatomy.md`).
-- **La parte fissa, aperta** (2.19.6). Un blocco di testo di un messaggio spedito che contiene più allegati di sistema (Claude Code mette ambiente, modello, nomi degli strumenti differiti, elenco degli agenti, istruzioni dei server MCP, elenco delle skill, modalità auto e data in un solo messaggio con ruolo `system`, separati da una riga vuota) viene tagliato dove comincia un allegato, trovato dall'impronta della testa (o da quella intera per una coda corta); ogni pezzo tiene la sua categoria e il suo tipo di allegato. Prima il pacchetto intero prendeva la categoria della sua testa, e gli elenchi finivano nei promemoria o nel contesto degli hook. Uno strumento con `defer_loading` non pesa nella parte fissa: è elencato a parte e conta quando si carica, dentro il risultato di ToolSearch; `mcp()` segue la stessa regola. Per una chiamata esatta `fixedDetail` divide la parte fissa in prompt di sistema (blocchi, e sezioni per titolo markdown, riletti dalla riga della forma, mai tenuti), strumenti (di Claude Code, un gruppo per server MCP, strumenti del server; i differiti in fondo a 0) ed elenchi per tipo, in caratteri / `FIXED_CPT` per la scala della chiamata, così i pezzi fanno la parte fissa. Rispetto alla forma della chiamata prima dà gli strumenti aggiunti, tolti e cambiati di misura, i blocchi del prompt di sistema cambiati (per sezione) e l'effetto sulla cache: `appended` quando la cache letta copre ancora il 90% della parte fissa di prima, `rewritten` quando no, `expired` dopo più di un'ora. Titoli e nomi arrivano alla pagina solo quando si apre una chiamata; `parcels` tiene solo numeri.
+- **La parte fissa, aperta** (2.19.6). Un blocco di testo di un messaggio spedito che contiene più allegati di sistema (Claude Code mette ambiente, modello, nomi degli strumenti differiti, elenco degli agenti, istruzioni dei server MCP, elenco delle skill, modalità auto e data in un solo messaggio con ruolo `system`, separati da una riga vuota) viene tagliato dove comincia un allegato, trovato dall'impronta della testa (o da quella intera per una coda corta); ogni pezzo tiene la sua categoria e il suo tipo di allegato. Prima il pacchetto intero prendeva la categoria della sua testa, e gli elenchi finivano nei promemoria o nel contesto degli hook. Uno strumento con `defer_loading` non pesa nella parte fissa: è elencato a parte e conta quando si carica, dentro il risultato di ToolSearch; `mcp()` segue la stessa regola. Per una chiamata esatta `fixedDetail` divide la parte fissa in prompt di sistema (blocchi, e sezioni per titolo markdown, riletti dalla riga della forma, mai tenuti; dalla 2.19.7 dalla posizione ricordata con i numeri della forma, così una forma che non si ritrova più negli indici si apre lo stesso), strumenti (di Claude Code, un gruppo per server MCP, strumenti del server; i differiti in fondo a 0) ed elenchi per tipo, in caratteri / `FIXED_CPT` per la scala della chiamata, così i pezzi fanno la parte fissa. Rispetto alla forma della chiamata prima dà gli strumenti aggiunti, tolti e cambiati di misura, i blocchi del prompt di sistema cambiati (per sezione) e l'effetto sulla cache: `appended` quando la cache letta copre ancora il 90% della parte fissa di prima, `rewritten` quando no, `expired` dopo più di un'ora. Titoli e nomi arrivano alla pagina solo quando si apre una chiamata; `parcels` tiene solo numeri.
 - **Limitato e privato.** I file si leggono a pezzi di 4 MB, al massimo gli ultimi 200 MB; si tengono solo gli offset, e il testo di un blocco si rilegge dal file quando lo si chiede, tagliato a 20.000 caratteri, mai tenuto in cache né salvato. Le analisi restano per 8 file e si ricalcolano al massimo ogni 3 s. La collezione `parcels` tiene solo numeri. L'analisi gira nel thread del motore: la prima richiesta su un transcript molto grande richiede un po'.
 
 ## Paura (`src/core/risk.js`, `prudence.js`, `fear.js`)
