@@ -180,6 +180,7 @@ process.on('exit', code => {
   require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
   require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
   require('./unit-ledger').run(ok); // 2.20 (P1): il registro delle sessioni, chi ha approvato che cosa
+  require('./unit-timeline').run(ok); // 2.20 (P2): la timeline del report di sessione
   require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   require('./unit-parcel-wire').run(ok); // 2.19.1 (K5): la richiesta vera (api-request*), l'etichetta exact, gli hash mancanti, i server MCP
   require('./unit-parcel-view').run(ok); // 2.19.1 (K1): il dente di sega leggibile (asse del tempo, pause, compattazioni)

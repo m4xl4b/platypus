@@ -133,6 +133,7 @@ const COLLECTIONS = {
       tool: 'string', act: 'string', target: 'path', cmd: 'excerpt', sha: 'id', result: 'string', child: 'id', agentType: 'string',
       // chi l'ha approvata o rifiutata: i campi di permissionDecision e toolDenialKind di Claude Code (misurati)
       decision: 'string', by: 'string', reason: 'string', ruleSource: 'string', scope: 'string', category: 'string', breaker: 'string', denial: 'string',
+      refusal: 'string', // senza permissionDecision (un Claude Code più vecchio): il testo fisso del rifiuto, user-text o permission-text
       mcpWrite: 'string', sandboxed: 'boolean',
       // un turno: chi l'ha cominciato; la modalità dei permessi; un'interruzione (anche da spegnimento)
       origin: 'string', mode: 'string', shutdown: 'boolean',

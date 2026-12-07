@@ -139,7 +139,11 @@ function extract(j, ctx, offset = 0) {
         const tur = isRecord(j.toolUseResult) ? j.toolUseResult : null;
         for (const b of results) {
           const text = resultText(b);
-          const rejected = !!denial || (pd && pd.decision === 'reject');
+          // il testo fisso con cui Claude Code dice un rifiuto (non è testo della sessione): serve a un Claude Code senza
+          // permissionDecision, e dice solo se l'ha rifiutata una persona o un permesso
+          const head = text.trimStart().slice(0, 80);
+          const refusal = /^(The user doesn't want to proceed|User rejected)/.test(head) ? 'user-text' : /^Permission for this (?:action|command) was denied/.test(head) ? 'permission-text' : null;
+          const rejected = !!denial || (pd && pd.decision === 'reject') || !!refusal;
           const result = rejected ? 'denied' : /^\[Request interrupted/.test(text.trimStart()) ? 'interrupted' : b.is_error ? 'error' : 'ok';
           const ev = { doc: { _id: `${sid}:${aid}:${b.tool_use_id}`, session: sid, agent: aid, kind: 'action', at: t || 0, result }, merge: true };
           if (pd) {
@@ -147,6 +151,7 @@ function extract(j, ctx, offset = 0) {
             for (const [k, f] of Object.entries(map)) { const v = label(pd[k], 60); if (v) ev.doc[f] = v; }
           }
           if (denial) ev.doc.denial = denial;
+          if (refusal && !pd && !denial) ev.doc.refusal = refusal;
           const mw = label(j.mcpCallNotReadOnly, 40);
           if (mw) ev.doc.mcpWrite = mw;
           if (typeof j.sandboxed === 'boolean') ev.doc.sandboxed = j.sandboxed;

@@ -18,41 +18,7 @@ const L = req('core/ledger');
 const { openStore } = req('core/store');
 const { declareCollections } = req('core/store/collections');
 
-const T0 = Date.parse('2026-12-07T10:00:00.000Z');
-const ts = s => new Date(T0 + s * 1000).toISOString();
-const SECRET = 'ghp_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
-const PROMPT = 'please clean the build folder, the password is hunter2';
-
-// una sessione finta: richiesta, modalità, due azioni approvate in modi diversi, una rifiutata dal classificatore,
-// un'interruzione, una compattazione, i checkpoint, il contatore dei rifiuti, un sottoagente
-function mainLines(cwd, sid) {
-  const c = { sessionId: sid, cwd, version: '2.1.330', entrypoint: 'claude-desktop', userType: 'external' };
-  return [
-    { ...c, type: 'user', uuid: 'u1', timestamp: ts(0), permissionMode: 'default', turnOrigin: 'human', origin: { kind: 'human' }, message: { role: 'user', content: PROMPT } },
-    { ...c, type: 'assistant', uuid: 'a1', timestamp: ts(5), message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Edit', input: { file_path: cwd + '/src/app.js', old_string: 'a', new_string: 'b' } }] } },
-    { ...c, type: 'user', uuid: 'u2', timestamp: ts(9), permissionMode: 'default', permissionDecision: { decision: 'accept', source: 'user_temporary', reasonType: 'other', grantScope: 'once' }, sandboxed: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] }, toolUseResult: {} },
-    { ...c, type: 'file-history-delta', messageId: 'm1', snapshotMessageId: 'm0', trackingPath: cwd + '/src/app.js', backup: { backupFileName: 'abc@v1', version: 1, backupTime: ts(8), realParentDir: cwd + '/src' }, timestamp: ts(9) },
-    { ...c, type: 'user', uuid: 'u3', timestamp: ts(20), permissionMode: 'acceptEdits', turnOrigin: 'human', message: { role: 'user', content: 'now delete it' } },
-    { ...c, type: 'assistant', uuid: 'a2', timestamp: ts(25), message: { id: 'm2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_2', name: 'Bash', input: { command: `cd ${cwd} && mysql -u root -p${SECRET} -e "drop table x"` } }] } },
-    { ...c, type: 'user', uuid: 'u4', timestamp: ts(26), permissionMode: 'acceptEdits', toolDenialKind: 'automode-blocked', permissionDecision: { decision: 'reject', source: 'config', reasonType: 'classifier', classifierCategory: 'destructive_or_unwanted_actions', circuitBreaker: 'dangerousRemoval' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_2', is_error: true, content: 'Permission for this action was denied by the classifier' }] } },
-    { ...c, type: 'denial-counts', consecutive: 1, total: 1 },
-    { ...c, type: 'assistant', uuid: 'a3', timestamp: ts(30), message: { id: 'm3', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_3', name: 'mcp__gmail__send', input: { to: 'someone@example.com', body: 'hello' } }] } },
-    { ...c, type: 'user', uuid: 'u5', timestamp: ts(31), permissionDecision: { decision: 'accept', source: 'config', reasonType: 'rule', ruleSource: 'cliArg' }, mcpCallNotReadOnly: 'declared', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_3', content: 'sent' }] } },
-    { ...c, type: 'assistant', uuid: 'a4', timestamp: ts(40), message: { id: 'm4', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_4', name: 'Agent', input: { subagent_type: 'Explore', description: 'look', prompt: 'find the secret ' + SECRET } }] } },
-    { ...c, type: 'user', uuid: 'u6', timestamp: ts(60), permissionDecision: { decision: 'accept', source: 'config', reasonType: 'mode' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_4', content: [{ type: 'text', text: 'done' }] }] }, toolUseResult: { agentId: 'sub1', status: 'completed' } },
-    { ...c, type: 'user', uuid: 'u7', timestamp: ts(70), message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } },
-    { ...c, type: 'system', subtype: 'compact_boundary', uuid: 's1', parentUuid: null, timestamp: ts(80), compactMetadata: { trigger: 'manual', preTokens: 150000, postTokens: 12000 } },
-    { ...c, type: 'attachment', uuid: 'q1', timestamp: ts(90), attachment: { type: 'queued_command', prompt: 'and also run the tests', origin: { kind: 'human' } } },
-  ];
-}
-function subLines(cwd, sid) {
-  const c = { sessionId: sid, cwd, version: '2.1.330', isSidechain: true };
-  return [
-    { ...c, type: 'user', uuid: 'su1', timestamp: ts(41), message: { role: 'user', content: 'find the secret ' + SECRET } },
-    { ...c, type: 'assistant', uuid: 'sa1', timestamp: ts(42), message: { id: 'sm1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_s1', name: 'Read', input: { file_path: '/etc/passwd' } }] } },
-    { ...c, type: 'user', uuid: 'su2', timestamp: ts(43), toolDenialKind: 'permission-rule', permissionDecision: { decision: 'reject', source: 'config', reasonType: 'rule', reasonCode: 'x' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_s1', is_error: true, content: 'Permission for this action was denied by a rule' }] } },
-  ];
-}
+const { T0, ts, SECRET, PROMPT, mainLines, subLines } = req('core/ledger-synth');
 const write = (file, lines) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n'); return file; };
 const append = (file, lines) => fs.appendFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
 
