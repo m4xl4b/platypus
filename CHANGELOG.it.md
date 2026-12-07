@@ -4,6 +4,16 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.4: aggiornamenti delle dipendenze
+
+Cinque dei sei aggiornamenti proposti da Dependabot il 2026-12-03, verificati e pubblicati insieme.
+
+- **Electron 45.5.0** (era 44.9.3): Chromium 156 e Node.js 24.22. Nessuno dei cambiamenti che Electron 45 rende incompatibili tocca Platypus: il preload carica solo `electron`, ogni `window.open` è rifiutato e `safeStorage` non si usa.
+- **Shell Tauri:** `sha2` 0.11.1 (era 0.10.9; l'HMAC della stretta di mano con il motore torna ancora con i suoi vettori noti), `windows-registry` 0.101.0 (era 0.6.1; avvio all'accesso e notifiche su Windows), e lo strumento di build `@tauri-apps/cli` 2.13.0 (era 2.12.5).
+- **Strumenti per le release:** `resedit` 3.1.1 (era 3.1.0), mai incluso nell'app.
+- **Finestra Electron nelle prove isolate:** con `PLATYPUS_DATA_DIR` impostata (prove, cicli di sviluppo) la finestra non cerca più le vecchie preferenze di Agent Office nel profilo Windows vero; con un `USERPROFILE` temporaneo quella ricerca lanciava un errore e la finestra non si apriva. La shell Tauri teneva già le sue preferenze in `PLATYPUS_DATA_DIR`.
+- **Non ancora:** `@huggingface/transformers` 4 per l'ONNX opzionale. Le prove usano un modulo finto al suo posto, quindi un verde non dice niente sulla versione 4; aspetta una prova con un modello vero.
+
 ## 2.19.3: piccole correzioni
 
 Quattro piccoli bug rimasti dopo la 2.19.2.

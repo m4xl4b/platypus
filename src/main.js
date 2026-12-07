@@ -52,7 +52,11 @@ let cfg = { pin: true, bounds: null, askedHooks: false, showCowork: true, notify
 function loadCfg() {
   // preferenze della finestra salvate quando l'app si chiamava Agent Office
   let file = cfgFile();
-  if (!fs.existsSync(file)) { const old = path.join(app.getPath('appData'), 'Agent Office', 'config.json'); if (fs.existsSync(old)) file = old; }
+  // con PLATYPUS_DATA_DIR (prove, loop, harness) mai: su Windows app.getPath('appData') è la cartella vera, non %APPDATA%
+  // (come in ensureStartMenuShortcut), e con USERPROFILE spostato lancia un errore che fermava l'avvio (2.19.4)
+  if (!fs.existsSync(file) && !process.env.PLATYPUS_DATA_DIR) {
+    try { const old = path.join(app.getPath('appData'), 'Agent Office', 'config.json'); if (fs.existsSync(old)) file = old; } catch {}
+  }
   try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch {}
 }
 let saveTimer = null;

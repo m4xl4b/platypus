@@ -1,7 +1,7 @@
 {
   "name": "platypus",
   "productName": "Platypus",
-  "version": "2.19.3",
+  "version": "2.19.4",
   "description": "Pixel-art 80s office that shows your Claude Code sessions, agents and subagents in real time.",
   "main": "src/main.js",
   "desktopName": "platypus.desktop",
@@ -32,7 +32,7 @@
     "dist:tools": "npm ci --prefix tools/build"
   },
   "devDependencies": {
-    "electron": "44.9.3"
+    "electron": "45.5.0"
   },
   "build": {
     "appId": "com.platypus.desktop",
