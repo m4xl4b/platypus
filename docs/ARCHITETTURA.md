@@ -53,7 +53,7 @@ flowchart TB
   OUT -- "hook, sezione del CLAUDE.md,<br/>solo quando confermi" --> FILES
   AN <--> EMB
   ST -- "history.js, store/" --> DB
-  AN -- "book, risks, parcels" --> DB
+  AN -- "libro, rischi, pacchi" --> DB
   SRV -- "patch SSE, JSON" --> PAGE
   PAGE -- "chiamate API con una sessione" --> SRV
   SRV -- "notifiche, contatori" --> SHELL
