@@ -279,7 +279,7 @@ function indexFile(file, { kind = 'own', budget = null, maxFile = MAX_FILE } = {
 const markersOf = (kind, lines = false) => (kind === 'own' ? ['"api-request', '"assistant"', '"fork-context-ref"'] : kind === 'own-lines' ? ['"user"', '"assistant"', '"attachment"'] : lines ? ['"api-request', '"user"', '"assistant"', '"attachment"'] : ['"api-request']);
 // l'impronta di un testo, normalizzato (senza spazi ai bordi né <system-reminder> intorno): intero, e i primi e gli
 // ultimi 64 caratteri (un allegato può arrivare dentro un blocco con altro testo intorno). Solo hash, mai il testo
-const normText = t => String(t || '').trim().replace(/^<system-reminder>\s*/, '').replace(/\s*<\/system-reminder>$/, '').trim();
+const normText = t => String(t || '').trim().replace(/^<system-reminder(?:\s[^>\n]{0,200})?>\s*/, '').replace(/\s*<\/system-reminder>$/, '').trim();
 const fpOf = s => crypto.createHash('sha256').update(s).digest('hex').slice(0, 32);
 function fpsOf(text) {
   const s = normText(text);
@@ -294,7 +294,7 @@ function attachCat(type, text) {
   let cat = c.ATTACH_CAT[type] || 'reminders';
   if ((cat === 'hook-context' || cat === 'reminders') && c.PLATYPUS_SIG.test(text || '')) cat = 'platypus';
   if (cat === 'your-prompt' && String(text || '').includes('<task-notification')) cat = 'reminders';
-  if ((cat === 'your-prompt' || cat === 'reminders') && c.isAgentMail(text)) cat = 'agent-mail';
+  if (cat === 'your-prompt' || cat === 'reminders') { const tc = c.tagCat(text); if (tc) cat = tc; }
   return cat;
 }
 const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sortKeys(v[k])])) : v);
@@ -384,13 +384,14 @@ function sourcesFor(file, { forkParent = null, maxOther = MAX_SOURCES } = {}) {
 function wireTextCat(t) {
   const s = String(t || '').trimStart();
   if (SUMMARY_PREFIX.test(s)) return 'summary';
-  if (C().isAgentMail(s)) return 'agent-mail'; // il messaggio di un altro agente (2.19.2)
-  const inner = s.replace(/^<system-reminder>\s*/, '');
+  const tc = C().tagCat(s); // un altro agente, un avviso dell'ambiente, un riassunto (2.19.2, 2.19.3)
+  if (tc) return tc;
+  const inner = s.replace(C().REMINDER_OPEN, '');
   if (C().PLATYPUS_SIG.test(inner)) return 'platypus';
   if (MEMORY_SIG.test(inner.slice(0, 2000))) return 'memory';
   if (HOOK_SIG.test(inner)) return 'hook-context';
   if (LISTING_SIG.test(inner)) return 'fixed';
-  if (s.startsWith('<system-reminder>') || s.startsWith('[Request interrupted') || s.startsWith('<task-notification')) return 'reminders';
+  if (C().REMINDER_AT.test(s) || s.startsWith('[Request interrupted') || s.startsWith('<task-notification')) return 'reminders';
   return 'your-prompt';
 }
 function textOfContent(c) {

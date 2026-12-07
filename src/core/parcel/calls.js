@@ -81,17 +81,33 @@ function imagesIn(c) { return Array.isArray(c) ? c.filter(b => b && (b.type === 
 // la categoria di un testo dell'utente
 function userTextCat(t) {
   const s = String(t || '').trimStart();
-  if (PLATYPUS_SIG.test(s.replace(/^<system-reminder>\s*/, ''))) return 'platypus';
-  if (s.startsWith('<system-reminder>') || s.startsWith('[Request interrupted') || s.startsWith('<task-notification')) return 'reminders';
+  if (PLATYPUS_SIG.test(s.replace(REMINDER_OPEN, ''))) return 'platypus';
+  if (REMINDER_AT.test(s) || s.startsWith('[Request interrupted') || s.startsWith('<task-notification')) return 'reminders';
   if (/^Stop hook feedback|^[A-Za-z]+ hook (?:feedback|additional context)/i.test(s)) return 'hook-context';
   return 'your-prompt';
 }
+// un <system-reminder> anche con attributi (2.19.3: Claude Code scrive <system-reminder id="…"> in alcuni comandi in coda)
+const REMINDER_OPEN = /^<system-reminder(?:\s[^>\n]{0,200})?>\s*/;
+const REMINDER_AT = /^<system-reminder[\s>]/;
+// il primo tag di un testo: all'inizio, o dentro un <system-reminder> (anche con attributi), anche dopo una sola riga
+// che lo presenta ("Another Claude session sent a message:"). Un tag citato in mezzo a un testo non conta
+const LEAD_TAG = /^(?:<system-reminder(?:\s[^>\n]{0,200})?>\s*)?(?:[^\n<]{0,160}\n\s*)?<([a-z][a-z_-]{1,40})\b/;
+const leadTag = t => { const m = LEAD_TAG.exec(String(t || '').trimStart()); return m ? m[1] : ''; };
 // i messaggi di altri agenti (2.19.2): un compagno di un team, un SendMessage, un'altra sessione. Arrivano come testo
 // dell'utente (quelli dei compagni senza `origin`, con una riga "Another Claude session…" prima del tag), ma non sono
-// parole di chi lavora: hanno una categoria loro. Un comando in coda arriva dentro <system-reminder id="…"> con una
-// riga che lo presenta
-const AGENT_MAIL_SIG = /^(?:<system-reminder(?:\s[^>\n]{0,200})?>\s*)?(?:[^\n<]{0,160}\n\s*)?<(?:teammate-message|agent-message|cross-session-message)\b/;
-const isAgentMail = t => AGENT_MAIL_SIG.test(String(t || '').trimStart());
+// parole di chi lavora: hanno una categoria loro
+const AGENT_TAGS = new Set(['teammate-message', 'agent-message', 'cross-session-message']);
+// gli avvisi dell'ambiente (2.19.3): la CI di una PR, le altre sessioni, l'app desktop, le lettere di ritorno. Arrivano
+// come testo dell'utente o come comando in coda, ma nessuno li ha scritti: sono promemoria
+const SYSTEM_TAGS = new Set(['ci-monitor-event', 'side-sessions-event', 'desktop-app-activity', 'task-notification']);
+// il riassunto di una compattazione nell'app desktop arriva come comando in coda, aperto da questo tag (2.19.3)
+const SUMMARY_TAGS = new Set(['tools-used-before-summary']);
+const isAgentMail = t => AGENT_TAGS.has(leadTag(t));
+// la categoria che dice il primo tag, o '' se non ne dice nessuna
+function tagCat(t) {
+  const g = leadTag(t);
+  return !g ? '' : AGENT_TAGS.has(g) ? 'agent-mail' : SYSTEM_TAGS.has(g) ? 'reminders' : SUMMARY_TAGS.has(g) ? 'summary' : '';
+}
 // da dove viene una riga user, quando Claude Code lo scrive (2.1.3xx: origin.kind 'human', 'peer', 'task-notification'…)
 const originOf = o => (o && o.origin && typeof o.origin === 'object' ? String(o.origin.kind || '') : '');
 // la categoria del testo di una riga user: le righe meta sono promemoria; dove la riga dice da dove viene, solo
@@ -100,7 +116,8 @@ function lineTextCat(o, t) {
   const k = originOf(o);
   if (o.isMeta) return isAgentMail(t) ? 'agent-mail' : PLATYPUS_SIG.test(t || '') ? 'platypus' : 'reminders';
   if (k === 'human') return userTextCat(t);
-  if (isAgentMail(t)) return 'agent-mail';
+  const tc = tagCat(t);
+  if (tc) return tc;
   const cat = userTextCat(t);
   if (cat !== 'your-prompt' || !k) return cat;
   return k === 'peer' ? 'agent-mail' : 'reminders';
@@ -241,7 +258,11 @@ function scan(file, { maxCalls = MAX_CALLS, skipIds = null, main = false, own = 
       if (cat === 'your-prompt' && text.includes('<task-notification')) cat = 'reminders';
       // un comando in coda (o un promemoria) che è il messaggio di un altro agente
       // (più blocchi resi: il messaggio può non essere il primo; il comando in coda lo dice da solo)
-      if ((cat === 'your-prompt' || cat === 'reminders') && (isAgentMail(text) || isAgentMail(typeof at.prompt === 'string' ? at.prompt : '') || (r && o.rendered.some(x => x && isAgentMail(typeof x.content === 'string' ? x.content : textOfContent(x.content)))))) cat = 'agent-mail';
+      // e così un avviso dell'ambiente (promemoria) o il riassunto di una compattazione (2.19.3)
+      if (cat === 'your-prompt' || cat === 'reminders') {
+        const tc = [text, typeof at.prompt === 'string' ? at.prompt : '', ...(r ? o.rendered.map(x => (x && typeof x.content === 'string' ? x.content : textOfContent(x && x.content))) : [])].map(tagCat).find(Boolean);
+        if (tc) cat = tc;
+      }
       const bix = addBlock({ line: li, bi: -1, cat, tool: '', label: String(at.type || 'attachment').slice(0, 40), chars: tk.charsOf(text), img: 0, call: -1, tokens: 0, how: 'estimated', r });
       if (bix >= 0) { rec.b.push(bix); noteOf(text, bix); }
       return;
@@ -631,4 +652,4 @@ function textOf(file, S, bix) {
   return null;
 }
 
-module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT, isAgentMail };
+module.exports = { scan, analyse, chainOf, blocksOf, inputCat, textOf, toolKey, toolLabel, INPUT_CATS, OUT_CATS, PLATYPUS_SIG, IMAGE_TOKENS, ATTACH_CAT, isAgentMail, tagCat, REMINDER_OPEN, REMINDER_AT };

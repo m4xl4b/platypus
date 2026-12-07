@@ -4,6 +4,15 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.3: piccole correzioni
+
+Quattro piccoli bug rimasti dopo la 2.19.2.
+
+- **Gli avvisi della CI e dell'app non sono il tuo prompt.** Un avviso della CI di una pull request (`<ci-monitor-event>`), un avviso dell'app desktop (`<side-sessions-event>`, `<desktop-app-activity>`) o una notifica di un task contavano come tuo prompt quando arrivavano come semplice messaggio dell'utente o come comando in coda. Ora vanno fra i promemoria di sistema, e il riassunto che l'app desktop aggiunge dopo una compattazione va nel riassunto. La divisione ricostruita e quella esatta (`≡`) sono d'accordo.
+- **Un promemoria con attributi è un promemoria.** `<system-reminder id="…">` non era riconosciuto come promemoria di sistema, e quello che portava poteva finire nel tuo prompt.
+- **Le sessioni passate si rileggono.** Lo storico salvato prima della 2.19.2 teneva la divisione vecchia, e "Le tue parole nel pacco" del Libro restava alta per le sessioni passate. Ora Platypus riscrive quelle chiamate in sottofondo, una sessione alla volta e nel solito limite di ogni passata, dai transcript ancora sul computer; una chiamata il cui transcript non c'è più tiene i suoi numeri. Le chiamate salvate dalla 2.19.2 non si rileggono: lì un avviso della CI conta ancora come tuo prompt (circa lo 0,1%).
+- **La busta non vola più dietro la bacheca.** Una busta il cui arco attraversava la bacheca del piano spariva dietro di lei: ora vola piatta, o fa il giro sotto la bacheca.
+
 ## 2.19.2: le tue parole sono tue
 
 Dopo la 2.19.1, una sessione con un team di agenti mostrava il tuo prompt a circa il 30% di ogni pacco. Le parole non erano tue: i messaggi che i compagni mandano al capo arrivano come testo dell'utente, e Platypus li contava come tuo prompt. In quella sessione i tuoi prompt erano lo 0,1%.

@@ -514,6 +514,7 @@ function body(ok, tmp) {
     ok(T('<system-reminder>\nThe date is today.</system-reminder>') === 'reminders' && T('Please fix it') === 'your-prompt', 'filo: promemoria e prompt');
     ok(T('<system-reminder>\nThe following skills are available for use</system-reminder>') === 'fixed', 'filo: gli elenchi (skill, strumenti differiti) nella parte fissa');
     ok(T('Another Claude session sent a message:\n<teammate-message teammate_id="reader">\nDone.</teammate-message>') === 'agent-mail' && T('<system-reminder>\n<agent-message from="w">x</agent-message></system-reminder>') === 'agent-mail' && T('Please check how <teammate-message> is parsed') === 'your-prompt', 'filo: i messaggi di altri agenti (2.19.2), non un tag citato nel tuo prompt');
+    ok(T('<ci-monitor-event pr="35">ok</ci-monitor-event>') === 'reminders' && T('<system-reminder id="ab12">\nThe date is today.</system-reminder>') === 'reminders' && T('<system-reminder>\n<tools-used-before-summary>Bash</tools-used-before-summary>\nSummary: x') === 'summary' && T('<system-reminder id="ab12">\nContents of /w/CLAUDE.md:\n# rules') === 'memory', 'filo: gli avvisi dell\'ambiente, i promemoria con attributi, il riassunto dell\'app (2.19.3)');
   }
 
   // ---------------------------------------------------------------- lettura grezza

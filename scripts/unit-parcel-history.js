@@ -144,6 +144,50 @@ function body(ok, tmp) {
   ok(coll.count({}) === docsBefore && H.written === w0 && r.docs === 0, 'riavvio: il segno di ogni agente viene dallo storico, nessuna chiamata riscritta');
   ok(ph2.sweep(state, { now: now + PH.SWEEP_MS * 3 }).sessions === 0, 'fine: dopo l\'ultimo giro la sessione finita non si guarda più');
 
+  // ---------------------------------------------------------------- lo storico scritto prima della 2.19.2 (2.19.3)
+  console.log('pacco nello storico: le chiamate scritte prima della 2.19.2 si rifanno');
+  {
+    const cwdM = '/work/mail';
+    const m = new Synth({ fixed: 9000, sid: 'ph-mail-1', cwd: cwdM });
+    m.prompt('Start the team, please.').origin = { kind: 'human' };
+    for (let i = 0; i < 3; i++) {
+      m.prompt('Another Claude session sent a message:\n<teammate-message teammate_id="reader">\n' + fake('en', 4000) + '\n</teammate-message>');
+      m.call([{ text: 'Noted.' }]); m.t += 4 * MIN;
+    }
+    const fileM = write(path.join(tmp, 'claude', 'projects', '-work-mail', m.sid + '.jsonl'), m.lines);
+    const parcelsM = new Parcels({ locate: sid => (sid === m.sid ? { main: fileM, cwd: cwdM } : null) });
+    const HM = rejectHistory();
+    const offM = { ...officeSession(m.sid, cwdM), ended: true };
+    new PH.ParcelHistory({ history: HM, parcels: parcelsM }).sweep({ sessions: new Map([[m.sid, offM]]) }, { now: Date.now() + 10 * MIN });
+    const collM = HM.store.collection('parcels');
+    const right = collM.find({ session: m.sid }).sort((a, b) => a.n - b.n);
+    // com'erano prima della 2.19.2: i messaggi del compagno nel tuo prompt, senza la chiave agent-mail; e una chiamata il
+    // cui totale non torna più (i numeri delle chiamate cambiati fra le versioni): quella resta com'è
+    for (const d of right) {
+      const input = { ...d.input, 'your-prompt': d.input['your-prompt'] + d.input['agent-mail'] };
+      delete input['agent-mail'];
+      collM.put({ ...d, input, ...(d.n === 1 ? { total: d.total + 7 } : {}) });
+    }
+    const oldShare = PH.statsOf((() => { const r = { sums: { total: 0, fixed: 0, tools: 0, rent: 0, mainTotal: 0, mainPrompt: 0, compact: 0 }, slots: new Set() }; for (const d of collM.find({})) { r.sums.total += d.total; r.sums.mainTotal += d.total; r.sums.mainPrompt += d.input['your-prompt']; } return r; })()).prompt_share;
+    // un'altra sessione vecchia, il cui transcript non c'è più
+    collM.put({ ...right[0], _id: 'ph-gone:main:1', session: 'ph-gone', input: (({ 'agent-mail': _, ...rest }) => rest)(right[0].input) });
+    const phM = new PH.ParcelHistory({ history: HM, parcels: parcelsM });
+    const r1 = phM.sweep({ sessions: new Map() }, { now: Date.now() });
+    const after = collM.find({ session: m.sid }).sort((a, b) => a.n - b.n);
+    const share = HM.stats.get(m.sid) && HM.stats.get(m.sid).prompt_share;
+    ok(r1.restaled && r1.restaled.session === 'ph-gone' && collM.get('ph-gone:main:1').input['agent-mail'] === 0, 'storico vecchio: una sessione senza transcript tiene i suoi numeri, con agent-mail a 0 (non si cerca più)');
+    const r2 = phM.sweep({ sessions: new Map() }, { now: Date.now() });
+    const after2 = collM.find({ session: m.sid }).sort((a, b) => a.n - b.n);
+    ok(r2.restaled && r2.restaled.session === m.sid && r2.restaled.rewritten === right.length - 1 && after2.every(d => 'agent-mail' in d.input) && HM.rejected === 0,
+      `storico vecchio: la sessione si rianalizza fuori dall'ufficio, ${r2.restaled && r2.restaled.rewritten} chiamate di ${right.length} riscritte con lo stesso _id; la guardia non scarta niente`);
+    ok(after2.slice(1).every((d, i) => JSON.stringify(d.input) === JSON.stringify(right[i + 1].input) && d.t === right[i + 1].t) && after2[0].input['agent-mail'] === 0 && after2[0].total === right[0].total + 7,
+      'storico vecchio: le chiamate riscritte hanno la divisione nuova e l\'ora di allora; quella col totale cambiato resta com\'era');
+    const share2 = HM.stats.get(m.sid) && HM.stats.get(m.sid).prompt_share;
+    ok(oldShare > 20 && share2 < oldShare / 3, `storico vecchio: le tue parole nel riassunto passano da ${oldShare}% a ${share2}%`);
+    ok(phM.sweep({ sessions: new Map() }, { now: Date.now() }).restaled === null && phM.restaleDone, 'storico vecchio: finito il lavoro, i giri dopo non cercano più');
+    void after; void share;
+  }
+
   // ---------------------------------------------------------------- le metriche per sessione
   console.log('pacco nello storico: le metriche per sessione');
   const want = expected(parcels, s.sid, ['main', 'sub01']);
