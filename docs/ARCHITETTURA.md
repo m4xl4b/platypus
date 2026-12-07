@@ -6,8 +6,8 @@ Platypus è diviso in tre strati indipendenti. È quello che permette di farlo g
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ Guscio desktop        src/main.js + src/preload.js         │  Electron: finestra, icona nella barra,
-│ (sostituibile)        src/autostart.js                     │  notifiche, avvio all'accesso
+│ Guscio desktop        src/main.js + src/preload.js         │  Electron (o Tauri, shells/tauri):
+│ (sostituibile)        src/autostart.js                     │  finestra, barra, notifiche, avvio
 ├────────────────────────────────────────────────────────────┤
 │ Interfaccia           renderer/  (HTML, CSS, JS, canvas)    │  la stessa pagina nella finestra
 │                                                            │  e nel browser
@@ -15,8 +15,114 @@ Platypus è diviso in tre strati indipendenti. È quello che permette di farlo g
 │ Motore                src/core/  (Node.js, nessuna         │  legge i dati di Claude Code, tiene lo
 │                       dipendenza esterna)                  │  stato, serve pagina e API su HTTP
 └────────────────────────────────────────────────────────────┘
-        ▲ transcript e registro (~/.claude)      ▲ hook (curl → 127.0.0.1:47800)
-                                                 ▲▼ hook di feedback (http → /platypus-hook/feedback, facoltativi)
+        ▲ transcript e registro (~/.claude)      ▲ hook (curl su TLS, chiave fissata → 127.0.0.1:47800)
+                                                 ▲▼ hook di feedback (/platypus-hook/feedback, facoltativi)
+```
+
+## Disegni
+
+Tre immagini dello stesso sistema: le parti e cosa passa fra loro, una richiesta di permesso dall'inizio alla fine, e il percorso di una riga del transcript. Sono scritti in Mermaid, così GitHub li disegna e cambiano con il testo. I confini di fiducia per la sicurezza sono disegnati nel modello delle minacce ([`security/THREAT_MODEL.md`](security/THREAT_MODEL.md), sezione 4).
+
+### Le parti e i flussi di dati
+
+```mermaid
+flowchart LR
+  subgraph CLA["Claude Code e Cowork"]
+    CC["agenti di Claude Code<br/>CLI, app desktop, sottoagenti"]
+    TR[("transcript e registro<br/>~/.claude/projects")]
+    CW[("cartelle di Cowork")]
+    SET[("settings.json<br/>hook")]
+    MD[("CLAUDE.md<br/>di un progetto")]
+  end
+  subgraph ENG["Motore: src/core, Node.js, nessuna dipendenza npm"]
+    SRC["sources.js<br/>legge transcript e registro"]
+    HK["punti degli hook<br/>/platypus-hook/*"]
+    ST["state.js<br/>sessioni, agenti, costi, allarmi"]
+    AN["analisi<br/>mappa, bolla, verifica, sorpresa,<br/>pacco, rischio e paura"]
+    BK["bottega.js<br/>libro di bottega"]
+    FB["feedback.js e regole<br/>risposte agli agenti"]
+    HI["history.js e store/"]
+    NT["notify.js"]
+    OS["hooks.js, claudemd.js, osint.js<br/>scritture su file e sistema"]
+    SRV["index.js<br/>API HTTP e SSE su 127.0.0.1"]
+  end
+  DB[("~/.platypus<br/>platypus.db, opzioni, chiavi")]
+  EMB["motori del significato, facoltativi<br/>Ollama in locale, ONNX"]
+  PAGE["Interfaccia: renderer/<br/>ufficio, mappa, pacco, Libro"]
+  EL["guscio Electron<br/>src/main.js, preload"]
+  TA["guscio Tauri<br/>shells/tauri"]
+
+  CC -- scrive --> TR
+  TR --> SRC
+  CW --> SRC
+  CC -- "eventi degli hook: curl, TLS, chiave" --> HK
+  SRC --> ST
+  HK --> ST
+  ST --> AN
+  AN <--> EMB
+  AN --> BK
+  ST --> FB
+  BK --> FB
+  FB -- "additionalContext, ask" --> CC
+  ST --> HI
+  AN --> HI
+  HI <--> DB
+  ST --> NT
+  ST --> SRV
+  AN --> SRV
+  SRV -- "patch SSE, JSON" --> PAGE
+  PAGE -- "chiamate API con una sessione" --> SRV
+  SRV --> OS
+  OS -- "installa o toglie gli hook" --> SET
+  OS -- "sezione fra marcatori, dopo l'anteprima" --> MD
+  NT -- "notifiche, contatori" --> EL
+  NT -- "/api/shell/events" --> TA
+  EL -- "fa girare il motore nel suo processo,<br/>mostra la pagina" --> PAGE
+  TA -- "avvia node src/standalone.js,<br/>mostra la pagina" --> PAGE
+```
+
+Cosa legge e cosa scrive fuori da Platypus: i file di Claude Code si leggono soltanto, tranne `settings.json` (gli hook, quando li installi) e il `CLAUDE.md` di un progetto (la sezione del Libro, solo dopo che ne confermi l'anteprima). Tutto quello che Platypus tiene sta in `~/.platypus` (vedi *Dati sul disco*). Le sole chiamate di rete vanno ai motori del significato sullo stesso computer, quando li accendi.
+
+### Una richiesta di permesso, dall'inizio alla fine
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant E as Motore (index.js, state.js)
+  participant P as Pagina (renderer)
+  actor U as Tu
+  CC->>E: POST /platypus-hook/permission (curl, TLS con chiave fissata, chiave dell'hook)
+  E->>E: state.applyHook: l'agente aspetta, il suo rischio
+  alt ufficio aperto e approveFromOffice acceso
+    E-->>P: patch SSE: il fumetto con la richiesta
+    E-->>U: notifica dal guscio
+    U->>P: Y, E o N (dopo 0,4 s in vista)
+    P->>E: POST /api/approve (allow, always, deny)
+    E-->>CC: risposta dell'hook con la decisione
+  else ufficio chiuso, troppe in attesa, o nessuna risposta entro approveWaitSec (120 s)
+    E-->>CC: 204, nessuna risposta
+    Note over CC: Claude Code chiede nel suo prompt
+  end
+```
+
+Se rispondi prima nel terminale, Claude Code chiude l'hook e il fumetto sparisce.
+
+### Una riga del transcript, dal disco alla pagina e allo storico
+
+```mermaid
+flowchart TB
+  L["una riga nuova in un transcript"] --> S["sources.js<br/>legge solo quello che si è aggiunto"]
+  S --> ST["state.js<br/>agente, strumento, costo, allarmi"]
+  ST --> A1["mappa, bolla, stella polare<br/>worldmap.js, semantic.js"]
+  ST --> A2["verifica e sorpresa<br/>grounding.js, surprise.js"]
+  ST --> A3["rischio e paura<br/>risk.js, prudence.js, fear.js"]
+  A2 --> BK["libro di bottega<br/>bottega.js"]
+  ST --> Q["coda di scrittura<br/>history.js"]
+  A3 --> Q
+  Q --> DB[("platypus.db<br/>passi, sessioni, rischi")]
+  ST --> PT["state-patch.js<br/>solo le differenze"]
+  PT --> P["pagina: SSE /events"]
+  P -. "quando apri il pacco" .-> PC["parcel/<br/>rilegge il transcript, a richiesta"]
 ```
 
 ## Motore (`src/core`)

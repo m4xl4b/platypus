@@ -6,8 +6,8 @@ Platypus is split into three independent layers. That is what lets it run the sa
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ Desktop shell         src/main.js + src/preload.js         │  Electron: window, tray icon,
-│ (replaceable)         src/autostart.js                     │  notifications, start at login
+│ Desktop shell         src/main.js + src/preload.js         │  Electron (or Tauri, shells/tauri):
+│ (replaceable)         src/autostart.js                     │  window, tray, notifications, login
 ├────────────────────────────────────────────────────────────┤
 │ Interface             renderer/  (HTML, CSS, JS, canvas)    │  the same page in the window
 │                                                            │  and in the browser
@@ -15,8 +15,114 @@ Platypus is split into three independent layers. That is what lets it run the sa
 │ Engine                src/core/  (Node.js, no external     │  reads Claude Code's data, keeps the
 │                       dependencies)                        │  state, serves page and API over HTTP
 └────────────────────────────────────────────────────────────┘
-        ▲ transcripts and registry (~/.claude)    ▲ hooks (curl → 127.0.0.1:47800)
-                                                  ▲▼ feedback hooks (http → /platypus-hook/feedback, optional)
+        ▲ transcripts and registry (~/.claude)    ▲ hooks (curl over TLS, pinned key → 127.0.0.1:47800)
+                                                  ▲▼ feedback hooks (/platypus-hook/feedback, optional)
+```
+
+## Diagrams
+
+Three pictures of the same system: the parts and what flows between them, one permission request from start to end, and the path of a transcript line. They are written in Mermaid, so GitHub draws them and they change with the text. The trust boundaries for security are drawn in the threat model ([`security/THREAT_MODEL.md`](security/THREAT_MODEL.md), section 4).
+
+### Parts and data flows
+
+```mermaid
+flowchart LR
+  subgraph CLA["Claude Code and Cowork"]
+    CC["Claude Code agents<br/>CLI, desktop app, subagents"]
+    TR[("transcripts and registry<br/>~/.claude/projects")]
+    CW[("Cowork folders")]
+    SET[("settings.json<br/>hooks")]
+    MD[("CLAUDE.md<br/>of a project")]
+  end
+  subgraph ENG["Engine: src/core, Node.js, no npm dependencies"]
+    SRC["sources.js<br/>reads transcripts and registry"]
+    HK["hook endpoints<br/>/platypus-hook/*"]
+    ST["state.js<br/>sessions, agents, costs, alerts"]
+    AN["analyses<br/>map, bubble, grounding, surprise,<br/>parcel, risk and fear"]
+    BK["bottega.js<br/>Workshop book"]
+    FB["feedback.js and rules<br/>answers to the agents"]
+    HI["history.js and store/"]
+    NT["notify.js"]
+    OS["hooks.js, claudemd.js, osint.js<br/>file and system writers"]
+    SRV["index.js<br/>HTTP API and SSE on 127.0.0.1"]
+  end
+  DB[("~/.platypus<br/>platypus.db, settings, keys")]
+  EMB["meaning engines, optional<br/>Ollama on loopback, ONNX"]
+  PAGE["Interface: renderer/<br/>office, map, parcel, Book"]
+  EL["Electron shell<br/>src/main.js, preload"]
+  TA["Tauri shell<br/>shells/tauri"]
+
+  CC -- writes --> TR
+  TR --> SRC
+  CW --> SRC
+  CC -- "hook events: curl, TLS, hook key" --> HK
+  SRC --> ST
+  HK --> ST
+  ST --> AN
+  AN <--> EMB
+  AN --> BK
+  ST --> FB
+  BK --> FB
+  FB -- "additionalContext, ask" --> CC
+  ST --> HI
+  AN --> HI
+  HI <--> DB
+  ST --> NT
+  ST --> SRV
+  AN --> SRV
+  SRV -- "SSE patches, JSON" --> PAGE
+  PAGE -- "API calls with a session" --> SRV
+  SRV --> OS
+  OS -- "install or remove the hooks" --> SET
+  OS -- "section between markers, after preview" --> MD
+  NT -- "notifications, counts" --> EL
+  NT -- "/api/shell/events" --> TA
+  EL -- "runs the engine in its process,<br/>shows the page" --> PAGE
+  TA -- "starts node src/standalone.js,<br/>shows the page" --> PAGE
+```
+
+What reads and what writes outside Platypus: Claude Code's files are only read, except `settings.json` (the hooks, when you install them) and a project's `CLAUDE.md` (the Book's section, only after you confirm its preview). Everything Platypus keeps is in `~/.platypus` (see *Data on disk*). The only network calls are to the meaning engines on the same computer, when you turn them on.
+
+### A permission request, from start to end
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant E as Engine (index.js, state.js)
+  participant P as Page (renderer)
+  actor U as You
+  CC->>E: POST /platypus-hook/permission (curl, pinned TLS, hook key)
+  E->>E: state.applyHook: the agent is waiting, its risk
+  alt office open and approveFromOffice on
+    E-->>P: SSE patch: balloon with the request
+    E-->>U: notification from the shell
+    U->>P: Y, E or N (after 0.4 s in sight)
+    P->>E: POST /api/approve (allow, always, deny)
+    E-->>CC: hook answer with the decision
+  else office closed, too many waiting, or no answer in approveWaitSec (120 s)
+    E-->>CC: 204, no answer
+    Note over CC: Claude Code asks in its own prompt
+  end
+```
+
+If you answer in the terminal first, Claude Code closes the hook and the balloon goes away.
+
+### A transcript line, from disk to the page and the history
+
+```mermaid
+flowchart TB
+  L["a new line in a transcript"] --> S["sources.js<br/>reads only what was added"]
+  S --> ST["state.js<br/>agent, tool, cost, alerts"]
+  ST --> A1["map, bubble, north star<br/>worldmap.js, semantic.js"]
+  ST --> A2["grounding and surprise<br/>grounding.js, surprise.js"]
+  ST --> A3["risk and fear<br/>risk.js, prudence.js, fear.js"]
+  A2 --> BK["Workshop book<br/>bottega.js"]
+  ST --> Q["write queue<br/>history.js"]
+  A3 --> Q
+  Q --> DB[("platypus.db<br/>steps, sessions, risks")]
+  ST --> PT["state-patch.js<br/>only the differences"]
+  PT --> P["page: SSE /events"]
+  P -. "when you open the parcel" .-> PC["parcel/<br/>reads the transcript again, on request"]
 ```
 
 ## Engine (`src/core`)

@@ -4,9 +4,10 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
-## 2.19.7: the sections of the system prompt
+## 2.19.7: the sections of the system prompt, and architecture diagrams
 
 - **The system prompt opens again into its sections.** In a running Platypus, the opened fixed part could show the three blocks of the system prompt without their sections, with the note "The sections of the system prompt cannot be read". The numbers of a request's shape stay in memory between one analysis and the next, but the sections were looked for again in the transcripts, and that search could fail, for example when the file holding the shape had left the cache. Platypus now remembers where the shape is and reads its sections from there.
+- **Docs: architecture diagrams.** The architecture notes gain three diagrams, drawn by GitHub from Mermaid: the parts and what flows between them, a permission request from start to end, and the path of a transcript line to the page and the history. The layer picture now says that hooks travel over TLS and that the shell can be Tauri.
 
 ## 2.19.6: the fixed part, opened
 
