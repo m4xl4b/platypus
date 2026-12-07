@@ -26,7 +26,7 @@ Tre immagini dello stesso sistema: le parti e cosa passa fra loro, una richiesta
 ### Le parti e i flussi di dati
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph CLA["Claude Code e Cowork"]
     CC["agenti di Claude Code<br/>CLI, app desktop, sottoagenti"]
     TR[("transcript e registro<br/>~/.claude/projects")]

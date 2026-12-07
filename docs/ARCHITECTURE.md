@@ -26,7 +26,7 @@ Three pictures of the same system: the parts and what flows between them, one pe
 ### Parts and data flows
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph CLA["Claude Code and Cowork"]
     CC["Claude Code agents<br/>CLI, desktop app, subagents"]
     TR[("transcripts and registry<br/>~/.claude/projects")]
