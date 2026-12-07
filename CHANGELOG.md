@@ -4,6 +4,10 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.7: the sections of the system prompt
+
+- **The system prompt opens again into its sections.** In a running Platypus, the opened fixed part could show the three blocks of the system prompt without their sections, with the note "The sections of the system prompt cannot be read". The numbers of a request's shape stay in memory between one analysis and the next, but the sections were looked for again in the transcripts, and that search could fail, for example when the file holding the shape had left the cache. Platypus now remembers where the shape is and reads its sections from there.
+
 ## 2.19.6: the fixed part, opened
 
 The parcel showed the fixed part of a call as one number. When Claude Code records the request it sends (2.1.3xx), it now opens into what it is made of.
