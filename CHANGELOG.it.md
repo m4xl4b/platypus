@@ -4,6 +4,15 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.5: transformers.js 4 per l'embedder ONNX
+
+Il sesto aggiornamento di Dependabot del 2026-12-03, tenuto fuori dalla 2.19.4, ora provato con il modello vero.
+
+- **`@huggingface/transformers` 4.3.2** (era 3.7.6) per l'embedder ONNX facoltativo, con onnxruntime-node 1.30.0 (era 1.21.0). `npm audit` di `optional/embed-onnx` torna pulito (spariscono gli avvisi di `sharp` e `tar`), e in CI il controllo di quella cartella ora ferma la build invece di segnalare soltanto.
+- **L'embedder funziona con la versione 4.** Così come la proponeva Dependabot, la versione 4 rompeva il provider: prima di caricare un modello decide quali file servono guardando la revisione `main` e non quella fissata, quindi un modello installato con la 2.19.4 o prima non si caricava più («config.json non trovato») e uno installato da zero partiva senza tokenizer. Ora il worker carica il modello dalla sua cartella sul disco (la revisione fissata), e l'installazione manda ogni richiesta al commit fissato, anche quelle a `main`, poi prova il modello come farà il worker, senza rete.
+- **Non serve riscaricare.** Un modello installato da una versione precedente continua a funzionare, con i pacchetti della versione 3 o della 4. Per passare alla 4 rilancia `npm run embed:onnx:install`: npm aggiorna i pacchetti (circa 480 MB, erano 380) e il modello già sul disco si usa così com'è.
+- **I vettori cambiano un poco.** onnxruntime 1.30 dà allo stesso modello quantizzato numeri leggermente diversi (coseno da 0,91 a 0,97 con la 1.21 sullo stesso testo). La cache dei vettori su disco ora segna quale motore li ha fatti e riparte quando cambia, così vettori vecchi e nuovi non si mescolano mai. Calibrazione rifatta con lo stesso insieme: uguale o migliore (AUC 0,94, AUC della deriva 1), e le soglie in uso reggono.
+
 ## 2.19.4: aggiornamenti delle dipendenze
 
 Cinque dei sei aggiornamenti proposti da Dependabot il 2026-12-03, verificati e pubblicati insieme.

@@ -29,7 +29,7 @@ One Node engine (`src/core/index.js`) listens on `127.0.0.1:47800` (`PLATYPUS_PO
 | X2 A hostile repository the agent works on | In | Controls file names, file content, test and error output, git config, `CLAUDE.md`; reaches Platypus only through the agent's tool calls and transcripts. |
 | X3 Another local user on the same machine | In | Loopback ports are shared between users (Windows multi-session, Linux shared host, university or build servers). They can connect to the port and bind it when Platypus is not running. |
 | X4 Another local process of the same user | **Out of scope for confidentiality and for "can do anything the user can" (it can already edit `settings.json`, read `~/.claude`, run code). In scope for two narrower questions**: (a) is a Platypus action reachable that the user did not intend and that goes beyond what the process could do alone (approving a permission the *agent* is waiting on, from a sandboxed or low-integrity process)? (b) hardening that is cheap (a per-install token). The decision on a token is Max's. | |
-| X5 A compromised dependency | In | Electron 45.5.0 (since 2.19.4), Tauri crates, `@tauri-apps/cli`, the optional ONNX module; GitHub Actions. |
+| X5 A compromised dependency | In | Electron 45.5.0 (since 2.19.4), Tauri crates, `@tauri-apps/cli`, the optional ONNX module (`@huggingface/transformers` 4.3.2 with onnxruntime-node 1.30.0, since 2.19.5); GitHub Actions. |
 | X6 Other principals whose files Platypus reads | In | `/root/.claude` and other `/home/*/.claude` in WSL distributions (see section 6), user-listed dirs, Cowork metadata. Their file contents are not trusted. |
 | X7 The network (3.0) | Out for 2.18 | Platypus listens on loopback only. Section 9 lists what changes in server mode. |
 

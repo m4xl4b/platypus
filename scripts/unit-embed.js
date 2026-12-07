@@ -206,6 +206,19 @@ async function providerTests(ok) {
     emb.space(1); await settle(emb); // la catena sceglie al primo uso
     sp = emb.space(1); sp.piece(docs[0]); await settle(emb);
     ok(p3.calls.length === 1 && emb.space(1).piece(docs[0]).length === 12, 'embedding E2: vettori su disco di un\'altra dimensione → si ricalcolano');
+    // lo stesso modello con un altro motore (p.cacheTag, es. transformers.js 3.7 → 4.3): la cache si butta, non si mischia
+    {
+      const tdir = path.join(dir, 'tag'), K = 'c'.repeat(40), vec = new Float32Array([1, 0, 0, 0]);
+      const d1 = new embed.DiskCache(tdir, 'onnx:prova'); await d1.open(4, 'transformers.js 3.7.6'); await d1.put([[K, vec]]);
+      const d2 = new embed.DiskCache(tdir, 'onnx:prova'); await d2.open(4, 'transformers.js 3.7.6');
+      const same = (await d2.get([K])).size;
+      const d3 = new embed.DiskCache(tdir, 'onnx:prova'); await d3.open(4, 'transformers.js 4.3.2');
+      const other = (await d3.get([K])).size, gone3 = !fs.existsSync(d3.file);
+      // un file di prima (senza motore) resta buono per le fonti senza cacheTag (Ollama)
+      const d4 = new embed.DiskCache(tdir, 'ollama:prova'); await d4.open(4); await d4.put([[K, vec]]);
+      const d5 = new embed.DiskCache(tdir, 'ollama:prova'); await d5.open(4);
+      ok(same === 1 && other === 0 && gone3 && (await d5.get([K])).size === 1, 'embedding: vettori su disco di un altro motore dello stesso modello → si ricalcolano; senza motore la cache resta');
+    }
     // tetti: memoria (LRU) e disco
     const p4 = up();
     emb = new embed.Embedder({ settings: { embedEngine: 'auto' }, dir: path.join(dir, 'small'), factories: facts({ ollama: p4, onnx: gone }), memCap: 10, diskCap: 2000 });
@@ -408,11 +421,13 @@ async function ollamaTests(ok) {
 // Un transformers.js finto (CommonJS): vettori deterministici di 12 dimensioni, rifiuta di girare se i modelli remoti
 // non sono spenti, e sbaglia apposta con il testo «BOOM».
 const FAKE_TRANSFORMERS = `'use strict';
-const env = {};
+const env = { version: '9.9.9-fake' };
 ${wordVec.toString()}
 async function pipeline(task, model, opts) {
   if (env.allowRemoteModels !== false) throw new Error('remote models must be off');
   if (task !== 'feature-extraction') throw new Error('task ' + task);
+  // transformers.js 4 cerca config.json e il tokenizer alla revisione "main": il worker carica dalla cartella sul disco
+  if (env.cacheDir && !require('path').isAbsolute(model)) throw new Error('the worker must load from the folder on disk, not ' + model);
   return async (texts, o) => {
     // ogni modello con il suo pooling: Qwen3 l'ultimo token, gli altri la media
     if (!o || o.pooling !== (/Qwen3/.test(model) ? 'last_token' : 'mean') || !o.normalize) throw new Error('pooling ' + (o && o.pooling) + ' per ' + model);
@@ -461,6 +476,13 @@ async function onnxTests(ok) {
     const rq = await pq.ready();
     const [qq, qd] = [await pq.embed(['rifai il login'], 'query'), await pq.embed(['src/auth/login.ts'], 'document')];
     ok(rq && pq.id === 'onnx:' + QW && same(qq[0], wordVec(mod.prefix('query', QW) + 'rifai il login', 12)) && /^Instruct: .*\nQuery: $/.test(mod.prefix('query', QW)) && same(qd[0], wordVec('src/auth/login.ts', 12)) && mod.specOf(QW).pooling === 'last_token' && mod.specOf(QW).dtype === 'q8' && mod.specOf('sconosciuto').pooling === 'mean', `embedding 2.12.1: ${QW} con le sue impostazioni (pooling sull'ultimo token, istruzione solo davanti alla domanda)`);
+    // la cartella da cui carica il worker: quella della revisione fissata se ha config.json, se no quella del modello
+    // (scaricato prima della 2.18); e il motore del worker per la cache su disco
+    const rev = mod.pinOf(QW).revision, qroot = path.join(models, ...QW.split('/'));
+    const dirBefore = mod.localDir(models, QW);
+    fs.mkdirSync(path.join(qroot, rev), { recursive: true }); fs.writeFileSync(path.join(qroot, rev, 'config.json'), '{}');
+    ok(dirBefore === qroot && mod.localDir(models, QW) === path.join(qroot, rev) && mod.localDir(models, 'Xenova/altro', '') === path.join(models, 'Xenova', 'altro') && p.cacheTag === 'transformers.js 9.9.9-fake',
+      'embedding 2.19.5: il worker carica dalla cartella della revisione fissata (o da quella del modello, se scaricato prima), e dice il suo motore (' + p.cacheTag + ')');
     let err = ''; try { await p.embed(['BOOM'], 'document'); } catch (e) { err = e.message; }
     const after = await p.embed(['ancora'], 'document');
     ok(/fake failure/.test(err) && after.length === 1, 'embedding E4: un errore del modello arriva come errore, e il worker resta in piedi');
@@ -491,7 +513,7 @@ async function onnxTests(ok) {
     const env = { ...process.env, PLATYPUS_DATA_DIR: path.join(dir, 'data') };
     const before = fs.existsSync(path.join(ROOT, 'optional', 'embed-onnx', 'node_modules'));
     const ins = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'embed-onnx-install.js')], { input: 'n\n', encoding: 'utf8', env, timeout: 20000 });
-    ok(ins.status === 1 && new RegExp(mod.SIZE_MB + ' MB').test(ins.stdout) && /585 MB/.test(ins.stdout) && /380 MB/.test(ins.stdout) && /Qwen3-Embedding/.test(ins.stdout) && /Annullato/.test(ins.stdout) && fs.existsSync(path.join(ROOT, 'optional', 'embed-onnx', 'node_modules')) === before && !fs.existsSync(path.join(dir, 'data', 'models')), 'embedding E4: «npm run embed:onnx:install» chiede conferma con le dimensioni; con «no» non scarica niente');
+    ok(ins.status === 1 && new RegExp(mod.SIZE_MB + ' MB').test(ins.stdout) && /585 MB/.test(ins.stdout) && /480 MB/.test(ins.stdout) && /Qwen3-Embedding/.test(ins.stdout) && /Annullato/.test(ins.stdout) && fs.existsSync(path.join(ROOT, 'optional', 'embed-onnx', 'node_modules')) === before && !fs.existsSync(path.join(dir, 'data', 'models')), 'embedding E4: «npm run embed:onnx:install» chiede conferma con le dimensioni; con «no» non scarica niente');
   } finally {
     for (const x of stops) x.stop();
     fs.rmSync(dir, { recursive: true, force: true });

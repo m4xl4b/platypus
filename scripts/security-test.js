@@ -1700,7 +1700,7 @@ async function supply(ok) {
 const fs = require('fs'), path = require('path');
 const env = {};
 async function pipeline(task, model, opts) {
-  fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify({ model, opts, remote: env.allowRemoteModels }));
+  if (opts && opts.revision) fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify({ model, opts, remote: env.allowRemoteModels, local: env.allowLocalModels, tpl: env.remotePathTemplate }));
   for (const f of ${JSON.stringify(Object.keys(pin.files))}) {
     const p = path.join(env.cacheDir, ...model.split('/'), ...f.split('/'));
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -1714,6 +1714,10 @@ module.exports = { env, pipeline };
     try { await onnx.download(models, { transformers: fake, log: () => {} }); } catch (e) { err = e; }
     const call = JSON.parse(fs.readFileSync(calls, 'utf8'));
     ok(call.opts && call.opts.revision === pin.revision, 'SEC-SUPPLY-3: il modello si scarica dalla revisione fissata');
+    // transformers.js 4 chiede anche alla revisione "main" quali file servono: ogni richiesta va al commit fissato, e
+    // nessuna copia sul disco fuori dalla revisione si usa
+    ok(call.tpl === '{model}/resolve/' + pin.revision + '/' && call.local === false && call.remote === true,
+      'SEC-SUPPLY-3: durante lo scaricamento ogni richiesta va al commit fissato (anche quelle a «main»), senza leggere copie sul disco');
     ok(err && /pinned/.test(err.message) && !fs.existsSync(onnx.markerOf(models, model)) && !fs.existsSync(path.join(models, ...model.split('/'))) && !onnx.hasModel(models, model),
       'SEC-SUPPLY-3: file con un altro SHA-256 non si installano (errore, nessun segno, file tolti): ' + (err && err.message));
     // un segno di prima della 2.18 (senza revisione) non basta più, e non si aggiorna se i file non sono quelli fissati
