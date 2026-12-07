@@ -56,19 +56,23 @@ class Lru {
 }
 
 // ---------------------------------------------------------------- cache su disco, una per fonte
-// <dir>/<fonte>.bin: intestazione di 16 byte ('PLEMB001', dim) e poi record di 20 byte di sha1 + dim float32.
+// <dir>/<fonte>.bin: intestazione di 16 byte ('PLEMB001', dim, runtime) e poi record di 20 byte di sha1 + dim float32.
 // Solo vettori e hash. Oltre il tetto si riscrive tenendo la metà più recente.
+// runtime: 4 byte dello sha1 di p.cacheTag (0 senza): lo stesso modello con un altro motore dà vettori un po' diversi
+// (transformers.js 3.7 → 4.3, onnxruntime 1.21 → 1.30: coseno 0,91-0,97 sullo stesso testo), e non vanno mescolati
 const MAGIC = Buffer.from('PLEMB001');
 const HEAD = 16;
+const tagOf = tag => (tag ? crypto.createHash('sha1').update(String(tag)).digest().readUInt32LE(0) : 0);
 class DiskCache {
-  constructor(dir, src, cap = DISK_CAP) { this.dir = dir; this.src = src; this.cap = cap; this.file = path.join(dir, fileOf(src)); this.index = null; this.dim = 0; this.chain = Promise.resolve(); }
+  constructor(dir, src, cap = DISK_CAP) { this.dir = dir; this.src = src; this.cap = cap; this.file = path.join(dir, fileOf(src)); this.index = null; this.dim = 0; this.tag = 0; this.chain = Promise.resolve(); }
   rec() { return 20 + this.dim * 4; }
-  async open(dim) {
-    if (this.index && this.dim === dim) return;
-    this.index = new Map(); this.dim = dim;
+  async open(dim, runtime = '') {
+    const tag = tagOf(runtime);
+    if (this.index && this.dim === dim && this.tag === tag) return;
+    this.index = new Map(); this.dim = dim; this.tag = tag;
     let buf;
     try { buf = await fs.promises.readFile(this.file); } catch { return; }
-    if (buf.length < HEAD || !buf.subarray(0, 8).equals(MAGIC) || buf.readUInt32LE(8) !== dim) { await fs.promises.rm(this.file, { force: true }); return; } // un altro modello con lo stesso nome: si riparte
+    if (buf.length < HEAD || !buf.subarray(0, 8).equals(MAGIC) || buf.readUInt32LE(8) !== dim || buf.readUInt32LE(12) !== tag) { await fs.promises.rm(this.file, { force: true }); return; } // un altro modello (o un altro motore) con lo stesso nome: si riparte
     const r = this.rec();
     for (let off = HEAD; off + r <= buf.length; off += r) this.index.set(buf.toString('hex', off, off + 20), off);
   }
@@ -99,7 +103,7 @@ class DiskCache {
     await fs.promises.mkdir(this.dir, { recursive: true });
     let size = 0;
     try { size = (await fs.promises.stat(this.file)).size; } catch {}
-    if (!size) { const h = Buffer.alloc(HEAD); MAGIC.copy(h); h.writeUInt32LE(this.dim, 8); await fs.promises.writeFile(this.file, h); size = HEAD; }
+    if (!size) { const h = Buffer.alloc(HEAD); MAGIC.copy(h); h.writeUInt32LE(this.dim, 8); h.writeUInt32LE(this.tag, 12); await fs.promises.writeFile(this.file, h); size = HEAD; }
     const r = this.rec(), buf = Buffer.alloc(fresh.length * r);
     fresh.forEach(([k, v], i) => { buf.write(k, i * r, 20, 'hex'); Buffer.from(v.buffer, v.byteOffset, v.byteLength).copy(buf, i * r + 20); this.index.set(k, size + i * r); });
     await fs.promises.appendFile(this.file, buf);
@@ -309,7 +313,7 @@ class Embedder {
         let got = 0;
         const d = this.disk(p.id);
         if (d) {
-          try { await d.open(p.dim); } catch {}
+          try { await d.open(p.dim, p.cacheTag || ''); } catch {}
           const hit = await d.get(b.map(x => x.key));
           for (const [k, v] of hit) { this.mem.set(p.id + '|' + k, v); got++; }
         }

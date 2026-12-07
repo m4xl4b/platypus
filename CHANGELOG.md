@@ -4,6 +4,15 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.5: transformers.js 4 for the ONNX embedder
+
+The sixth Dependabot update of 2026-12-03, held back from 2.19.4, now tested with the real model.
+
+- **`@huggingface/transformers` 4.3.2** (was 3.7.6) for the optional ONNX embedder, with onnxruntime-node 1.30.0 (was 1.21.0). `npm audit` of `optional/embed-onnx` is clean again (the `sharp` and `tar` advisories are gone), and the CI audit of that folder now fails the build instead of only reporting.
+- **The embedder works with version 4.** As Dependabot proposed it, version 4 broke the provider: before loading a model it works out which files it needs from the `main` revision, not the pinned one, so a model installed with 2.19.4 or earlier no longer loaded ("config.json not found"), and a fresh install loaded without its tokenizer. The worker now loads the model from its folder on disk (the pinned revision), and the install script sends every request to the pinned commit, `main` included, then tries the model the way the worker will, offline.
+- **No re-download needed.** A model installed by an earlier version keeps working, with version 3 or 4 of the packages. To move to version 4, run `npm run embed:onnx:install` again: npm updates the packages (about 480 MB, was 380 MB) and the model already on disk is used as it is.
+- **Vectors change a little.** onnxruntime 1.30 gives the same quantized model slightly different numbers (cosine 0.91 to 0.97 with 1.21 on the same text). The embedding cache on disk now records which engine made its vectors and starts again when it changes, so old and new vectors are never mixed. Calibration measured again with the same set: as good or better (AUC 0.94, drift AUC 1), and the thresholds in use still hold.
+
 ## 2.19.4: dependency updates
 
 Five of the six updates Dependabot proposed on 2026-12-03, checked and released together.

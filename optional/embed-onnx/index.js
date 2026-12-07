@@ -80,6 +80,16 @@ async function verifyFiles(modelsDir, model = MODEL, pin = pinOf(model)) {
   }
   return { ok: true, why: '' };
 }
+// la cartella da cui il worker carica il modello, sul disco e senza rete: quella della revisione fissata, se c'è
+// (<modelli>/<modello>/<revisione>/, dove transformers.js scarica con una revisione), se no <modelli>/<modello>/ (i modelli
+// scaricati prima della 2.18, e quelli senza revisione). Si carica dalla cartella e non dal nome del modello perché
+// transformers.js 4 decide quali file servono (config.json, il tokenizer) guardando la revisione "main" anche quando
+// gli si dà una revisione: con i file nella cartella della revisione non trovava più config.json né il tokenizer
+function localDir(modelsDir, model = MODEL, revision = (pinOf(model) || {}).revision) {
+  const root = path.join(modelsDir, ...model.split('/'));
+  if (revision && fs.existsSync(path.join(root, revision, 'config.json'))) return path.join(root, revision);
+  return root;
+}
 // un modello scaricato prima della 2.18 ha un segno senza revisione: se i file sul disco sono proprio quelli fissati
 // il segno si aggiorna (una volta sola, senza riscaricare niente); se no il modello conta come non installato
 async function adopt(modelsDir, model = MODEL) {
@@ -115,7 +125,8 @@ function create(settings = {}, { modelsDir, transformers, timeoutMs = 5000, mode
     const { Worker } = require('worker_threads');
     p.worker = new Worker(path.join(__dirname, 'worker.js'), { workerData: { model, dtype, pooling, modelsDir, transformers: transformers || null, revision: (pinOf(model) || {}).revision || null } });
     p.worker.unref();
-    p.worker.on('message', m => { const w = pending.get(m.id); if (!w) return; pending.delete(m.id); m.error ? w.reject(new Error('onnx: ' + m.error)) : w.resolve(m.vecs.map(v => Float32Array.from(v))); });
+    // m.runtime: la versione di transformers.js del worker, per la cache su disco del motore (DiskCache, p.cacheTag)
+    p.worker.on('message', m => { if (m.runtime) p.cacheTag = m.runtime; const w = pending.get(m.id); if (!w) return; pending.delete(m.id); m.error ? w.reject(new Error('onnx: ' + m.error)) : w.resolve(m.vecs.map(v => Float32Array.from(v))); });
     const down = e => { for (const w of pending.values()) w.reject(e); pending.clear(); p.worker = null; loaded = false; };
     p.worker.on('error', e => down(new Error('onnx: ' + e.message)));
     p.worker.on('exit', code => down(new Error('onnx: worker exited (' + code + ')')));
@@ -162,19 +173,27 @@ async function download(modelsDir, { transformers, model = MODEL, dtype, log = c
   dtype = dtype || specOf(model).dtype;
   fs.mkdirSync(modelsDir, { recursive: true });
   const T = await loadTransformers(transformers);
+  const pin = pinOf(model);
   T.env.allowRemoteModels = true;
-  T.env.allowLocalModels = true;
+  // si scarica tutto nella cache (<modelli>/<modello>/<revisione>/), senza leggere copie sul disco che non sono della revisione
+  T.env.allowLocalModels = false;
   T.env.cacheDir = modelsDir;
   T.env.localModelPath = modelsDir;
-  const pin = pinOf(model);
+  // transformers.js 4 chiede config.json e tokenizer_config.json anche alla revisione "main", prima di caricare quella
+  // fissata: con il commit scritto nel percorso ogni richiesta va al commit fissato (SEC-SUPPLY-3)
+  if (pin) T.env.remotePathTemplate = '{model}/resolve/' + pin.revision + '/';
   log('Downloading ' + model + ' (' + dtype + (pin ? ', revision ' + pin.revision.slice(0, 12) : '') + ') into ' + modelsDir + ' …');
-  const pipe = await T.pipeline('feature-extraction', model, pin ? { dtype, revision: pin.revision } : { dtype });
+  await T.pipeline('feature-extraction', model, pin ? { dtype, revision: pin.revision } : { dtype });
   // SEC-SUPPLY-3: i file scaricati devono essere quelli fissati; se no si tolgono e l'installazione fallisce
   const check = await verifyFiles(modelsDir, model, pin);
   if (!check.ok) {
     try { fs.rmSync(path.join(modelsDir, ...model.split('/')), { recursive: true, force: true }); } catch {}
     throw new Error('the downloaded files are not the pinned ones (' + check.why + '): nothing was installed');
   }
+  // la prova si fa come la farà il worker: dalla cartella sul disco, con la rete spenta. Se non va, non si lascia il segno
+  T.env.allowRemoteModels = false;
+  T.env.allowLocalModels = true;
+  const pipe = await T.pipeline('feature-extraction', localDir(modelsDir, model), { dtype });
   const out = await pipe([prefix('query', model) + 'prova', prefix('document', model) + 'test'], { pooling: specOf(model).pooling, normalize: true });
   const dim = out.dims[out.dims.length - 1];
   fs.mkdirSync(path.dirname(markerOf(modelsDir, model)), { recursive: true });
@@ -182,4 +201,4 @@ async function download(modelsDir, { transformers, model = MODEL, dtype, log = c
   return { model, dtype, dim, revision: pin ? pin.revision : '' };
 }
 
-module.exports = { create, download, installed, hasModel, markerOf, markerText, pinOf, verifyFiles, adopt, loadTransformers, prefix, specOf, MODELS, MODEL, DTYPE, SIZE_MB };
+module.exports = { create, download, installed, hasModel, markerOf, markerText, pinOf, verifyFiles, adopt, localDir, loadTransformers, prefix, specOf, MODELS, MODEL, DTYPE, SIZE_MB };

@@ -175,11 +175,9 @@ jobs:
         run: node scripts/hidden-chars.js
       - name: npm audit · the app (Electron)
         run: npm audit --audit-level=high
-      # reported only (SEC-SUPPLY-6): sharp and tar under @huggingface/transformers have open advisories with no fix
-      # in the versions it accepts; Platypus never gives them an image or an archive. Make it gating once they are fixed
-      - name: npm audit · the optional ONNX provider (reported)
+      # gating since 2.19.5: @huggingface/transformers 4.3.2 left the sharp and tar advisories behind (SEC-SUPPLY-6)
+      - name: npm audit · the optional ONNX provider
         working-directory: optional/embed-onnx
-        continue-on-error: true
         run: npm audit --audit-level=high
       - name: npm audit · the Tauri shell's CLI
         working-directory: shells/tauri
