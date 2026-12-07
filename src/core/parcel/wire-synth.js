@@ -27,10 +27,14 @@ function renderAttachment(o) {
   return '<system-reminder>\n' + text + '\n</system-reminder>';
 }
 
-// le righe della catena → i messaggi dell'API (righe di fila dello stesso ruolo si uniscono, come fa l'API)
-function toMessages(objs) {
+// le righe della catena → i messaggi dell'API (righe di fila dello stesso ruolo si uniscono, come fa l'API).
+// systemBundle (2.19.6, come nelle sessioni vere): gli allegati con ruolo system di fila partono in un messaggio solo con
+// ruolo system, i testi senza <system-reminder> uniti da una riga vuota. Senza, restano fuori (l'ipotesi della 2.19.1)
+const unwrap = t => String(t || '').trim().replace(/^<system-reminder>\s*/, '').replace(/\s*<\/system-reminder>$/, '').trim();
+function toMessages(objs, { systemBundle = false } = {}) {
   const msgs = [];
   const user = content => { const last = msgs[msgs.length - 1]; if (last && last.role === 'user') last.content.push(...content); else msgs.push({ role: 'user', content: [...content] }); };
+  const sys = text => { const last = msgs[msgs.length - 1]; if (last && last.role === 'system') last.content[0].text += '\n\n' + text; else msgs.push({ role: 'system', content: [{ type: 'text', text }] }); };
   for (const o of objs) {
     if (!o) continue;
     if (o.type === 'assistant') {
@@ -45,13 +49,18 @@ function toMessages(objs) {
       // un allegato con ruolo user (la memoria, un file) parte dentro il messaggio user, con il suo testo (sessioni vere:
       // dentro i blob); quelli con ruolo system non sono nei messaggi della richiesta
       user(o.rendered.map(x => ({ type: 'text', text: x && typeof x.content === 'string' ? x.content : '' })));
+    } else if (systemBundle && o.type === 'attachment' && Array.isArray(o.rendered) && o.renderedRole === 'system') {
+      sys(unwrap(o.rendered.map(x => (x && typeof x.content === 'string' ? x.content : '')).join('\n')));
     }
   }
   return msgs.map(m => ({ role: m.role, content: m.content }));
 }
 
-// una forma con il prompt di sistema e gli strumenti (nativi e di due server MCP), lunga circa fixed × 3 caratteri
-function makeShape(fixed, { servers = { github: 6, linear: 3 }, builtins = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent'] } = {}) {
+// una forma con il prompt di sistema e gli strumenti (nativi e di due server MCP), lunga circa fixed × 3 caratteri.
+// 2.19.6: deferred, nomi di strumenti differiti in coda (defer_loading, fuori dai caratteri della parte fissa); serverTool,
+// uno strumento del server ({ name, type }); titled, il prompt di sistema in tre blocchi con titoli markdown (come i veri);
+// drop, nomi di strumenti da togliere (per un cambio di forma)
+function makeShape(fixed, { servers = { github: 6, linear: 3 }, builtins = ['Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'Agent'], deferred = [], serverTool = null, titled = false, drop = [] } = {}) {
   const total = fixed * 3, sysChars = Math.round(total * 0.25);
   // servers: { nome: quanti strumenti } (tool_0, tool_1, …) oppure { nome: ['search', …] } (i nomi degli strumenti)
   const names = [...builtins, ...Object.entries(servers).flatMap(([s, n]) => (Array.isArray(n) ? n.map(t => 'mcp__' + s + '__' + t) : Array.from({ length: n }, (_, i) => 'mcp__' + s + '__tool_' + i)))];
@@ -64,8 +73,18 @@ function makeShape(fixed, { servers = { github: 6, linear: 3 }, builtins = ['Bas
     const target = Math.round(toolChars * weight(name) / wsum);
     const empty = JSON.stringify({ name, description: '', input_schema: schema }).length;
     return { name, description: fake('en', Math.max(10, target - empty)), input_schema: schema };
-  });
-  const shape = { system: [{ type: 'text', text: fake('en', sysChars) }], tools };
+  }).filter(t => !drop.includes(t.name));
+  for (const name of deferred) tools.push({ name, description: fake('en', 400), input_schema: { type: 'object', properties: { q: { type: 'string' } } }, defer_loading: true });
+  if (serverTool) tools.push({ type: serverTool.type, name: serverTool.name });
+  // con i titoli: 94 caratteri, poi "# Harness", poi tre sezioni (le lunghezze sommano a sysChars)
+  const sec = (title, n) => { const head = title + '\n'; return head + fake('en', Math.max(10, n - head.length)); };
+  const b1 = sec('# Harness', Math.round(sysChars * 0.08));
+  const s1 = sec('# Session-specific guidance', Math.round(sysChars * 0.3)), s2 = sec('# Environment', Math.round(sysChars * 0.2));
+  const s3 = sec('## Starting other sessions', Math.max(40, sysChars - 94 - b1.length - s1.length - s2.length - 2));
+  const system = titled
+    ? [{ type: 'text', text: fake('en', 94) }, { type: 'text', text: b1 }, { type: 'text', text: [s1, s2, s3].join('\n') }]
+    : [{ type: 'text', text: fake('en', sysChars) }];
+  const shape = { system, tools };
   return { shape, shapeHash: hashOf(shape) };
 }
 
@@ -81,7 +100,8 @@ function makeShape(fixed, { servers = { github: 6, linear: 3 }, builtins = ['Bas
 //   scratch      cartella (esistente) per il file di lavoro della scansione; senza, quella temporanea del sistema
 // Restituisce { lines, requests: [{ id, callId, hashes, msgs }], dropped: Set }
 function addWire(lines, opts = {}) {
-  const { shape, written = new Set(), prefix = [], skipIds = null, drop = new Set(), idPrefix = 'areq_' } = opts;
+  // shapeAt(k): la forma della chiamata k (un cambio di forma a metà); systemBundle: vedi toMessages (2.19.6)
+  const { shape, written = new Set(), prefix = [], skipIds = null, drop = new Set(), idPrefix = 'areq_', shapeAt = null, systemBundle = false } = opts;
   let prev = opts.prev || null;
   const tmp = fs.mkdtempSync(path.join(opts.scratch || os.tmpdir(), 'platypus-wire-make-'));
   let S;
@@ -107,7 +127,8 @@ function addWire(lines, opts = {}) {
   let n = 0;
   S.calls.forEach((c, k) => {
     const objs = C.chainOf(S, c).map(li => byUuid.get(S.lines[li].u));
-    const msgs = prefix.concat(toMessages(objs));
+    const msgs = prefix.concat(toMessages(objs, { systemBundle }));
+    const sh = (shapeAt && shapeAt(k)) || shape;
     // un messaggio perso (drop): da quella chiamata il suo hash non si trova da nessuna parte, finché resta nel contesto
     let hashes = msgs.map(m => msgHash(m.role, m.content)).map(h => lost.get(h) || h);
     let keep = 0;
@@ -119,7 +140,7 @@ function addWire(lines, opts = {}) {
     const tail = hashes.slice(base ? keep : 0);
     const first = lines[at.get(S.lines[c.first].u)];
     const out = [];
-    if (!written.has(shape.shapeHash)) { written.add(shape.shapeHash); out.push({ type: 'api-request-shape', shapeHash: shape.shapeHash, shape: shape.shape, timestamp: first.timestamp, sessionId: first.sessionId }); }
+    if (!written.has(sh.shapeHash)) { written.add(sh.shapeHash); out.push({ type: 'api-request-shape', shapeHash: sh.shapeHash, shape: sh.shape, timestamp: first.timestamp, sessionId: first.sessionId }); }
     tail.forEach((h, i) => {
       if (written.has(h) || dropped.has(h)) return;
       written.add(h);
@@ -137,7 +158,7 @@ function addWire(lines, opts = {}) {
     ];
     const req = { type: 'api-request', id };
     if (base) req.base = base; // senza base, la chiave manca (da zero)
-    Object.assign(req, { keep: base ? keep : 0, tail, shapeHash: shape.shapeHash, params: { model: first.message.model, max_tokens: 32000 }, cacheControl, requestDigest: hashOf(hashes.join(',')), thread: 'main', querySource: 'synthetic', version: 1, echoWireToolInputs: false, timestamp: first.timestamp, sessionId: first.sessionId });
+    Object.assign(req, { keep: base ? keep : 0, tail, shapeHash: sh.shapeHash, params: { model: first.message.model, max_tokens: 32000 }, cacheControl, requestDigest: hashOf(hashes.join(',')), thread: 'main', querySource: 'synthetic', version: 1, echoWireToolInputs: false, timestamp: first.timestamp, sessionId: first.sessionId });
     out.push(req);
     const i = at.get(first.uuid);
     before.set(i, (before.get(i) || []).concat(out));

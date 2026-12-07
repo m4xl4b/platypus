@@ -4,6 +4,16 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.6: the fixed part, opened
+
+The parcel showed the fixed part of a call as one number. When Claude Code records the request it sends (2.1.3xx), it now opens into what it is made of.
+
+- **Open the fixed part.** In an opened call, the fixed part row has a ▸: the system prompt (its blocks, and the sections of each block by title), the tools (Claude Code's own, one group per MCP server, each tool with its weight) and the listings (skills, agents, MCP server instructions, names of the deferred tools). The pieces add up to the fixed part the call shows.
+- **What changed since the previous call.** When the tools or the system prompt change between two calls, the opened call says what was added, removed or resized, and what it did to the cache: it stayed valid (only something appended at the end), it was rewritten (with the tokens written), or it had expired anyway after more than an hour.
+- **Deferred tools weigh nothing until loaded.** Tools that Claude Code loads on demand (`defer_loading`) travel as a name only; their schema is paid inside the ToolSearch result. They are listed apart at 0, and the MCP cost per server no longer counts them.
+- **The listings are no longer reminders.** Claude Code sends environment, model, the deferred tool names, the agent and skill listings and the MCP server instructions as one message. Platypus used to give the whole message the category of its first piece, so tens of thousands of characters of listings counted as system reminders (or hook context). Each piece now gets its own category: on a real session the reminders went from about 63k to 4k characters, and the fixed part grew by the same amount.
+- **Docs:** the architecture notes describe the split, deferred tools and the new `fixedDetail` of `GET /api/parcel/call`; the transcript anatomy corrects the 2.19.1 note that system attachments were not in the recorded request.
+
 ## 2.19.5: transformers.js 4 for the ONNX embedder
 
 The sixth Dependabot update of 2026-12-03, held back from 2.19.4, now tested with the real model.

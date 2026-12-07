@@ -264,8 +264,14 @@ function body(ok, tmp) {
     const svc = new Parcels();
     for (const [k, v] of Object.entries(out)) svc.register(k, v);
     const s = svc.summary('demo-wire-a', 'main', { limit: 2000 });
-    const servers = s.mcp ? s.mcp.groups.filter(g => g.server).map(g => g.server).sort() : [];
-    ok(JSON.stringify(servers) === JSON.stringify(Object.keys(DEMO_MCP).sort()) && s.mcp.groups.some(g => g.key === 'built-in'), 'filo: nella demo il costo di tre server MCP finti e degli strumenti nativi');
+    // i server che pesano (wiki ha solo strumenti differiti: c'è, ma a 0)
+    const servers = s.mcp ? s.mcp.groups.filter(g => g.server && g.perCall > 0).map(g => g.server).sort() : [];
+    const wiki = s.mcp && s.mcp.groups.find(g => g.server === 'wiki');
+    ok(JSON.stringify(servers) === JSON.stringify(Object.keys(DEMO_MCP).sort()) && s.mcp.groups.some(g => g.key === 'built-in') && wiki && wiki.perCall === 0 && wiki.deferred === 2, 'filo: nella demo il costo di tre server MCP finti e degli strumenti nativi; un server differito a 0');
+    // la parte fissa aperta nella demo (2.19.6): gli elenchi, le sezioni, il differito caricato in coda
+    const fo = svc.call('demo-wire-a', 'main', 2), fl = svc.call('demo-wire-a', 'main', 13);
+    ok(fo.fixedDetail && fo.fixedDetail.listings.some(l => l.kind === 'skill_listing') && fo.fixedDetail.system.blocks[2].sections.some(x => x.title === 'Environment'), 'filo: nella demo la parte fissa aperta, con elenchi e sezioni');
+    ok(fl.fixedDetail && fl.fixedDetail.change && fl.fixedDetail.change.added.some(t => t.name === 'read' && t.server === 'wiki') && fl.fixedDetail.change.cache.effect === 'appended', 'filo: nella demo uno strumento differito caricato, in coda');
     const notReady = s.calls.filter(c => !c.exactReady).map(c => c.n);
     ok(s.wire && notReady.length >= 2 && notReady[0] === DEMO_LOST + 1 && s.calls.length - notReady.length > 30, `filo: nella demo alcune chiamate restano stimate (${notReady.join(', ')}), le altre esatte`);
     const ce = svc.call('demo-wire-a', 'main', 10), cn = svc.call('demo-wire-a', 'main', notReady[0]);
@@ -517,6 +523,10 @@ function body(ok, tmp) {
     ok(T('<ci-monitor-event pr="35">ok</ci-monitor-event>') === 'reminders' && T('<system-reminder id="ab12">\nThe date is today.</system-reminder>') === 'reminders' && T('<system-reminder>\n<tools-used-before-summary>Bash</tools-used-before-summary>\nSummary: x') === 'summary' && T('<system-reminder id="ab12">\nContents of /w/CLAUDE.md:\n# rules') === 'memory', 'filo: gli avvisi dell\'ambiente, i promemoria con attributi, il riassunto dell\'app (2.19.3)');
   }
 
+  // ---------------------------------------------------------------- la parte fissa aperta (2.19.6)
+  console.log('filo: la parte fissa aperta');
+  fixedPartTests(ok, tmp);
+
   // ---------------------------------------------------------------- lettura grezza
   console.log('filo: lettura grezza');
   {
@@ -528,6 +538,97 @@ function body(ok, tmp) {
     const got = [];
     W.scanRaw(f, ['"api-request'], (o, off, bytes) => got.push({ t: o.type, o: lineAt(f, off, bytes) }));
     ok(got.length === 2 && got[0].o && got[0].o.id === 'r1' && got[1].o && got[1].o.message.content === 'è già qui', 'filo: CRLF, righe guaste, UTF-8 e ultima riga senza a capo; le posizioni rileggono la riga giusta');
+  }
+}
+
+// 2.19.6 (docs/plans/2.19.6-fixed-part.md): il messaggio di sistema che raggruppa gli allegati, gli strumenti differiti,
+// le sezioni del prompt di sistema, la parte fissa di una chiamata pezzo per pezzo e il cambio di forma con la cache
+function fixedPartTests(ok, tmp) {
+  const env = 'Working directory: /work/demo\nPlatform: linux\nShell: bash, the default for this synthetic session';
+  const skills = 'The following skills are available for use with the Skill tool:\n\n- review: ' + fake('en', 900) + '\n\n- deploy: ' + fake('en', 600);
+  const agents = 'Available agent types for the Agent tool:\n- explorer: ' + fake('en', 500);
+  const mcp = '# MCP Server Instructions\n\nThe following MCP servers have provided instructions:\n\n## github\n' + fake('en', 700);
+  const deferredNames = 'The following deferred tools are now available via ToolSearch:\nmcp__jira__search\nmcp__jira__get';
+  const date = 'Today is 2026-12-07.';
+
+  // splitBundle da solo: un'impronta per allegato, il testo unito da righe vuote
+  {
+    const cats = new Map(), kinds = new Map();
+    const put = (text, cat, kind) => { for (const [, f] of W.fpsOf(text)) { cats.set(f, cat); kinds.set(f, kind); } };
+    put(env, 'reminders', 'environment'); put(skills, 'fixed', 'skill_listing'); put(agents, 'fixed', 'agent_listing_delta'); put(date, 'reminders', 'date');
+    const text = [env, skills, agents, date].join('\n\n');
+    const parts = W.splitBundle(text, f => cats.get(f) || null, f => kinds.get(f) || null);
+    const sum = parts ? parts.reduce((s, p) => s + Object.values(p.chars).reduce((a, b) => a + b, 0), 0) : 0;
+    ok(!!parts && parts.length === 4 && parts.map(p => p.kind).join(',') === 'environment,skill_listing,agent_listing_delta,date' && parts.map(p => p.cat).join(',') === 'reminders,fixed,fixed,reminders', 'parte fissa: il messaggio di sistema si divide per allegato, con categoria e tipo (le righe vuote dentro le skill non tagliano)');
+    ok(sum === text.length, 'parte fissa: i pezzi sommano ai caratteri del testo');
+    ok(W.splitBundle(env + '\n\nsomething nobody knows about, long enough to be a piece of its own', f => cats.get(f) || null) === null && W.splitBundle('short', () => 'fixed') === null, 'parte fissa: senza un secondo allegato noto il testo resta intero');
+    const sm = W.summarise({ role: 'system', content: [{ type: 'text', text }] }, f => cats.get(f) || null, f => kinds.get(f) || null);
+    ok(sm && sm.blocks.length === 4 && sm.blocks[1].kind === 'skill_listing' && sm.blocks[1].by === 'split', 'parte fissa: summarise usa la divisione');
+  }
+
+  // le sezioni del prompt di sistema
+  {
+    const t = 'intro line\n# Harness\nrules\n## Starting other sessions\nmore\n```\n# not a title\n```\n# /etc/passwd\n# Environment\nend';
+    const s = W.sectionsOf(t);
+    ok(s.map(x => x.title).join('|') === '|Harness|Starting other sessions|Environment' && s[2].level === 2, 'parte fissa: i titoli markdown fanno le sezioni; non dentro il codice, non un percorso');
+    ok(s.reduce((a, x) => a + x.chars, 0) === t.length, 'parte fissa: le sezioni sommano ai caratteri del blocco');
+  }
+
+  // una sessione sintetica: allegati di sistema, strumenti differiti, uno strumento del server, due cambi di forma
+  {
+    const s = new Synth({ truth: TRUTH, fixed: 12000, sid: 'wire-fx' });
+    s.attach('environment', [env]); s.attach('skill_listing', [skills]); s.attach('agent_listing_delta', [agents]);
+    s.attach('mcp_instructions_delta', [mcp]); s.attach('deferred_tools_delta', [deferredNames]); s.attach('date', [date]);
+    s.prompt('Look at the open issues and fix the first one.');
+    let ids = s.call([{ tool: 'Read', input: { file_path: '/work/demo/a.js' } }]);
+    s.results([{ id: ids[0], text: fake('code', 3000) }]);
+    ids = s.call([{ tool: 'ToolSearch', input: { query: 'jira' } }]);
+    s.results([{ id: ids[0], text: fake('en', 300) }]);
+    ids = s.call([{ tool: 'mcp__jira__get', input: { q: 'X-1' } }]);
+    s.results([{ id: ids[0], text: fake('json', 2000) }]);
+    s.call([{ text: 'Fixed.' }]);
+    const base = { titled: true, serverTool: { name: 'advisor', type: 'advisor_20260301' } };
+    const A = WM.makeShape(s.fixed, { ...base, deferred: ['mcp__jira__search'] });
+    const B = WM.makeShape(s.fixed, { ...base, deferred: ['mcp__jira__search', 'mcp__jira__get'] }); // un differito caricato: in coda
+    const D = WM.makeShape(s.fixed, { ...base, deferred: ['mcp__jira__search', 'mcp__jira__get'], drop: ['Agent'] }); // uno vero tolto
+    const wr = WM.addWire(s.lines, { shape: A, written: new Set(), systemBundle: true, shapeAt: k => (k < 2 ? A : k === 2 ? B : D) });
+    // la chiamata dopo il taglio di Agent riscrive la cache: poca letta, il resto scritto
+    const S0 = C.scan(writeLines(path.join(tmp, 'fx0', 'wire-fx.jsonl'), wr.lines));
+    const c3 = S0.calls[3];
+    for (const l of wr.lines) if (l.type === 'assistant' && l.message && l.message.id === c3.id) { const u = l.message.usage, tot = u.input_tokens + u.cache_creation_input_tokens + u.cache_read_input_tokens; u.cache_read_input_tokens = 500; u.cache_creation_input_tokens = tot - 500 - u.input_tokens; }
+    const f = writeLines(path.join(tmp, 'fx', 'wire-fx.jsonl'), wr.lines);
+    const w = W.open(f), S = C.scan(f), An = C.analyse(S, {});
+    const detail = k => {
+      const c = An.calls[k], p = An.calls[k - 1];
+      const sp = w.split(c.id, { cpt: TRUTH, blocks: true });
+      return { sp, fd: sp ? w.fixedDetail(c.id, sp, { prevId: p ? p.id : null, scale: 1, u: c.u, gapMs: p ? c.t - p.t : null }) : null };
+    };
+    const { sp, fd } = detail(0);
+    const fixedKinds = sp ? [...new Set(sp.blocks.filter(b => b.cat === 'fixed').map(b => b.kind))].sort().join(',') : '';
+    ok(fixedKinds === 'agent_listing_delta,deferred_tools_delta,mcp_instructions_delta,skill_listing', `parte fissa: gli elenchi del messaggio di sistema vanno nella parte fissa (${fixedKinds})`);
+    ok(!!sp && sp.blocks.some(b => b.kind === 'environment' && b.cat === 'reminders') && sp.blocks.some(b => b.kind === 'date' && b.cat === 'reminders'), 'parte fissa: ambiente e data restano promemoria');
+    const allTools = A.shape.tools.filter(t => !t.defer_loading).reduce((n, t) => n + JSON.stringify({ name: t.name, description: t.description, input_schema: t.input_schema }).length, 0);
+    ok(!!sp && sp.fixed.toolChars === allTools && sp.fixed.deferredChars > 0, 'parte fissa: gli strumenti differiti non contano nei caratteri della parte fissa');
+    ok(!!fd && fd.system.blocks.length === 3 && fd.system.blocks[2].sections.map(x => x.title).join('|') === 'Session-specific guidance|Environment|Starting other sessions' && fd.sectionsKnown, 'parte fissa: tre blocchi di sistema, le sezioni con i titoli');
+    const g = fd && fd.tools.groups.find(x => x.server === 'jira');
+    ok(!!g && g.tokens === 0 && g.deferred === 1 && g.tools[0].deferred && g.tools[0].tokens === 0, 'parte fissa: un server con soli strumenti differiti pesa 0');
+    ok(!!fd && fd.tools.groups.some(x => !x.server && x.tools.some(t => t.name === 'advisor' && t.server)), 'parte fissa: lo strumento del server, fra quelli nativi');
+    const listT = fd ? fd.listings.reduce((a, l) => a + l.tokens, 0) : -1;
+    ok(!!fd && Math.abs(fd.tokens - sp.input.fixed) < 1e-6 && Math.abs(fd.system.tokens + fd.tools.tokens + listT - fd.tokens) < 1e-6, 'parte fissa: sistema + strumenti + elenchi = la parte fissa della chiamata');
+    ok(!!fd && fd.change === null && detail(1).fd.sameShape && detail(1).fd.change === null, 'parte fissa: stessa forma, nessun cambio');
+    const d2 = detail(2).fd;
+    ok(!!d2 && d2.change && d2.change.counts.added === 1 && d2.change.added[0].name === 'get' && d2.change.added[0].server === 'jira' && d2.change.added[0].deferred && d2.change.tokens === 0 && d2.change.cache.effect === 'appended', 'parte fissa: un differito caricato si aggiunge in coda, la cache resta');
+    const d3 = detail(3).fd;
+    ok(!!d3 && d3.change && d3.change.counts.removed === 1 && d3.change.removed[0].name === 'Agent' && d3.change.tokens < 0 && d3.change.cache.effect === 'rewritten', 'parte fissa: uno strumento vero tolto riscrive la cache');
+    const c3b = An.calls[3], sp3 = w.split(c3b.id, { cpt: TRUTH, blocks: true });
+    const late = w.fixedDetail(c3b.id, sp3, { prevId: An.calls[2].id, scale: 1, u: c3b.u, gapMs: 2 * 3600 * 1000 });
+    ok(late.change.cache.effect === 'expired', 'parte fissa: dopo più di un\'ora la cache era scaduta comunque');
+    // nessun testo, titolo o nome resta nei riassunti tenuti in memoria (le forme hanno solo nomi e numeri)
+    const kept = JSON.stringify([...w.shapeSums.values()]);
+    ok(!/Session-specific|Harness/.test(kept) && !/review:|explorer:/.test(JSON.stringify([...w.sums.values()])), 'parte fissa: i titoli e i testi non restano in memoria');
+    const mm = w.mcp();
+    const jg = mm && mm.groups.find(x => x.server === 'jira');
+    ok(!!jg && jg.perCall === 0 && jg.deferred === 2 && jg.session.tokens === 0, 'parte fissa: il costo per server MCP non conta i differiti');
   }
 }
 

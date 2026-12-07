@@ -20,6 +20,8 @@ const TRUTH = { en: 3.7, it: 3.1, code: 2.8, json: 2.4, b64: 1.6 };
 const DEMO_MCP = { docs: ['search', 'fetch_page'], tracker: ['list_issues', 'get_issue', 'create_issue', 'update_issue'], calendar: ['list_events'] };
 // la chiamata della prima sessione i cui messaggi nuovi si perdono: non esatte da lì fino alla compattazione
 const DEMO_LOST = 31;
+// la chiamata (indice) in cui la demo carica uno strumento differito: la forma cambia, in coda (2.19.6)
+const DEMO_LOAD = 12;
 
 function write(file, lines) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -81,6 +83,12 @@ function sessionA(a, t0) {
   let n = 0;
   const call = blocks => { s.tick(gap(n++)); return s.call(blocks); };
   s.prompt('Refactor the login so sessions survive a server restart, and keep the old tokens valid.');
+  // gli allegati di sistema che Claude Code manda in un messaggio solo (2.19.6): l'ambiente e gli elenchi
+  s.attach('environment', ['Working directory: ' + a.cwd + '\nPlatform: linux\nShell: bash']);
+  s.attach('skill_listing', ['The following skills are available for use with the Skill tool:\n\n- review: ' + fake('en', 2400) + '\n\n- release: ' + fake('en', 1800)]);
+  s.attach('agent_listing_delta', ['Available agent types for the Agent tool:\n- architect: ' + fake('en', 900)]);
+  s.attach('mcp_instructions_delta', ['# MCP Server Instructions\n\nThe following MCP servers have provided instructions:\n\n## tracker\n' + fake('en', 1200)]);
+  s.attach('deferred_tools_delta', ['The following deferred tools are now available via ToolSearch:\nmcp__wiki__search\nmcp__wiki__read']);
   s.attach('hook_additional_context', ['Platypus: in this project npm run test:e2e failed 3 times this week on the same timeout; run it alone before the whole suite.']);
   let ids = call([{ thinking: 600 }, { text: 'Reading the session store and the lockfile first.' }, { tool: 'Read', input: { file_path: a.cwd + '/src/auth/session.ts' } }]);
   s.results([{ id: ids[0], text: fake('code', 14000) }]);
@@ -133,7 +141,12 @@ function buildDemo(dir, { a, d }) {
     const s = sessionA(a, now - span - 90000);
     const main = path.join(dir, 'a', a.sid + '.jsonl');
     fs.mkdirSync(path.dirname(main), { recursive: true });
-    write(main, s.wire({ servers: DEMO_MCP, drop: new Set([DEMO_LOST]), scratch: path.dirname(main) }).lines);
+    // la forma come le vere (2.19.6): tre blocchi di sistema con titoli, uno strumento del server, due differiti; alla
+    // chiamata DEMO_LOAD se ne carica uno (in coda: la cache resta)
+    const ws = require('./wire-synth');
+    const shapeOf = deferred => ws.makeShape(s.fixed, { servers: DEMO_MCP, titled: true, serverTool: { name: 'advisor', type: 'advisor_20260301' }, deferred });
+    const A = shapeOf(['mcp__wiki__search']), B = shapeOf(['mcp__wiki__search', 'mcp__wiki__read']);
+    write(main, s.wire({ shape: A, shapeAt: k => (k >= DEMO_LOAD ? B : A), systemBundle: true, drop: new Set([DEMO_LOST]), scratch: path.dirname(main) }).lines);
     if (s.team) writeSubs(path.join(dir, 'a'), a.sid, s.team);
     out[a.sid] = { main, cwd: a.cwd };
   }

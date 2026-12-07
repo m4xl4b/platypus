@@ -4,6 +4,16 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.6: la parte fissa, aperta
+
+Il pacco mostrava la parte fissa di una chiamata come un numero solo. Quando Claude Code registra la richiesta che manda (2.1.3xx), adesso si apre in ciò di cui è fatta.
+
+- **Apri la parte fissa.** In una chiamata aperta, la riga della parte fissa ha un ▸: il prompt di sistema (i suoi blocchi, e le sezioni di ogni blocco per titolo), gli strumenti (quelli di Claude Code, un gruppo per server MCP, ogni strumento con il suo peso) e gli elenchi (skill, agenti, istruzioni dei server MCP, nomi degli strumenti differiti). I pezzi fanno la parte fissa che la chiamata mostra.
+- **Cosa è cambiato dalla chiamata prima.** Quando strumenti o prompt di sistema cambiano tra due chiamate, la chiamata aperta dice cosa è stato aggiunto, tolto o cambiato di misura, e cosa è successo alla cache: è rimasta valida (solo qualcosa aggiunto in fondo), è stata riscritta (con i token scritti), oppure era comunque scaduta dopo più di un'ora.
+- **Gli strumenti differiti non pesano finché non si caricano.** Gli strumenti che Claude Code carica a richiesta (`defer_loading`) viaggiano solo come nome; il loro schema si paga dentro il risultato di ToolSearch. Sono elencati a parte a 0, e il costo MCP per server non li conta più.
+- **Gli elenchi non sono più promemoria.** Claude Code manda ambiente, modello, nomi degli strumenti differiti, elenchi di agenti e skill e istruzioni dei server MCP in un solo messaggio. Platypus dava a tutto il messaggio la categoria del primo pezzo, così decine di migliaia di caratteri di elenchi contavano come promemoria di sistema (o contesto degli hook). Adesso ogni pezzo ha la sua categoria: su una sessione vera i promemoria sono passati da circa 63k a 4k caratteri, e la parte fissa è cresciuta di altrettanto.
+- **Documenti:** le note di architettura descrivono la divisione, gli strumenti differiti e il nuovo `fixedDetail` di `GET /api/parcel/call`; l'anatomia dei transcript corregge la nota della 2.19.1 secondo cui gli allegati di sistema non erano nella richiesta registrata.
+
 ## 2.19.5: transformers.js 4 per l'embedder ONNX
 
 Il sesto aggiornamento di Dependabot del 2026-12-03, tenuto fuori dalla 2.19.4, ora provato con il modello vero.
