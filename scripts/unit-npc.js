@@ -225,6 +225,33 @@ function run(ok) {
   }
   idleLifeTests(ok, src);
   windowTests(ok, src);
+  mailBoardTests(ok, src);
+}
+
+// ---- 2.19.3: la bacheca del piano è HTML sopra il disegno, e una busta che le volava dietro spariva. La strada della
+// busta (mailRoute, mailAt) si fa girare in una vm: punto per punto, come la disegna drawMail, non entra mai nella bacheca
+function mailBoardTests(ok, src) {
+  const fn = name => (new RegExp('^function ' + name + '\\([\\s\\S]*?\\n\\}', 'm').exec(src) || [''])[0];
+  const code = fn('mailRoute') + '\n' + fn('mailAt');
+  let w = null;
+  try { w = vm.runInNewContext(code + '\n({ mailRoute, mailAt })', {}, { filename: 'game.js (buste)' }); } catch (e) { ok(false, 'buste: mailRoute e mailAt si estraggono da renderer/game.js (' + e.message + ')'); return; }
+  // il disegno di drawMail: la posizione a frazione k più l'arco
+  const path = (a, b, lift, box) => { const rt = w.mailRoute(a, b, lift, box), pts = []; for (let i = 0; i <= 200; i++) { const k = i / 200, p = w.mailAt(a, b, rt.via, k); pts.push({ x: p.x, y: p.y - Math.sin(Math.PI * k) * rt.lift }); } return { rt, pts }; };
+  const inBox = (p, box) => p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1;
+  // una bacheca come nel piano vero: a destra dell'ufficio del capo, in alto
+  const box = { x0: 214, y0: 50, x1: 466, y1: 190 };
+  const boss = { x: 150, y: 120 }, under = { x: 330, y: 260 }, right = { x: 470, y: 240 }, far = { x: 60, y: 300 };
+  const cases = [[boss, under], [under, boss], [boss, right], [right, boss], [boss, far], [under, right]];
+  const bad = cases.filter(([a, b]) => path(a, b, 40, box).pts.some(p => inBox(p, box)));
+  ok(!bad.length, 'buste (2.19.3): nessuna busta passa dietro la bacheca, all\'andata e al ritorno' + (bad.length ? ` (${bad.length} strade la attraversano)` : ''));
+  // la strada arriva dove deve e resta continua (nessun salto tra un fotogramma e l'altro)
+  const p1 = path(boss, under, 40, box), last = p1.pts[p1.pts.length - 1];
+  const jump = Math.max(...p1.pts.slice(1).map((p, i) => Math.hypot(p.x - p1.pts[i].x, p.y - p1.pts[i].y)));
+  ok(p1.rt.via && Math.hypot(last.x - under.x, last.y - under.y) < 0.01 && Math.hypot(p1.pts[0].x - boss.x, p1.pts[0].y - boss.y) < 0.01 && jump < 3,
+    `buste (2.19.3): il giro sotto la bacheca parte dalla scrivania, arriva alla scrivania e non salta (passo massimo ${jump.toFixed(2)})`);
+  // lontano dalla bacheca, o senza bacheca, la busta fa l'arco di sempre
+  const plain = w.mailRoute(boss, far, 40, box), none = w.mailRoute(boss, under, 40, null);
+  ok(!plain.via && plain.lift === 40 && !none.via && none.lift === 40, 'buste (2.19.3): dove la bacheca non c\'entra l\'arco resta quello di prima');
 }
 
 // ---- UI-BUG-10: le tre riserve del verificatore sulla vita del gatto senza avvisi

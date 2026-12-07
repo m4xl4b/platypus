@@ -95,7 +95,65 @@ class ParcelHistory {
       if (ending && res.complete) r.final = true;
       try { this.history.setParcelStats(s.id, statsOf(r)); } catch {}
     }
+    if (budget > 0) { try { out.restaled = this.restale({ budget }); } catch (e) { this.log('pacco: storico non rifatto (' + (e && e.message || e) + ')'); } }
     return out;
+  }
+
+  // 2.19.3: le chiamate scritte prima della 2.19.2 contano i messaggi degli altri agenti (compagni di un team,
+  // SendMessage, altre sessioni) come "il tuo prompt", e non hanno la chiave input['agent-mail']. A ogni giro, se avanza
+  // tempo, si prende UNA sessione con chiamate così (in ordine di _id, con un segno che va avanti), si rianalizza il
+  // suo transcript e si riscrivono le sue chiamate con lo stesso _id; poi si rifanno i suoi numeri nel riassunto.
+  // Una chiamata si riscrive solo se il suo totale misurato è lo stesso (i numeri delle chiamate possono essere
+  // cambiati fra le versioni); le altre, e quelle di una sessione il cui transcript non c'è più o è troppo grande,
+  // tengono i numeri vecchi con agent-mail a 0, così non si cercano più. Restituisce la sessione rifatta, o null
+  restale({ budget = SWEEP_BYTES } = {}) {
+    if (this.restaleDone) return null;
+    const coll = this.history.store.collection('parcels');
+    const from = this.restaleFrom || '';
+    const first = coll.find({ _id: { $gt: from }, 'input.agent-mail': { $exists: false } }, { sort: { _id: 1 }, limit: 1, fields: ['session'] })[0];
+    if (!first) { this.restaleDone = true; return null; }
+    const sid = String(first.session || '');
+    const old = coll.find({ session: sid });
+    // il segno: dopo l'ultimo _id di questa sessione (gli _id cominciano con "<sessione>:")
+    this.restaleFrom = sid + ':￿';
+    let f = null;
+    try { f = this.parcels.files(sid); } catch {}
+    const byId = new Map(old.map(d => [d._id, d]));
+    const fresh = new Map();
+    let bytes = 0;
+    if (f) {
+      const list = [{ aid: 'main', file: f.main, sub: null }, ...f.subs.map(x => ({ aid: x.aid, file: x.path, sub: x }))];
+      for (const it of list) {
+        let size = 0;
+        try { size = fs.statSync(it.file).size; } catch { continue; }
+        if (size > MAX_BYTES || bytes + size > budget) continue;
+        let an = null;
+        try { an = this.parcels.analysisOf({ f, file: it.file, sub: it.sub }); } catch {}
+        bytes += size;
+        if (!an || an.S.truncated) continue;
+        for (const c of an.A.calls) {
+          const prev = byId.get(`${sid}:${it.aid}:${c.n}`);
+          if (!prev || r0(c.total) !== Number(prev.total)) continue;
+          const doc = this.docOf(sid, it.aid, prev.project, c, prev.subscription, prev.t);
+          doc.t = prev.t; // l'ora scritta allora resta
+          fresh.set(doc._id, doc);
+        }
+      }
+    }
+    const docs = old.map(d => fresh.get(d._id) || { ...d, input: { ...d.input, 'agent-mail': 0 } });
+    for (const d of docs) this.history.queue('parcels', d);
+    // scritti subito: la memoria della sessione (rec) si rilegge dallo storico
+    try { this.history.flush(); } catch {}
+    // i numeri della sessione nel riassunto: rifatti da tutte le sue chiamate (anche se la sessione non è più in ufficio)
+    const r = { sums: emptySums(), slots: new Set() };
+    for (const d of docs) addSums(r, d);
+    const stats = statsOf(r);
+    try {
+      this.history.setParcelStats(sid, stats);
+      if (this.history.store.collection('sessions').get(sid)) this.history.queue('sessions', { _id: sid, ...stats }, { merge: true });
+    } catch {}
+    this.sessions.delete(sid); // la memoria della sessione si rilegge dallo storico rifatto
+    return { session: sid, calls: docs.length, rewritten: fresh.size, bytes };
   }
 
   sweepSession(s, r, { now, ending, budget }) {

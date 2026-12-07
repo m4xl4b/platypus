@@ -1258,7 +1258,7 @@ function placeLabel(el, x, y, maxW) {
   rectQueue.push(el);
 }
 function measurePlaced() {
-  for (const el of rectQueue) { const r = el._rect; if (r) { r.w = el.offsetWidth; r.h = el.offsetHeight; } }
+  for (const el of rectQueue) { const r = el._rect; if (r) { r.w = el.offsetWidth; r.h = el.offsetHeight; el._mh = r.h; } } // _mh: l'ultima altezza, anche fra placeLabel e la misura
   rectQueue.length = 0;
 }
 // colori e larghezze che cambiano non stanno nell'HTML (niente attributo style: SEC-XSS-3): l'HTML porta data-bg, data-fg e data-w,
@@ -3303,11 +3303,41 @@ function mailSend(dir, from, to, l, t0) {
     }
   }
   const sz = mailSize(tokens, dir === 'back');
-  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const dist = Math.hypot(b.x - a.x, b.y - a.y), box = boardBox(), rt = mailRoute(a, b, Math.min(40, 8 + dist * 0.15), box);
   const e = { dir, from, to, a, b, tokens, w: sz.w, h: sz.h, col: dir === 'out' ? a.col : b.col, n: 1, letters: [{ id: l.id, dir }],
-    t0, dur: Math.max(1200, Math.min(4500, dist / MAIL_SPEED * 1000)), lift: Math.min(40, 8 + dist * 0.15), state: 'fly', until: 0, px: null, py: null };
+    t0, dur: Math.max(1200, Math.min(4500, rt.len / MAIL_SPEED * 1000)), lift: Math.min(40, 8 + dist * 0.15), box, state: 'fly', until: 0, px: null, py: null };
   if (energy) { e.state = 'rest'; e.until = t0 + MAIL_REST_MS; } // niente volo: la busta è già arrivata
   mail.env.push(e);
+}
+// La bacheca del piano è HTML sopra il disegno: una busta che le passa dietro sparisce (2.19.3). Qui il suo rettangolo
+// nel disegno, con un margine, preso dalle misure che measurePlaced() ha già letto (nessuna lettura di layout in più)
+function boardBox() {
+  // la busta parte fra placeLabel() (che azzera le misure) e measurePlaced(): vale l'ultima altezza misurata; la larghezza
+  // è quella data da updateFloorLabels
+  const el = labels.get('bacheca'), r = el && el._rect, h = r && (r.h || el._mh), w = el && parseFloat(el.style.width);
+  if (!r || !h || !w || el.style.display === 'none') return null;
+  return { x0: r.x / scale - 6, y0: r.y / scale - 6, x1: (r.x + w) / scale + 6, y1: (r.y + h) / scale + 6 };
+}
+// la strada della busta da a a b: l'arco dritto se non tocca la bacheca; se la tocca, un arco piatto; se tocca anche
+// quello, un giro sotto la bacheca passando per la verticale dell'estremo più in alto (che le sta a fianco)
+function mailRoute(a, b, lift, box) {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const inside = p => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1;
+  if (!box || inside(a) || inside(b)) return { via: null, lift, len }; // un estremo sotto la bacheca: nessuna strada la evita
+  const crosses = (via, lf) => { for (let i = 0; i <= 32; i++) { const p = mailAt(a, b, via, i / 32), y = p.y - Math.sin(Math.PI * i / 32) * lf; if (p.x >= box.x0 && p.x <= box.x1 && y >= box.y0 && y <= box.y1) return true; } return false; };
+  if (!crosses(null, lift)) return { via: null, lift, len };
+  if (!crosses(null, 0)) return { via: null, lift: 0, len };
+  const hi = a.y <= b.y ? a : b, lo = hi === a ? b : a;
+  const via = { x: hi.x < box.x0 || hi.x > box.x1 ? hi.x : (hi.x - box.x0 < box.x1 - hi.x ? box.x0 - 2 : box.x1 + 2), y: Math.max(box.y1 + 2, Math.min(lo.y, box.y1 + 12)) };
+  return { via, lift: 0, len: Math.hypot(via.x - a.x, via.y - a.y) + Math.hypot(b.x - via.x, b.y - via.y) };
+}
+// il punto a una frazione k della strada: dritto, o lungo i due tratti del giro
+function mailAt(a, b, via, k) {
+  if (!via) return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  const d1 = Math.hypot(via.x - a.x, via.y - a.y), d2 = Math.hypot(b.x - via.x, b.y - via.y), s = k * (d1 + d2);
+  if (s <= d1) { const q = d1 ? s / d1 : 1; return { x: a.x + (via.x - a.x) * q, y: a.y + (via.y - a.y) * q }; }
+  const q = d2 ? (s - d1) / d2 : 1;
+  return { x: via.x + (b.x - via.x) * q, y: via.y + (b.y - via.y) * q };
 }
 function updateMail(t) {
   if (!mail.env.length) return;
@@ -3327,8 +3357,11 @@ function drawMail(t) {
       live(); // vola: ogni fotogramma, finché arriva
       if (t < e.t0) { e.px = null; continue; } // aspetta il suo turno
       const k0 = Math.min(1, (t - e.t0) / e.dur), k = k0 < 0.5 ? 2 * k0 * k0 : 1 - 2 * (1 - k0) * (1 - k0);
-      x = a.x + (b.x - a.x) * k; const gy = a.y + (b.y - a.y) * k;
-      y = gy - Math.sin(Math.PI * k) * e.lift; // un arco leggero sopra il pavimento
+      // le sale possono spostarsi durante il volo: la strada si rifà con gli estremi di adesso e la bacheca di quando è partita
+      if (!e.box) e.box = boardBox(); // la bacheca non era ancora misurata quando è partita
+      const rt = mailRoute(a, b, e.lift, e.box), p = mailAt(a, b, rt.via, k), gy = p.y;
+      x = p.x;
+      y = gy - Math.sin(Math.PI * k) * rt.lift; // un arco leggero sopra il pavimento
       R(Math.round(x - e.w / 2) + 1, Math.round(gy + e.h / 2) + 2, Math.max(2, e.w - 2), 1, PAL.shade.mid); // l'ombra
     } else redrawAt(e.until);
     e.px = x; e.py = y;

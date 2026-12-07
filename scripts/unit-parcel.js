@@ -147,6 +147,27 @@ function body(ok, tmp) {
     const HS = C.scan(write(path.join(tmp, 'claude', 'projects', '-work-mail'), m.sid + '-b.jsonl', m.lines));
     ok(HS.blocks.filter(b => !b.a && b.cat !== 'tool-results').pop().cat === 'your-prompt', 'messaggi di altri agenti: un messaggio con origin human resta il tuo prompt anche se contiene il tag');
   }
+
+  // ---------------------------------------------------------------- gli avvisi dell'ambiente (2.19.3)
+  console.log('pacco: gli avvisi dell\'ambiente e il riassunto dell\'app non sono il tuo prompt');
+  {
+    const m = new Synth({ truth: TRUTH, fixed: 9000 });
+    m.prompt('Open the PR and watch the CI.').origin = { kind: 'human' };
+    m.call([{ text: 'Opened.' }]);
+    // un avviso della CI, come riga dell'utente senza origin (l'app desktop), e come comando in coda
+    m.prompt('<ci-monitor-event pr="35" status="success">All 22 checks passed.</ci-monitor-event>');
+    m.attach('queued_command', '<system-reminder>\nThe CI of the pull request reported:\n<ci-monitor-event pr="35">' + fake('en', 600) + '</ci-monitor-event>\n</system-reminder>');
+    // il riassunto di una compattazione nell'app desktop: un comando in coda aperto da <tools-used-before-summary>
+    m.attach('queued_command', '<system-reminder>\n<tools-used-before-summary>Agent, Bash</tools-used-before-summary>\n</system-reminder>\nSummary: ' + fake('en', 3000));
+    // un promemoria con attributi in una riga dell'utente, e un tuo comando in coda che resta tuo
+    m.prompt('<system-reminder id="a1b2c3">\nThe date has changed.\n</system-reminder>');
+    m.attach('queued_command', '<system-reminder>\nThe user sent a new message while you were working:\nand check the docs too\n</system-reminder>');
+    m.call([{ text: 'Done.' }]);
+    const S2 = C.scan(write(path.join(tmp, 'claude', 'projects', '-work-env'), m.sid + '.jsonl', m.lines));
+    const cats = S2.blocks.filter(b => !b.a && b.cat !== 'tool-results').map(b => b.cat);
+    ok(JSON.stringify(cats) === JSON.stringify(['your-prompt', 'reminders', 'reminders', 'summary', 'reminders', 'your-prompt']), `avvisi: la CI (riga e comando in coda) e il promemoria con attributi sono promemoria, il riassunto dell'app è riassunto, il tuo comando in coda resta tuo (${cats.join(', ')})`);
+    ok(C.tagCat('Please fix the <ci-monitor-event> parser') === '' && C.tagCat('<system-reminder id="x">\n<side-sessions-event>') === 'reminders', 'avvisi: il tag all\'inizio, anche in un promemoria con attributi; non citato in mezzo a un testo');
+  }
   ok(A.calls.every(c => Math.abs(c.split.thinking + c.split.text + c.split['tool-calls'] - c.u.out) < 1), 'output: pensiero, testo e chiamate sommano l\'output misurato');
   const big = C.blocksOf(S, A, compactAt - 1).map(i => S.blocks[i]);
   ok(big.some(b => b === S.blocks[lock]) && !C.blocksOf(S, A, compactAt).some(i => i === lock), 'blocchi di una chiamata: il lockfile c\'è prima della compattazione e non dopo');

@@ -4,6 +4,16 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.19.3: small fixes
+
+Four small bugs left after 2.19.2.
+
+- **CI and app notices are not your prompt.** A pull-request CI notice (`<ci-monitor-event>`), a notice from the desktop app (`<side-sessions-event>`, `<desktop-app-activity>`) or a task notification used to count as your prompt when it arrived as a plain user message or as a queued command. They now go among the system reminders, and the summary the desktop app adds after a compaction goes to the summary. The rebuilt split and the exact one (`≡`) agree.
+- **A reminder with attributes is a reminder.** `<system-reminder id="…">` was not recognised as a system reminder, so what it carried could fall into your prompt.
+- **Past sessions are read again.** The history saved before 2.19.2 kept the old split, and the Book's "your words in the parcel" stayed high for past sessions. Platypus now rewrites those calls in the background, one session at a time and within the usual sweep budget, from the transcripts still on the computer; a call whose transcript is gone keeps its numbers. Calls saved by 2.19.2 are not read again: there, a CI notice still counts as your prompt (about 0.1%).
+- **The envelope no longer flies behind the notice board.** An envelope whose arc crossed the floor's notice board disappeared behind it: it now flies flat, or goes round below the board.
+- **Tauri shell:** `serde_json` 1.0.154 → 1.0.157, for two advisories published on 2026-12-06 (RUSTSEC-2026-0649, RUSTSEC-2026-0650).
+
 ## 2.19.2: your words are yours
 
 After 2.19.1, a session run with an agent team showed your prompt at about 30% of every parcel. The words were not yours: the messages teammates send to the lead arrive as user text, and Platypus counted them as your prompt. On that session your own prompts were 0.1%.
