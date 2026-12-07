@@ -36,8 +36,8 @@ Common: `type` string, `uuid` string, `parentUuid` string | null, `timestamp` IS
 | `attachment` | `attachment.type` string, **`rendered` array of `{ content }` and `renderedRole` string (`system` or `user`)** in 2.1.3xx; `attachment.content`, `attachment.prompt` in older versions | in 2.1.3xx: **only when `rendered` is present**, with that text (below) |
 | `system` | `subtype` string; `compact_boundary` has `compactMetadata` (below), `parentUuid` null and `logicalParentUuid` string | no (the boundary only cuts the chain) |
 | `fork-context-ref` | `agentId`, `parentSessionId`, `parentLastUuid` strings, `contextLength` number | no: the first line of a fork's transcript |
-| `api-request-shape` | `shapeHash` string, `shape.system` array of `{ type, text }`, `shape.tools` array of `{ name, description, input_schema, eager_input_streaming }` | it *is* the fixed part as sent; the parcel only counts its characters |
-| `api-request`, `api-request-blob` | — (one `api-request` per call: `id`, `base`, `keep`, `tail` array of hashes, `shapeHash`, `params`, `cacheControl`; one blob per distinct message: `hash`, `message.role`, `message.content`) | they record the wire request; not used yet (see the end) |
+| `api-request-shape` | `shapeHash` string, `shape.system` array of `{ type, text }`, `shape.tools` array of `{ name, description, input_schema, eager_input_streaming }` | it *is* the fixed part as sent; since 2.19.6 the parcel splits it into system blocks, sections and tools (`defer_loading` tools apart, a tool with `type` is a server tool) |
+| `api-request`, `api-request-blob` | — (one `api-request` per call: `id`, `base`, `keep`, `tail` array of hashes, `shapeHash`, `params`, `cacheControl`; one blob per distinct message: `hash`, `message.role`, `message.content`) | they record the wire request; read since 2.19.1 (see the end) |
 | `summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt`, `cost-state`, `file-history-snapshot`, `file-history-delta`, `queue-operation`, `mode`, `pr-link`, `tools-used`, `atis-latch` | — | no |
 
 The `system` lines with `subtype` `stop_hook_summary` (`hookCount`, `hookInfos`, `hookErrors`, `hookAdditionalContext` array, `preventedContinuation`, `stopReason`) and `informational` are not part of what the parcel counts.
@@ -145,7 +145,7 @@ Two finished 2.1.3xx sessions with subagents (822 and 971 calls):
 - `api-request-blob.hash` is the sha256 of the sorted-keys JSON of `{ role, content }` (text content as one text block). A blob is written only for a message the transcript does not already hold: every other tail hash is a user line, an assistant message merged by `message.id`, or a run of consecutive user lines between two assistant messages merged into one message (attachments left out). With these rules every tail hash resolved.
 - `base` is an earlier request and `keep` its length; no `base` means from scratch (`keep` 0). The request `id` is a UUID with no link to the call: requests follow calls in order. `cacheControl` is a list of `{ path, value }` (system blocks, and the last block of the last message; `ttl` 1 h or absent).
 - All calls of both sessions read exactly; the exact text explains the measured total to within 1–2% (median).
-- Attachments with `renderedRole` user travel inside the sent messages; those with `renderedRole` system (environment, date, model, listings of tools, skills and agents, edited files, turn reminders, hook context) are not in the recorded request.
+- Attachments with `renderedRole` user travel inside the sent messages. Those with `renderedRole` system (environment, date, model, listings of tools, skills and agents, edited files, turn reminders, hook context) were noted here as not in the recorded request: that was wrong, see the 2.19.6 section below.
 
 How far off the 2.19 split is, on those sessions (S1 = 822 calls, S2 = 971; error per call and category = (2.19 − exact) / exact, categories under 50 exact tokens left out):
 
@@ -166,3 +166,13 @@ How far off the 2.19 split is, on those sessions (S1 = 822 calls, S2 = 971; erro
 - Your prompt, the parcel's headline number: in S1 2.19 books on average 34% less than was sent, with a median error of 7%, so a minority of calls are far off; in S2 −5%.
 - Hook context is unreliable in both readings: +827% in S1, −91% in S2 (the exact side depends on fingerprints, and a head or tail match books a whole block).
 - Open: S2's tool calls and earlier replies (+22%, +15%; 0% in S1) are not explained.
+
+## The fixed part, opened (2.19.6, F0)
+
+Structure-only check of the five most recent sessions of all projects, with the owner's OK on 2026-12-07 (types, counts, lengths, system prompt section titles, built-in tool names, MCP server names; nothing in the repository).
+
+- **System-role attachments are sent, as one message.** The first `system`-role message of a request bundles them, joined by a blank line, with no `<system-reminder>` wrapper: environment, model, `deferred_tools_delta`, `agent_listing_delta`, `mcp_instructions_delta`, `skill_listing` (about 30k characters), auto mode, date; sometimes a hook's context comes first. Its blob is in the requests' tails. 2.19.1 categorised the bundle by its head, so about 50k characters of listings went to reminders or hook context; 2.19.6 cuts it at the attachments' heads.
+- **`shape.system` is 3 blocks:** about 94 characters with no title; 1.6–2.7k (`# Harness`); 9–35k (`# Session-specific guidance`, `# Memory`, `# Environment`, `# Context management`, and the desktop app's sections).
+- **`shape.tools`:** 53–65 tools, 127–137k characters; built-in tools about two thirds (`Artifact` alone 33–37k). A tool may carry `defer_loading: true` (its schema travels only once loaded, in the ToolSearch result) and a server tool carries `type` and a few characters.
+- **Shapes change 2–52 times per session.** Every tool added mid-session was deferred (1,401 of 1,401 in two sessions): the cache write is then 0.5–3k tokens, because only the appended names change. Removing a tool that is not deferred, or changing a system block, rewrites the cache (for example `Artifact` removed: 61k written against 34k read).
+- **Characters per token of the shape** against the derived fixed part: about 3, the `FIXED_CPT` already used.
