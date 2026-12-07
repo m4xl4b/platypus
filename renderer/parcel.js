@@ -537,10 +537,10 @@
     // gli strumenti
     const tl = fd.tools || { groups: [] };
     const nT = tl.groups.reduce((s, g) => s + g.tools.length, 0);
-    h += row(1, tr('strumenti'), tl.tokens, { key: 'fx:tools', note: trn('{n} strumento', '{n} strumenti', nT) + (tl.deferred ? ' · ' + trn('{n} differito', '{n} differiti', tl.deferred) : ''), title: tr('nome, descrizione e schema di ogni strumento: partono in ogni chiamata, prima di tutto il resto') });
+    h += row(1, tr('strumenti'), tl.tokens, { key: 'fx:tools', note: trn('{n} strumento disponibile', '{n} strumenti disponibili', nT) + (tl.deferred ? ' · ' + trn('{n} differito', '{n} differiti', tl.deferred) : ''), title: tr('nome, descrizione e schema di ogni strumento: partono in ogni chiamata, prima di tutto il resto') });
     if (P.fx.has('fx:tools')) for (const g of tl.groups) {
       const gk = 'fx:g:' + g.key;
-      h += row(2, g.server || tr('strumenti di Claude Code'), g.tokens, { key: gk, note: trn('{n} strumento', '{n} strumenti', g.tools.length) + (g.deferred ? ' · ' + trn('{n} differito', '{n} differiti', g.deferred) : '') });
+      h += row(2, g.server || tr('strumenti di Claude Code'), g.tokens, { key: gk, note: trn('{n} strumento disponibile', '{n} strumenti disponibili', g.tools.length) + (g.deferred ? ' · ' + trn('{n} differito', '{n} differiti', g.deferred) : '') });
       if (P.fx.has(gk)) for (const t of g.tools) h += row(3, t.name, t.tokens, { cls: t.deferred ? 'off' : '', note: t.deferred ? tr('differito: pesa solo quando si carica') : t.server ? tr('del server') : '' });
     }
     // gli elenchi, spediti come messaggi

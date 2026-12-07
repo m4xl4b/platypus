@@ -264,8 +264,14 @@ function body(ok, tmp) {
     const svc = new Parcels();
     for (const [k, v] of Object.entries(out)) svc.register(k, v);
     const s = svc.summary('demo-wire-a', 'main', { limit: 2000 });
-    const servers = s.mcp ? s.mcp.groups.filter(g => g.server).map(g => g.server).sort() : [];
-    ok(JSON.stringify(servers) === JSON.stringify(Object.keys(DEMO_MCP).sort()) && s.mcp.groups.some(g => g.key === 'built-in'), 'filo: nella demo il costo di tre server MCP finti e degli strumenti nativi');
+    // i server che pesano (wiki ha solo strumenti differiti: c'è, ma a 0)
+    const servers = s.mcp ? s.mcp.groups.filter(g => g.server && g.perCall > 0).map(g => g.server).sort() : [];
+    const wiki = s.mcp && s.mcp.groups.find(g => g.server === 'wiki');
+    ok(JSON.stringify(servers) === JSON.stringify(Object.keys(DEMO_MCP).sort()) && s.mcp.groups.some(g => g.key === 'built-in') && wiki && wiki.perCall === 0 && wiki.deferred === 2, 'filo: nella demo il costo di tre server MCP finti e degli strumenti nativi; un server differito a 0');
+    // la parte fissa aperta nella demo (2.19.6): gli elenchi, le sezioni, il differito caricato in coda
+    const fo = svc.call('demo-wire-a', 'main', 2), fl = svc.call('demo-wire-a', 'main', 13);
+    ok(fo.fixedDetail && fo.fixedDetail.listings.some(l => l.kind === 'skill_listing') && fo.fixedDetail.system.blocks[2].sections.some(x => x.title === 'Environment'), 'filo: nella demo la parte fissa aperta, con elenchi e sezioni');
+    ok(fl.fixedDetail && fl.fixedDetail.change && fl.fixedDetail.change.added.some(t => t.name === 'read' && t.server === 'wiki') && fl.fixedDetail.change.cache.effect === 'appended', 'filo: nella demo uno strumento differito caricato, in coda');
     const notReady = s.calls.filter(c => !c.exactReady).map(c => c.n);
     ok(s.wire && notReady.length >= 2 && notReady[0] === DEMO_LOST + 1 && s.calls.length - notReady.length > 30, `filo: nella demo alcune chiamate restano stimate (${notReady.join(', ')}), le altre esatte`);
     const ce = svc.call('demo-wire-a', 'main', 10), cn = svc.call('demo-wire-a', 'main', notReady[0]);

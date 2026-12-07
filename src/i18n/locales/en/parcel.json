@@ -202,7 +202,6 @@
   "senza titoli": "no titles",
   "senza titolo": "untitled",
   "strumenti": "tools",
-  "{n} strumento": "{n} tool",
   "{n} differito": "{n} deferred",
   "{n} differiti": "{n} deferred",
   "nome, descrizione e schema di ogni strumento: partono in ogni chiamata, prima di tutto il resto": "name, description and schema of every tool: they go out in every call, before everything else",
@@ -232,5 +231,7 @@
   "Rispetto alla chiamata prima: {what}.": "Since the previous call: {what}.",
   "differito": "deferred",
   "blocco {n} del prompt di sistema": "system prompt block {n}",
-  "Apri la parte fissa: prompt di sistema, strumenti, elenchi": "Open the fixed part: system prompt, tools, listings"
+  "Apri la parte fissa: prompt di sistema, strumenti, elenchi": "Open the fixed part: system prompt, tools, listings",
+  "{n} strumento disponibile": "{n} tool available",
+  "{n} strumenti disponibili": "{n} tools available"
 }
