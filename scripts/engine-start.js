@@ -17,7 +17,9 @@ async function startEngine(make, port, { next = p => p, tries = 8, delay = 250 }
       try { engine.stop(); } catch {}
       if (!e || e.code !== 'EADDRINUSE' || i >= tries) throw e;
       await sleep(delay);
+      const was = port;
       port = next(port, i);
+      console.log(`  (la porta ${was} è occupata: riprovo sulla ${port})`); // nel registro della CI si vede che è successo
     }
   }
 }
