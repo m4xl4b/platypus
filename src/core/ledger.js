@@ -34,7 +34,12 @@ const RULES_MS = 30000;                  // le impostazioni si ricontrollano al 
 const KEEP_MARKS_MS = 400 * 86400000;    // i segni dei file non visti da più di così si dimenticano
 const MAX_FILES = 20000;                 // i transcript del passato considerati, al massimo
 const MAX_RULES = 200;                   // le regole per elenco (come la guardia: MAX_LIST)
-const META = 'ledger.marks', META_PAST = 'ledger.past';
+const META = 'ledger.marks', META_PAST = 'ledger.past', META_UNSEALED = 'ledger.unsealed';
+// il sigillo (P4): una sessione finita si sigilla quando è quieta da così, una che l'ufficio non vede più da così
+const SEAL_ENDED_MS = 60000;
+const SEAL_GONE_MS = 10 * 60000;
+const SEALS_PER_SWEEP = 20;              // sigilli al massimo in un giro (il passato ne porta tanti)
+const SEAL_V = 'platypus-ledger-seal-v1';
 
 const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const sha1 = s => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 16);
@@ -45,6 +50,37 @@ function canon(v) {
   return JSON.stringify(v === undefined ? null : v);
 }
 const inputSha = input => sha256(canon(input === undefined ? null : input));
+
+// ---------------------------------------------------------------- il sigillo (P4)
+// La catena sui documenti del registro di una sessione: hash(i) = sha256(hash(i-1) + canon(documento i)), con
+// hash(-1) = sha256("platypus-ledger-seal-v1\n" + sessione). I documenti in ordine di tempo, poi di _id; i sigilli fuori.
+// Cambiare, togliere o aggiungere un documento cambia la testa. Protegge da errori e ritocchi, non da chi può riscrivere
+// sia il registro sia il sigillo (lo stesso storico): vedi il piano, "What the chain does and does not prove".
+const sealable = d => d && d.kind !== 'seal';
+const byTime = (a, b) => (a.t || 0) - (b.t || 0) || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0);
+function chainOf(sid, docs) {
+  const list = (docs || []).filter(sealable).sort(byTime);
+  let head = sha256(SEAL_V + '\n' + sid);
+  // passando da JSON, quello che lo storico non conserva (undefined) sparisce allo stesso modo in memoria e su disco
+  for (const d of list) head = sha256(head + canon(JSON.parse(JSON.stringify(d))));
+  return { head, count: list.length, first: list.length ? list[0].t || 0 : 0, last: list.length ? list[list.length - 1].t || 0 : 0 };
+}
+// come sta il registro di una sessione rispetto al suo ultimo sigillo:
+//   unsealed  mai sigillata
+//   intact    i documenti sono quelli del sigillo
+//   grown     i documenti del sigillo ci sono tutti, e dopo ne sono arrivati altri (la sessione è stata ripresa)
+//   changed   un documento del sigillo è cambiato, sparito o si è aggiunto in mezzo
+function checkSeal(docs, sid) {
+  const seals = (docs || []).filter(d => d && d.kind === 'seal' && d.head).sort((a, b) => (a.count || 0) - (b.count || 0) || (a.t || 0) - (b.t || 0));
+  const now = chainOf(sid, docs);
+  const seal = seals[seals.length - 1];
+  if (!seal) return { state: 'unsealed', count: now.count, head: now.head };
+  const out = { sealedAt: seal.t, sealed: seal.count, count: now.count, head: now.head, sealHead: seal.head, seals: seals.length };
+  if (now.head === seal.head) return { state: 'intact', ...out };
+  const before = chainOf(sid, docs.filter(d => sealable(d) && (d.t || 0) <= seal.last));
+  if (before.head === seal.head && before.count === seal.count) return { state: 'grown', added: now.count - seal.count, ...out };
+  return { state: 'changed', ...out };
+}
 const ID_OK = /^[A-Za-z0-9._:@#+-]{1,100}$/;
 const idOf = v => (typeof v === 'string' && ID_OK.test(v) ? v : null);
 const label = (v, max = 60) => (typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,60}$/.test(v) ? v.slice(0, max) : null);
@@ -298,6 +334,8 @@ class Ledger {
     this.past = null;      // l'elenco dei transcript del passato ancora da finire, dal più recente
     this.pastAt = 0;
     this.rulesSeen = new Map(); // sessione → { at, hash }
+    this.unsealed = new Map();  // sessione → quando ha scritto l'ultima volta (da sigillare, P4)
+    this.behind = new Set();    // sessioni con un transcript non ancora letto fino in fondo: non si sigillano
   }
 
   load() {
@@ -308,6 +346,11 @@ class Ledger {
       const o = raw ? JSON.parse(raw) : null;
       if (isRecord(o)) for (const [k, v] of Object.entries(o)) if (isRecord(v) && Number.isFinite(v.off)) this.marks.set(k, v);
     } catch (e) { this.log('registro: segni non letti (' + (e && e.message || e) + ')'); }
+    try {
+      const raw = this.history.store.getMeta(META_UNSEALED);
+      const o = raw ? JSON.parse(raw) : null;
+      if (isRecord(o)) for (const [k, v] of Object.entries(o)) if (idOf(k) && Number.isFinite(v)) this.unsealed.set(k, v);
+    } catch {}
     return this.marks;
   }
   save(force = false) {
@@ -317,8 +360,11 @@ class Ledger {
     // prima i documenti, poi i segni: un segno non va mai avanti rispetto a quello che è scritto
     try { this.history.flush(); } catch {}
     for (const [k, v] of this.marks) if (now - (v.seen || 0) > KEEP_MARKS_MS) this.marks.delete(k);
-    try { this.history.store.setMeta(META, JSON.stringify(Object.fromEntries(this.marks))); this.dirty = false; this.savedAt = now; }
-    catch (e) { this.log('registro: segni non salvati (' + (e && e.message || e) + ')'); }
+    try {
+      this.history.store.setMeta(META, JSON.stringify(Object.fromEntries(this.marks)));
+      this.history.store.setMeta(META_UNSEALED, JSON.stringify(Object.fromEntries(this.unsealed)));
+      this.dirty = false; this.savedAt = now;
+    } catch (e) { this.log('registro: segni non salvati (' + (e && e.message || e) + ')'); }
   }
   // la chiave di un file nei segni: relativa alla cartella di Claude Code
   key(file) { return path.relative(this.base || '', file).replace(/\\/g, '/'); }
@@ -349,6 +395,9 @@ class Ledger {
     return Math.max(read, next - mark.off);
   }
 
+  // una sessione ha scritto: andrà sigillata (di nuovo) quando sarà finita e quieta
+  touched(sid) { if (idOf(sid)) { this.load(); this.unsealed.set(sid, this.clock()); this.dirty = true; if (this.unsealed.size > 5000) this.unsealed.delete(this.unsealed.keys().next().value); } }
+
   write(ev, ctx) {
     const doc = ev.doc;
     if (!ctx.cwd) ctx.pending = (ctx.pending || []).concat([ev]).slice(-200); // senza cartella, ancora senza progetto
@@ -359,6 +408,7 @@ class Ledger {
       for (const p of ctx.pending || []) this.history.queue('ledger', { ...p.doc, project }, { merge: p.merge });
       ctx.pending = null;
       this.history.queue('ledger', { ...doc, project }, { merge: ev.merge });
+      this.touched(doc.session);
     }
   }
 
@@ -368,6 +418,7 @@ class Ledger {
     if (!this.history || this.history.store.fallback) return out; // in memoria non resterebbe: si riprova al prossimo avvio
     let budget = this.liveBytes;
     const live = new Set();
+    this.behind = new Set();
     for (const s of (state && state.sessions ? state.sessions.values() : [])) {
       if (!s || s.demo || !s.cwd || typeof s.id !== 'string') continue;
       let f = null;
@@ -376,21 +427,66 @@ class Ledger {
       const list = [{ aid: 'main', file: f.main }, ...f.subs.map(x => ({ aid: x.aid, file: x.path }))];
       for (const it of list) {
         live.add(it.file);
-        if (budget <= 0) break;
-        const n = this.readFile(it.file, { sid: s.id, aid: it.aid, cwd: f.cwd || s.cwd, budget });
-        budget -= n; out.live += n;
+        if (budget > 0) { const n = this.readFile(it.file, { sid: s.id, aid: it.aid, cwd: f.cwd || s.cwd, budget }); budget -= n; out.live += n; }
+        if (!this.readToEnd(it.file)) this.behind.add(s.id);
       }
       if (!s.ended && this.rules(s, now)) out.rules++;
     }
     out.past = this.sweepPast(live, now);
+    for (const it of this.past || []) this.behind.add(it.sid);
+    out.sealed = this.seal(state, now);
     this.save();
     return out;
   }
 
+  // un file letto fino in fondo (un file che non c'è più non ha niente da leggere)
+  readToEnd(file) {
+    let size = 0;
+    try { size = fs.statSync(file).size; } catch { return true; }
+    const m = this.load().get(this.key(file));
+    return !!m && m.off >= size;
+  }
+
+  // P4: sigilla le sessioni finite e quiete, lette fino in fondo. Un sigillo nuovo solo se è arrivato qualcosa dopo
+  // l'ultimo; quelli di prima restano. Restituisce quante ne ha sigillate
+  seal(state, now = this.clock()) {
+    this.load();
+    if (!this.unsealed.size) return 0;
+    const open = new Map();
+    for (const s of (state && state.sessions ? state.sessions.values() : [])) if (s && typeof s.id === 'string') open.set(s.id, s);
+    const ready = [...this.unsealed].filter(([sid, at]) => {
+      if (this.behind.has(sid)) return false;
+      const s = open.get(sid);
+      if (s && !s.ended) return false;
+      return now - at >= (s ? SEAL_ENDED_MS : SEAL_GONE_MS);
+    }).slice(0, SEALS_PER_SWEEP);
+    if (!ready.length) return 0;
+    try { this.history.flush(); } catch { return 0; } // prima i documenti in coda
+    let n = 0;
+    for (const [sid] of ready) {
+      let docs = [];
+      try { docs = this.history.store.collection('ledger').find({ session: sid }); } catch { continue; }
+      const c = chainOf(sid, docs);
+      this.unsealed.delete(sid); this.dirty = true;
+      if (!c.count) continue;
+      const last = docs.filter(d => d.kind === 'seal').sort((a, b) => (a.count || 0) - (b.count || 0)).pop();
+      if (last && last.head === c.head) continue;
+      const project = docs.find(sealable).project;
+      this.history.queue('ledger', { _id: `${sid}:main:seal:${c.count}`, project, t: now, session: sid, agent: 'main', kind: 'seal', head: c.head, count: c.count, first: c.first, last: c.last });
+      n++;
+    }
+    if (n) { try { this.history.flush(); } catch {} this.log(`registro: ${n} sessioni sigillate`); }
+    return n;
+  }
+
   // le regole in vigore per una sessione aperta: un documento quando cambiano (lo stesso _id per le stesse regole)
   rules(s, now = this.clock()) {
-    const seen = this.rulesSeen.get(s.id);
+    let seen = this.rulesSeen.get(s.id);
     if (seen && now - seen.at < RULES_MS) return false;
+    if (!seen) {
+      // dopo un riavvio: le ultime regole scritte per questa sessione, per non riscriverle uguali
+      try { const d = this.history.store.collection('ledger').find({ session: s.id, kind: 'rules' }, { sort: { t: -1 }, limit: 1 })[0]; if (d && d.hash) seen = { at: 0, hash: d.hash }; } catch {}
+    }
     let r = null;
     try { r = readRules(this.base, s.cwd, this.readSettings); } catch {}
     const hash = r ? r.hash : 'none';
@@ -400,9 +496,11 @@ class Ledger {
     let project = null;
     try { project = this.history.keys.keyNow(s.cwd); } catch {}
     if (!project) return false;
-    const doc = { _id: `${s.id}:main:r:${hash}`, project, t: now, session: s.id, agent: 'main', kind: 'rules', rules: r.rules };
+    // l'istante nell'_id: un elenco che torna come prima è un documento nuovo, e uno già sigillato non si riscrive
+    const doc = { _id: `${s.id}:main:r:${hash}:${now}`, project, t: now, session: s.id, agent: 'main', kind: 'rules', rules: r.rules, hash };
     if (r.mode) doc.mode = r.mode;
     this.history.queue('ledger', doc);
+    this.touched(s.id);
     return true;
   }
 
@@ -482,6 +580,7 @@ class Ledger {
     const doc = { _id: `${ap.sid}:${aid}:o:${idOf(ap.id) || sha1(String(ap.t))}`, project, t: ap.t || now, at: now, session: ap.sid, agent: aid, kind: 'office', tool: String(ap.tool || '').slice(0, 120), answer: label(answer, 20) || 'unknown', latency: Math.max(0, now - (ap.t || now)) };
     if (ap.sha) doc.sha = ap.sha;
     this.history.queue('ledger', doc);
+    this.touched(ap.sid);
   }
 
   stop(state) {
@@ -490,4 +589,4 @@ class Ledger {
   }
 }
 
-module.exports = { Ledger, extract, targetOf, readRules, settingsFiles, ruleLine, inputSha, canon, sha256, LIVE_BYTES, PAST_BYTES, META, META_PAST };
+module.exports = { Ledger, extract, targetOf, readRules, settingsFiles, ruleLine, inputSha, canon, sha256, chainOf, checkSeal, LIVE_BYTES, PAST_BYTES, META, META_PAST, META_UNSEALED, SEAL_ENDED_MS, SEAL_GONE_MS };

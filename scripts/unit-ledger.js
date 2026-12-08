@@ -157,9 +157,82 @@ function ledgerTests(ok) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// il sigillo a fine sessione (P4): la catena sui documenti, quando si sigilla, che cosa scopre
+function sealTests(ok) {
+  console.log('registro: il sigillo');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-seal-'));
+  try {
+    const base = path.join(tmp, 'claude'), cwd = path.join(tmp, 'work', 'app').replace(/\\/g, '/');
+    const sid = 'sess-1', old = 'sess-0';
+    const main = write(path.join(base, 'projects', 'p1', sid + '.jsonl'), mainLines(cwd, sid));
+    const sub = write(path.join(base, 'projects', 'p1', sid, 'subagents', 'agent-sub1.jsonl'), subLines(cwd, sid));
+    const past = write(path.join(base, 'projects', 'p1', old + '.jsonl'), mainLines(cwd, old));
+    fs.utimesSync(past, new Date(T0 - 86400000), new Date(T0 - 86400000));
+    const h = rejectHistory();
+    const coll = h.store.collection('ledger');
+    const parcels = { files: id => (id === sid ? { main, cwd, source: 'code', subs: [{ aid: 'sub1', path: sub }] } : null) };
+    const settings = { [path.join(base, 'settings.json')]: JSON.stringify({ permissions: { allow: ['Bash(npm test:*)'] } }) };
+    let now = T0 + 100000;
+    const mk = (opts = {}) => new L.Ledger({ history: h, parcels, base, clock: () => now, pastBytes: 900, liveBytes: 1 << 20, readSettings: f => settings[f] || null, ...opts });
+    const seals = s => coll.find({ session: s, kind: 'seal' });
+    const office = ended => ({ sessions: new Map([[sid, { id: sid, cwd, demo: false, ended }]]) });
+    // il passato si legge a pezzi: nessun sigillo finché non è letto tutto e quieto da 10 minuti
+    const led = mk();
+    let early = false, rounds = 0;
+    while (rounds < 40 && !seals(old).length) {
+      led.sweep(office(false));
+      if (seals(old).length && h.store.getMeta(L.META_PAST) !== 'done') early = true;
+      rounds++; now += 60000;
+    }
+    const s0 = seals(old)[0], docs0 = coll.find({ session: old });
+    const c0 = L.chainOf(old, docs0);
+    ok(!early && s0 && s0.head === c0.head && s0.count === c0.count && s0.count === docs0.length - 1 && h.rejected === 0,
+      `una sessione del passato: sigillata solo dopo essere stata letta tutta e quieta (${rounds} giri), la testa è quella della catena${h.lastError ? ': ' + h.lastError : ''}`);
+    ok(!seals(sid).length, 'una sessione aperta in ufficio non si sigilla, anche se quieta');
+    // finita, e quieta da tempo: si sigilla al giro dopo
+    led.sweep(office(true));
+    ok(seals(sid).length === 1 && L.checkSeal(coll.find({ session: sid }), sid).state === 'intact', 'finita e quieta: si sigilla; il registro torna con il sigillo');
+    now += 60000; led.sweep(office(true));
+    ok(seals(sid).length === 1, 'niente di nuovo: nessun sigillo in più');
+    // che cosa scopre: un documento cambiato, uno tolto, uno aggiunto in mezzo
+    const all = () => coll.find({ session: sid });
+    const id1 = `${sid}:main:toolu_1`, d1 = coll.get(id1);
+    coll.put({ ...d1, result: 'error' });
+    const changed = L.checkSeal(all(), sid).state;
+    coll.put(d1);
+    coll.delete(id1);
+    const removed = L.checkSeal(all(), sid).state;
+    coll.put(d1);
+    const back = L.checkSeal(all(), sid).state;
+    coll.put({ _id: `${sid}:main:i:fake`, project: 'proj-1', t: T0 + 50000, session: sid, agent: 'main', kind: 'interruption' });
+    const inserted = L.checkSeal(all(), sid).state;
+    coll.delete(`${sid}:main:i:fake`);
+    ok(changed === 'changed' && removed === 'changed' && back === 'intact' && inserted === 'changed', `un documento cambiato, tolto o aggiunto in mezzo rompe la catena (${changed}, ${removed}, ${back}, ${inserted})`);
+    // ripresa: righe nuove dopo il sigillo; il vecchio resta valido per la sua parte, poi un sigillo nuovo
+    append(main, [{ sessionId: sid, cwd, type: 'user', uuid: 'u99', timestamp: new Date(now).toISOString(), turnOrigin: 'human', message: { role: 'user', content: 'go on' } }]);
+    led.sweep(office(false));
+    const grown = L.checkSeal(all(), sid);
+    ok(grown.state === 'grown' && grown.added >= 1, `ripresa: il sigillo copre ancora la parte di prima, ${grown.added} documenti dopo`);
+    // dopo un riavvio: quello da sigillare è nello storico, e le regole uguali non si riscrivono
+    led.save(true);
+    const rulesBefore = coll.count({ session: sid, kind: 'rules' });
+    now += 30000;
+    const led2 = mk();
+    led2.sweep(office(true));
+    const waited = seals(sid).length;
+    now += L.SEAL_ENDED_MS;
+    led2.sweep(office(true));
+    const st = L.checkSeal(all(), sid);
+    ok(waited === 1 && seals(sid).length === 2 && st.state === 'intact' && st.seals === 2 && coll.count({ session: sid, kind: 'rules' }) === rulesBefore,
+      'dopo un riavvio: la sessione ripresa e finita aspetta un minuto di quiete, poi ha il suo sigillo nuovo e il vecchio resta; le regole uguali non si riscrivono');
+    ok(L.checkSeal([], 'x').state === 'unsealed' && L.chainOf('a', []).head !== L.chainOf('b', []).head, 'una sessione mai sigillata lo dice; la catena parte dalla sessione');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 function run(ok) {
   extractTests(ok);
   ledgerTests(ok);
+  sealTests(ok);
 }
 
 module.exports = { run };

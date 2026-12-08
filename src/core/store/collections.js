@@ -144,8 +144,10 @@ const COLLECTIONS = {
       trigger: 'string', pre: 'number', post: 'number', file: 'path', version: 'number', backup: 'boolean', consecutive: 'number', total: 'number',
       // la sessione: versione di Claude Code e da dove è partita
       cc: 'string', entry: 'string',
-      // le regole dei permessi in vigore ("<dove>: <regola>")
-      rules: { allow: ['excerpt'], deny: ['excerpt'], ask: ['excerpt'] },
+      // le regole dei permessi in vigore ("<dove>: <regola>"), con l'impronta dell'elenco
+      rules: { allow: ['excerpt'], deny: ['excerpt'], ask: ['excerpt'] }, hash: 'id',
+      // il sigillo a fine sessione (P4): la testa della catena sui documenti della sessione, quanti, il primo e l'ultimo istante
+      head: 'id', count: 'number', first: 'number', last: 'number',
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 365 },
