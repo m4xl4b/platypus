@@ -117,6 +117,11 @@ function ledgerTests(ok) {
     ok(norm(hOne.store.collection('ledger').find({})) === norm(docs), 'a pezzi o in un colpo solo: gli stessi documenti');
     const text = JSON.stringify(docs);
     ok(!text.includes('hunter2') && !text.includes(SECRET) && !text.includes('drop table') && !text.includes(cwd), 'nello storico mai il testo, mai un segreto, mai la cartella');
+    // la guardia, non solo extract: un testo libero nel registro non entra (campo non dichiarato, o una frase in un campo id)
+    const hg = rejectHistory(), base0 = { _id: `${sid}:main:p:free`, project: 'proj-1', t: now, session: sid, agent: 'main', kind: 'prompt' };
+    hg.queue('ledger', { ...base0, text: 'please clean the build folder, the password is hunter2' });
+    hg.queue('ledger', { ...base0, _id: `${sid}:main:p:free2`, sha: 'the password is hunter2' });
+    ok(hg.rejected === 2 && !hg.store.collection('ledger').find({}).length, 'la guardia dello storico rifiuta un testo libero nel registro (campo non dichiarato, o una frase dove va un id)');
     // dopo un riavvio: i segni sono nello storico, niente si rilegge
     const led2 = mk();
     const r2 = led2.sweep({ sessions: new Map() });

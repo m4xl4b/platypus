@@ -60,6 +60,26 @@ function sourcesOf(files, base) {
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+// il nome del progetto quando lo storico non lo ha (una sessione del passato letta solo dal registro): la cartella,
+// dalla sessione nell'ufficio o dalle prime righe del transcript, come fa l'archivio
+function folderName(files) {
+  let cwd = files && files.cwd ? String(files.cwd) : '';
+  if (!cwd && files && files.main) {
+    try {
+      const fd = fs.openSync(files.main, 'r');
+      try {
+        const buf = Buffer.alloc(65536), n = fs.readSync(fd, buf, 0, buf.length, 0);
+        for (const line of buf.toString('utf8', 0, n).split('\n').slice(0, 50)) {
+          let o = null;
+          try { o = JSON.parse(line); } catch { continue; }
+          if (o && typeof o.cwd === 'string' && o.cwd) { cwd = o.cwd; break; }
+        }
+      } finally { fs.closeSync(fd); }
+    } catch {}
+  }
+  return cwd ? path.posix.basename(cwd.replace(/\\/g, '/').replace(/\/+$/, '')).slice(0, 200) || null : null;
+}
+
 // ---------------------------------------------------------------- il testo, solo se chiesto
 // Le stesse chiavi degli eventi della timeline (ledger.js, extract): p:<uuid> una richiesta, <tool_use_id> un'azione.
 // Le risposte dell'agente non sono eventi del registro: con "richieste e risposte" diventano righe "reply".
@@ -183,7 +203,7 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
   const report = {
     format: FORMAT,
     cover: {
-      session: sid, title: title || null, project: proj && proj.name ? proj.name : files && files.cwd ? path.posix.basename(String(files.cwd).replace(/\\/g, '/').replace(/\/+$/, '')) || null : null, demo: !!demo, // senza registro: la cartella, come nell'archivio
+      session: sid, title: title || null, project: proj && proj.name ? proj.name : folderName(files), demo: !!demo,
       kind: uniq(rows.filter(r => r.kind === 'session').map(r => r.entry))[0] || null,
       claudeCode: uniq(rows.filter(r => r.kind === 'session').map(r => r.cc)),
       modes: uniq(rows.filter(r => r.kind === 'mode').map(r => r.mode)),
