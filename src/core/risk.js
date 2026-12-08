@@ -617,4 +617,123 @@ function classify(action) {
   return scan.result();
 }
 
-module.exports = { classify, lex, sqlRules, makePaths, undoOf, RULES, MAX_INPUT };
+// ------------------------------------------------------------------ le conseguenze (2.20, P3)
+// Per il report di sessione: che cosa ha cambiato un'azione fuori dalla conversazione, in cinque classi. È una stima, come
+// la paura: riconosce gli schemi noti e dice "unknown" per quello che non conosce, senza indovinare.
+//   none                    sola lettura (Read, Grep, git status, un SELECT…) o un'azione che non è partita
+//   reversible              locale, e tornare indietro costa poco: un file con il checkpoint di Claude Code, un commit
+//                           non spinto, una cartella creata
+//   reversible-with-effort  si sa come tornare indietro, ma non da soli: le regole del rischio con un rimedio
+//   irreversible            livello 3, o una regola senza rimedio, o un effetto esterno che non si richiama
+//   unknown                 uno script, un comando che Platypus non conosce, uno strumento MCP senza un verbo chiaro
+
+// i comandi che leggono soltanto (con le loro eccezioni più sotto) e quelli che cambiano poco e in locale
+const READ_PROGRAMS = new Set(['ls', 'dir', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'find', 'fd', 'pwd', 'echo', 'printf', 'which', 'where', 'whereis', 'type', 'file', 'stat', 'du', 'df', 'tree', 'sort', 'uniq', 'cut', 'tr', 'diff', 'cmp', 'comm', 'jq', 'date', 'whoami', 'hostname', 'uname', 'printenv', 'id', 'test', '[', 'true', 'false', ':', 'basename', 'dirname', 'realpath', 'readlink', 'sha1sum', 'sha256sum', 'md5sum', 'cksum', 'column', 'nl', 'sed', 'xxd', 'od', 'hexdump', 'strings', 'ps', 'cd', 'pushd', 'popd', 'export', 'unset', 'sleep', 'exit', 'tasklist', 'systeminfo', 'ver',
+  'get-content', 'gc', 'get-childitem', 'gci', 'select-string', 'sls', 'get-item', 'gi', 'get-itemproperty', 'test-path', 'get-location', 'gl', 'measure-object', 'measure', 'select-object', 'select', 'where-object', '?', 'sort-object', 'group-object', 'format-table', 'ft', 'format-list', 'fl', 'out-string', 'out-host', 'out-null', 'write-output', 'write', 'write-host', 'get-command', 'gcm', 'resolve-path', 'rvpa', 'get-date', 'get-process', 'gps', 'convertfrom-json', 'convertto-json', 'get-filehash', 'join-path', 'split-path', 'set-location', 'sl', 'push-location', 'pop-location', 'get-help', 'get-member', 'gm', 'start-sleep']);
+const LOCAL_PROGRAMS = new Set(['mkdir', 'md', 'touch', 'cp', 'mv', 'new-item', 'ni', 'copy-item', 'cpi']);
+const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'ls-files', 'ls-tree', 'ls-remote', 'blame', 'describe', 'grep', 'shortlog', 'cat-file', 'merge-base', 'rev-list', 'show-ref', 'for-each-ref', 'whatchanged', 'name-rev', 'check-ignore', 'count-objects', 'help', 'version', 'reflog']);
+const GIT_LOCAL = new Set(['add', 'commit', 'stash', 'switch', 'checkout', 'branch', 'tag', 'mv', 'init', 'fetch', 'merge', 'cherry-pick', 'revert', 'remote', 'worktree', 'config', 'notes']);
+const GIT_LISTING = /^(-l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--show-current|list|show|get-url|--get|--get-all|--get-regexp)$/;
+const GH_READ = { pr: ['view', 'list', 'status', 'diff', 'checks'], issue: ['view', 'list', 'status'], run: ['view', 'list', 'watch'], repo: ['view', 'list'], release: ['view', 'list'], workflow: ['view', 'list'], auth: ['status'], search: null };
+const NPM_READ = new Set(['ls', 'list', 'view', 'info', 'show', 'outdated', 'why', 'explain', 'root', 'prefix', 'bin', 'help', 'search']);
+const VERSION_ONLY = /^(--version|-v|-V|version|--help|-h|help)$/;
+
+// un comando, senza aprire niente: 'read' (legge soltanto), 'local' (cambia poco e in locale), 'remote' (una spinta di
+// git: si torna indietro, ma non da soli) o null (non si sa)
+function effectOfCommand(c) {
+  let ws = c.words.slice();
+  while (ws.length && ((!ws[0].q && KEYWORDS.has(ws[0].v)) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].v) || /^\$env:\w+=/.test(ws[0].v))) ws.shift();
+  // una redirezione verso un file scrive: non si sa che cosa c'era prima
+  if (c.redirs.some(r => r.op[0] === '>' && !/^(\/dev\/(null|stdout|stderr)|nul|\$null)$/i.test(r.target))) return null;
+  if (!ws.length) return 'read';
+  const name = cmdName(ws[0].v).toLowerCase(), vals = ws.slice(1).map(a => a.v);
+  if (vals.length && vals.every(v => VERSION_ONLY.test(v))) return 'read';
+  if (name === 'git') {
+    let k = -1;
+    // git -C <dir> / -c k=v: le opzioni con un valore
+    for (let j = 0; j < vals.length; j++) { if (vals[j] === '-C' || vals[j] === '-c') { j++; continue; } if (!/^-/.test(vals[j])) { k = j; break; } }
+    if (k < 0) return 'read';
+    const sub = vals[k], rest = vals.slice(k + 1);
+    if (GIT_READ.has(sub) && !(sub === 'reflog' && /^(expire|delete)$/.test(rest[0] || ''))) return 'read';
+    if (/^(branch|tag|stash|remote|worktree|config)$/.test(sub) && (!rest.length || rest.every(v => GIT_LISTING.test(v)))) return 'read';
+    if (GIT_LOCAL.has(sub)) return 'local';
+    if (sub === 'push') return 'remote'; // le spinte rischiose le riconoscono le regole; qui resta quella su un branch di lavoro
+    return null;
+  }
+  if (name === 'gh') {
+    const [g, s] = vals.filter(v => !/^-/.test(v));
+    if (g in GH_READ && (GH_READ[g] === null || GH_READ[g].includes(s))) return 'read';
+    if (g === 'api' && !vals.some(v => /^(-X|--method|-f|-F|--field|--raw-field|--input)$/.test(v) || /^--method=/.test(v))) return 'read';
+    return null;
+  }
+  if (name === 'npm' || name === 'pnpm' || name === 'yarn') return NPM_READ.has(vals.find(v => !/^-/.test(v)) || '') ? 'read' : null;
+  if (name === 'find' && vals.some(v => /^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/.test(v))) return null;
+  if (name === 'sort' && vals.some(v => /^(-o|--output)/.test(v))) return null;
+  if (name === 'sed' && vals.some(v => /^--in-place/.test(v) || /^-[a-zA-Z]*i/.test(v))) return null;
+  if (READ_PROGRAMS.has(name)) return 'read';
+  if (LOCAL_PROGRAMS.has(name)) return 'local';
+  return null;
+}
+
+// una riga di shell intera: il più pesante dei suoi comandi ('read' < 'local' < 'remote'); null se uno non si sa
+function effectOf(src, dialect = 'bash', depth = 0) {
+  if (typeof src !== 'string' || !src.trim() || depth > MAX_DEPTH) return null;
+  let parsed;
+  try { parsed = lex(src.slice(0, MAX_INPUT), dialect === 'ps' ? 'ps' : 'bash'); } catch { return null; }
+  const ORDER = ['read', 'local', 'remote'];
+  let worst = 'read';
+  const join = e => { if (e === null) worst = null; else if (ORDER.indexOf(e) > ORDER.indexOf(worst)) worst = e; };
+  for (const c of parsed.cmds) { join(effectOfCommand(c)); if (worst === null) return null; }
+  for (const s of parsed.subs) { join(effectOf(s, dialect, depth + 1)); if (worst === null) return null; }
+  return worst;
+}
+
+// gli strumenti di Claude Code che non cambiano niente fuori dalla conversazione
+const NO_EFFECT_TOOLS = new Set(['TodoWrite', 'TodoRead', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch', 'AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode', 'Skill', 'BashOutput', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'SendMessage', 'ListAgents']);
+
+// la classe di un'azione della timeline. row: { tool, act, target, result, level, riskIds, effect, mcpWrite, risk }
+// (level, riskIds, effect li scrive il registro dalla chiamata; risk è quello dell'aggancio, se c'era);
+// ctx.checkpointed: i file (relativi) di cui Claude Code ha un checkpoint in questa sessione
+//   → { consequence, why, undo? }
+function consequenceOf(row, ctx = {}) {
+  const r = row || {};
+  if (r.result === 'denied') return { consequence: 'none', why: 'not-run' };
+  const ids = [...new Set([...(Array.isArray(r.riskIds) ? r.riskIds : []), ...(r.risk && Array.isArray(r.risk.rules) ? r.risk.rules : [])])].filter(id => RULES[id]);
+  const level = Math.max(0, ...ids.map(id => RULES[id].level));
+  const byRules = () => {
+    const top = ids.filter(id => RULES[id].level === level);
+    const undo = undoOf(ids);
+    if (level >= 3) return { consequence: 'irreversible', why: 'level-3', ...(undo ? { undo } : {}) };
+    if (top.every(id => RULES[id].undo)) return { consequence: 'reversible-with-effort', why: 'known-undo', undo };
+    return { consequence: 'irreversible', why: 'no-undo' };
+  };
+  const tool = String(r.tool || ''), act = r.act || '';
+  if (act === 'read' || act === 'search' || act === 'web') return { consequence: 'none', why: 'read-only' };
+  if (act === 'delegate') return { consequence: 'none', why: 'delegated' };
+  if (act === 'edit') {
+    if (r.result === 'error') return { consequence: 'none', why: 'failed' };
+    const cp = ctx.checkpointed;
+    if (r.target && cp && cp.has(r.target)) return { consequence: 'reversible', why: 'checkpoint' };
+    if (level > 0) return byRules();
+    return { consequence: 'unknown', why: 'no-checkpoint' };
+  }
+  if (act === 'run') {
+    if (level > 0) return byRules();
+    if (r.effect === 'read') return { consequence: 'none', why: 'read-only' };
+    if (r.effect === 'local') return { consequence: 'reversible', why: 'local' };
+    if (r.effect === 'remote') return { consequence: 'reversible-with-effort', why: 'pushed' };
+    return { consequence: 'unknown', why: 'not-recognised' };
+  }
+  if (/^mcp__/.test(tool)) {
+    if (ids.includes('mcp-external')) return { consequence: 'irreversible', why: 'external-effect' };
+    if (level > 0) return byRules();
+    if (r.mcpWrite === 'declared') return { consequence: 'unknown', why: 'server-says-writes' };
+    const words = mcpWords(tool);
+    if (words.length && MCP_READ.has(words[0])) return { consequence: 'none', why: 'read-verb' };
+    return { consequence: 'unknown', why: 'mcp-unknown' };
+  }
+  if (NO_EFFECT_TOOLS.has(tool)) return { consequence: 'none', why: 'no-outside-effect' };
+  return { consequence: 'unknown', why: 'tool-unknown' };
+}
+
+module.exports = { classify, lex, sqlRules, makePaths, undoOf, RULES, MAX_INPUT, effectOf, consequenceOf };

@@ -176,3 +176,24 @@ Structure-only check of the five most recent sessions of all projects, with the 
 - **`shape.tools`:** 53–65 tools, 127–137k characters; built-in tools about two thirds (`Artifact` alone 33–37k). A tool may carry `defer_loading: true` (its schema travels only once loaded, in the ToolSearch result) and a server tool carries `type` and a few characters.
 - **Shapes change 2–52 times per session.** Every tool added mid-session was deferred (1,401 of 1,401 in two sessions): the cache write is then 0.5–3k tokens, because only the appended names change. Removing a tool that is not deferred, or changing a system block, rewrites the cache (for example `Artifact` removed: 61k written against 34k read).
 - **Characters per token of the shape** against the derived fixed part: about 3, the `FIXED_CPT` already used.
+
+## Who approved what (2.20, P0)
+
+Structure-only check of the five most recent main transcripts and their 69 subagent transcripts (Claude Code in the desktop app), with the owner's OK on 2026-12-07: names, types, counts and label values only. Read by `src/core/ledger.js` for the session report.
+
+User lines that carry a tool result:
+- `permissionDecision` object: `decision` (`accept`, `reject`), `source` (`config`, `user_temporary`, `user_permanent`, `hook`), `reasonType` (`rule`, `classifier`, `mode`, `hook`, `safetyCheck`, `subcommandResults`, `other`), `ruleSource` (`cliArg`, `mcpServerPolicy`), `grantScope` (`once`, `session`), `reasonCode` string, `classifierCategory` string (for example `destructive_or_unwanted_actions`, `git_destructive`, `unauthorized_access`, `pii_data_handling`, `merge_without_review`, `code_from_external`), `circuitBreaker` string (`dangerousRemoval`). In subagent transcripts too.
+- `toolDenialKind` string: `user-rejected`, `permission-rule`, `automode-blocked`, `automode-unavailable`. The result then starts with a fixed text ("Permission for this action was denied by…", "The user doesn't want to proceed with…") and has `is_error` true; `toolUseResult` is a string such as "User rejected tool use".
+- `mcpCallNotReadOnly` string (`declared`, `no_hint`), `sandboxed` boolean, `toolResultScreened` boolean, `toolResultFileRefusal` object (`reason`: `not_read`, `changed_since_read`, `text_not_found`, `path_not_found`), `toolResultRemedy` object, `serverClassifierContext` object (`request` string; `context.git_state` with `cwd`, `root`, `branch`, `default_branch`, `status`, `visibility`, `error`; `context.live_cwd`, `context.platform`).
+
+Every user line (main transcript only): `permissionMode` string (only `auto` seen), `turnOrigin` string (`human`, `peer`, `task_notification`, `scheduled`, `auto_continuation`, `host_synthetic`, `sdk`), `promptSource` string (`sdk`, `system`), `origin` object (`kind`: `human`, `peer`, `task-notification`), `interruptedByShutdown` boolean, and more (`promptId`, `sentAtMs`, `turnPromptId`, `turnPosition`, `clientPlatform`, …) not read.
+
+Other lines:
+- `mode`: `mode` string (always `normal`; it is not the permission mode), `sessionId`.
+- `file-history-snapshot`: `messageId`, `isSnapshotUpdate` boolean, `snapshot` (`messageId`, `timestamp`, `trackedFileBackups`: per file `backupFileName` string or null, `version` number, `backupTime` string, `realParentDir` string).
+- `file-history-delta`: `messageId`, `snapshotMessageId`, `trackingPath` string, `backup` (as above), `timestamp`.
+- `denial-counts`: `consecutive` number, `total` number, `sessionId`; no timestamp.
+- Compactions: `compactMetadata.trigger` `auto` or `manual`.
+- `AskUserQuestion`: input `questions`; `toolUseResult` `questions` and `answers`.
+- Not seen yet: `ExitPlanMode`, permission modes other than `auto`, workflow journals.
+- Other line types present, not read: `relocated`, `frame-link`, `bridge-session`, `isolation-latch`, `artifact-comment-monitor`, `artifact-autoreact-ledger`.

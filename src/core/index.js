@@ -64,6 +64,8 @@ const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
+const { Ledger, inputSha } = require('./ledger');
+const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
@@ -119,6 +121,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // prima il pacco di ogni chiamata (2.19, C9: parcel/history.js), che dà i suoi numeri per sessione al riassunto
   const summaryTimer = setInterval(() => {
     try { parcelHistory.sweep(state); } catch {}
+    try { ledger.sweep(state); } catch {}
     try { history.summarize(state, { counts: sessionCounts }); } catch {}
   }, 60000);
   summaryTimer.unref && summaryTimer.unref();
@@ -262,6 +265,21 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     nameOf: (s, aid) => { const a = aid === 'main' ? s.main : s.subs.get(aid); return a ? displayName(a) : aid; },
     log: msg => console.error('[platypus] ' + msg),
   });
+  // il registro delle sessioni (2.20, P1): chi ha approvato che cosa, in ordine; anche i transcript del passato
+  const ledger = new Ledger({ history, parcels, base: base || claudeDir(), log: msg => console.error('[platypus] ' + msg) });
+  // il report di una sessione (2.20, P5): costruito a richiesta, dal transcript o dal registro; Cowork resta fuori
+  function sessionReportOf(sid, options = {}) {
+    if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { error: 'session', status: 400 };
+    const s = state.sessions.get(sid);
+    let files = null;
+    try { files = parcels.files(sid); } catch {}
+    if ((files && files.source === 'cowork') || (s && s.kind === 'cowork')) return { error: 'cowork', status: 409 };
+    try { history.flush(); } catch {}
+    const report = sessionReport.make(sid, { files, store: history.store, base: base || claudeDir(), options, title: s && s.title ? String(s.title).slice(0, 200) : null, demo: !!(s && s.demo) });
+    return report ? { report, files } : { error: 'session', status: 404 };
+  }
+  const cwdOf = sid => { const s = state.sessions.get(sid); return s && !s.demo ? s.cwd : ''; };
+  let stopping = false;
 
   // ---- permessi approvabili dall'ufficio: l'hook PermissionRequest resta in attesa della tua risposta
   const approvals = new Map(); // id -> {id, sid, agentId, tool, text, suggestions, res, timer}
@@ -276,7 +294,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     const ap = {
       id, sid: j.session_id, agentId: j.agent_id || 'main', tool: j.tool_name || '',
       text: describeTool(j.tool_name, j.tool_input), suggestions: Array.isArray(j.permission_suggestions) ? j.permission_suggestions : null,
-      res, t: Date.now(),
+      res, t: Date.now(), sha: inputSha(j.tool_input),
     };
     ap.always = !!(ap.suggestions && ap.suggestions.length);
     // 2.14 (R6): il rischio l'ha appena calcolato state.applyHook sull'agente
@@ -284,7 +302,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     ap.timer = setTimeout(() => finishApproval(id, null), wait * 1000);
     approvals.set(id, ap);
     // se rispondi nel terminale, Claude Code chiude l'hook: togliamo la richiesta
-    res.on('close', () => { if (approvals.get(id) === ap) { clearTimeout(ap.timer); approvals.delete(id); state.touch(); } });
+    res.on('close', () => { if (approvals.get(id) === ap) { clearTimeout(ap.timer); approvals.delete(id); try { ledger.office(ap, 'elsewhere', { cwd: cwdOf(ap.sid) }); } catch {} state.touch(); } });
     state.touch();
   }
   function finishApproval(id, decision) {
@@ -292,6 +310,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (!ap) return false;
     clearTimeout(ap.timer);
     approvals.delete(id);
+    try { ledger.office(ap, decision || (stopping ? 'closed' : 'timeout'), { cwd: cwdOf(ap.sid) }); } catch {} // closed: Platypus si chiude
     let out = null;
     if (decision === 'allow' || decision === 'always') {
       out = { behavior: 'allow' };
@@ -709,6 +728,33 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (!p.writable) return json(res, 409, { ok: false, reason: p.reason });
         return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown, { expect: typeof j.sha256 === 'string' ? j.sha256 : '' }) });
       }
+      // il report di una sessione (2.20, P5): esportarlo in una cartella, con o senza testo; controllare una cartella
+      case '/api/session-report/export':
+      case '/api/session-report/verify': {
+        const dir = typeof j.dir === 'string' && j.dir.trim() ? j.dir.trim().slice(0, 500) : '';
+        if (dir && !path.isAbsolute(dir)) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella.') });
+        if (dir && !osint.localPath(dir)) return json(res, 400, { ok: false, reason: tr('La cartella deve stare su questo computer, non in rete.') }); // SEC-HTTP-2
+        if (url.pathname === '/api/session-report/verify') {
+          if (!dir) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella.') });
+          const known = head => { try { const d = history.store.collection('ledger').find({ kind: 'export', head }, { limit: 1 })[0]; return d ? { t: d.t, session: d.session } : null; } catch { return null; } };
+          try { return json(res, 200, { ok: true, result: sessionReport.verify(dir, { known, base: base || claudeDir() }) }); }
+          catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a controllare la cartella: {error}', { error: e.message }) }); }
+        }
+        if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai senza conferma
+        const text = {};
+        for (const k of sessionReport.TEXT_KINDS) if (j.text && j.text[k] === true) text[k] = true;
+        const r = sessionReportOf(String(j.sid || ''), { text });
+        if (!r.report) return json(res, r.status, { ok: false, error: r.error });
+        let out;
+        try { out = sessionReport.exportTo(r.report, { dir, files: r.files, base: base || claudeDir() }); }
+        catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a esportare il report: {error}', { error: e.message }) }); }
+        // Platypus tiene la testa, l'ora e quali testi c'erano: niente testo, niente cartella
+        const sid = r.report.cover.session, now = Date.now();
+        let project = null;
+        try { project = (history.store.collection('ledger').find({ session: sid }, { limit: 1 })[0] || {}).project || null; } catch {}
+        if (project && !r.report.cover.demo) { try { history.queue('ledger', { _id: `${sid}:main:x:${now}`, project, t: now, session: sid, agent: 'main', kind: 'export', head: out.head, kinds: r.report.cover.coverage.text }); history.flush(); } catch {} }
+        return json(res, 200, { ok: true, ...out });
+      }
       // lo storico: compatta, esporta, dimentica un progetto, applica subito la conservazione
       case '/api/store': {
         if (j.action === 'compact') return json(res, 200, { ok: true, size: history.compact() });
@@ -985,6 +1031,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
       return out ? json(res, 200, out) : json(res, 404, { ok: false, error: 'session' });
     }
+    if (url.pathname === '/api/session-report') { // senza testo: il testo va solo in un'esportazione
+      let r;
+      try { r = sessionReportOf(url.searchParams.get('sid') || ''); } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      return r.report ? json(res, 200, { ok: true, report: r.report }) : json(res, r.status, { ok: false, error: r.error });
+    }
     if (url.pathname === '/api/agentmap') return json(res, 200, agentMap(url.searchParams));
     if (url.pathname === '/api/agentmind') return json(res, 200, agentMind(url.searchParams));
     if (url.pathname === '/api/embed') return json(res, 200, embedder.status());
@@ -1208,6 +1259,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     clearInterval(extraTimer);
     for (const w of extraWatchers.values()) w.stop();
     for (const w of coworkWatchers.values()) w.stop();
+    stopping = true;
     for (const id of [...approvals.keys()]) finishApproval(id, null);
     if (replay) replay.stop();
     stats.stop();
@@ -1216,6 +1268,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     clearInterval(summaryTimer);
     // le sessioni appena finite: l'ultimo giro del pacco (C9), prima che il Libro salvi (le letture pesanti)
     try { parcelHistory.sweep(state); } catch {}
+    try { ledger.stop(state); } catch {}
     bottega.stop();
     embedder.stop();
     state.stop();
@@ -1253,7 +1306,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

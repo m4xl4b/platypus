@@ -179,6 +179,9 @@ process.on('exit', code => {
   require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
   require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
+  require('./unit-ledger').run(ok); // 2.20 (P1): il registro delle sessioni, chi ha approvato che cosa
+  require('./unit-timeline').run(ok); // 2.20 (P2, P3): la timeline del report di sessione, le conseguenze
+  require('./unit-report').run(ok); // 2.20 (P5): il report di sessione, l'esportazione e la verifica
   require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   require('./unit-parcel-wire').run(ok); // 2.19.1 (K5): la richiesta vera (api-request*), l'etichetta exact, gli hash mancanti, i server MCP
   require('./unit-parcel-view').run(ok); // 2.19.1 (K1): il dente di sega leggibile (asse del tempo, pause, compattazioni)
@@ -280,8 +283,8 @@ process.on('exit', code => {
   }
   // lo storico: il motore apre il database accanto alle opzioni e lo dice nello stato (S9 di docs/plans/2.13-storage.md)
   const hist0 = await core.historyReady(), sse0 = await sseFirst(port);
-  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 9,
-    'storico: il motore apre platypus.db accanto alle opzioni, con le sue nove collezioni, e non ha avvisi da dare');
+  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 10,
+    'storico: il motore apre platypus.db accanto alle opzioni, con le sue dieci collezioni, e non ha avvisi da dare');
   {
     // un database rovinato non ferma niente: l'ufficio parte lo stesso e lo dice
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
@@ -309,7 +312,7 @@ process.on('exit', code => {
   const live = wfs.find(r => r.name === 'policy-review'), past = wfs.find(r => r.name === 'gap-analysis');
   ok(live && live.status === 'running' && live.phases.length === 4 && past && past.status === 'completed' && past.phases.some(p => p.failed), `demo: workflow in corso (${live && live.phases.map(p => p.done + '/' + p.total).join(' ')}) e uno finito con un fallimento`);
   ok(st.sessions.some(s => (s.messages || []).length), 'demo: un messaggio tra agenti (SendMessage)');
-  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
+  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/sreport.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
     const r = await get(port, p);
     ok(r.status === 200, `GET ${p} → ${r.status}`);
   }
@@ -892,6 +895,24 @@ process.on('exit', code => {
     await get(port, '/api/settings', 'POST', JSON.stringify({ coworkDirs: '' }));
   }
   {
+    // il report di sessione (2.20, P5) dal motore, sulla sessione finta del Libro: senza testo, poi esportato con le
+    // richieste, e controllato; mai senza conferma, mai in una cartella relativa
+    core.ledger.sweep(core.state);
+    const srSid = 'bottega-smoke-0001';
+    const sr = JSON.parse((await get(port, '/api/session-report?sid=' + srSid)).body);
+    const sr404 = await get(port, '/api/session-report?sid=nessuna-sessione'), srBad = await get(port, '/api/session-report?sid=' + encodeURIComponent('../x'));
+    const srNo = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid }));
+    const srRel = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: 'relativa' }));
+    const srDir = path.join(tmp, 'report-sessione');
+    const srEx = JSON.parse((await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: srDir, text: { prompts: true } }))).body);
+    const srV = JSON.parse((await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: srDir }))).body);
+    const srVRel = await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: 'relativa' }));
+    const srJson = srEx.ok ? fs.readFileSync(path.join(srDir, 'report.json'), 'utf8') : '';
+    ok(sr.ok && sr.report.cover.session === srSid && sr.report.timeline.length > 0 && !JSON.stringify(sr.report).includes('Sistema il login') && sr404.status === 404 && srBad.status === 400 && srNo.status === 400 && srRel.status === 400 &&
+      srEx.ok && fs.readdirSync(srDir).length === 5 && srJson.includes('Sistema il login') && srV.ok && srV.result.ok && srV.result.exported && srVRel.status === 400,
+      `report di sessione: /api/session-report senza testo (${sr.report ? sr.report.timeline.length : 0} eventi), l'esportazione con le richieste e la sua verifica, Platypus ne tiene la testa; mai senza conferma né in una cartella relativa`);
+  }
+  {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione
     const si = JSON.parse((await get(port, '/api/store')).body);
     // 2.14: le azioni rischiose salvate; un progetto sconosciuto risponde 404, come le altre API dello storico
@@ -902,13 +923,13 @@ process.on('exit', code => {
     const rk = JSON.parse((await get(port, '/api/risks')).body), rkm = JSON.parse((await get(port, '/api/risks?missed=1&limit=5')).body), rk404 = await get(port, '/api/risks?project=nonesiste');
     ok(rk.ok && Array.isArray(rk.risks) && rk.demo === false && rkm.ok && rkm.risks.every(x => x.missed) && rk404.status === 404, `paura, /api/risks: risponde (${rk.risks.length} eventi), filtra le paure mancate, 404 per un progetto sconosciuto`);
     const fkKey = core.history.keys.keyNow(fakeCwd);
-    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 9 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
+    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 10 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
       `storico, /api/store: ${si.backend}, ${si.sizeBytes} byte, ${si.collections.length} collezioni, ${si.projects.length} progetti`);
     const cp = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'compact' }))).body);
     const exDir = path.join(tmp, 'esportazione');
     const ex = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: exDir }))).body);
     const exRel = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: 'relativa' }));
-    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 9 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
+    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 10 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
     const noConfirm = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'forget', cwd: fakeCwd }));
     // con la demo accesa: il suo Libro è finto e non si dimentica
     core.demo.start({ scale: 0.02 }); await sleep(800);

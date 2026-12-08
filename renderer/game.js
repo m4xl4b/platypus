@@ -164,6 +164,8 @@ function toast(msg, ok = true) {
   clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, 3500);
 }
 // MAPPA sulla bacheca del piano (UI-FLOW-5): la mappa della realtà del capo del piano
+// REPORT sulla bacheca del piano (2.20, P6): chi ha approvato che cosa in questa sessione; Cowork resta fuori
+function sessionReportButton(s) { return s && s.kind !== 'cowork' && window.openSessionReport ? '<button data-do="sreport" title="' + esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare')) + '">' + tr('REPORT') + '</button>' : ''; }
 function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
 // SQUADRE: workflow, squadre e messaggi tra agenti della sessione (solo se ce ne sono)
 function teamsButton(s) {
@@ -174,6 +176,7 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'sreport') return window.openSessionReport && openSessionReport(sid);
   if (what === 'mail') return showMailList(sid); // posta interna (2.19, C7)
   if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
@@ -379,13 +382,14 @@ function renderArchive() {
     list.map(x => {
       const kind = x.kind || 'unknown';
       const name = kind === 'cowork' ? (x.title || x.project) : x.project;
-      return `<tr data-key="${esc(x.key)}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
+      return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
         `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
-        `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
+        `<button data-do="folder">${tr('CARTELLA')}</button>` +
+        (kind !== 'cowork' && x.id ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
   for (const row of el.querySelectorAll('tr[data-key]')) {
@@ -398,6 +402,8 @@ function renderArchive() {
     const rs = row.querySelector('[data-do=resume]');
     if (rs) rs.onclick = async () => { const r = await api('/api/resume', { key }); toast(r.ok ? tr('Apro un terminale con la sessione ripresa') : r.reason, r.ok); };
     row.querySelector('[data-do=folder]').onclick = async () => { const r = await api('/api/open-folder', { key }); if (!r.ok) toast(r.reason, false); };
+    const sr = row.querySelector('[data-do=sreport]');
+    if (sr) sr.onclick = () => window.openSessionReport && openSessionReport(row.dataset.sid);
   }
 }
 
@@ -1289,7 +1295,7 @@ function updateFloorLabels() {
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + mailButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + mailButton(s) + sessionReportButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
@@ -3747,7 +3753,7 @@ function frame(t) {
   // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
   // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
   const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
-  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || side;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || side;
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
@@ -4209,7 +4215,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
-  const over = window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  const over = window.sessionReportOpen && sessionReportOpen() ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
   // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
@@ -4244,6 +4250,8 @@ window.addEventListener('keydown', e => {
   else if (k === 'escape') {
     // dall'area relax si torna in atrio, se non c'è niente di aperto da chiudere
     if (viewSid === 'relax' && $('#help').hidden && $('#settings').hidden && $('#search').hidden && !(window.worldMapOpen && worldMapOpen())) goTo(null);
+    // il report della sessione sta sopra a tutto: Esc chiude prima lui
+    if (window.sessionReportOpen && sessionReportOpen()) { closeSessionReport(); return; }
     if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); $('#help').hidden = true; $('#roomlist').hidden = true; { const sb = $('#settings'); if (!sb.hidden) { if (sb._tryClose) sb._tryClose(); else sb.hidden = true; } } roomListKey = null;
   }
 });
