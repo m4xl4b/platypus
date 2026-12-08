@@ -291,13 +291,17 @@ process.on('exit', code => {
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
     fs.mkdirSync(path.join(tmpBad, 'claude', 'projects'), { recursive: true });
     fs.writeFileSync(path.join(tmpBad, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'en' }));
-    fs.writeFileSync(path.join(tmpBad, 'platypus.db'), require('crypto').randomBytes(9000));
+    // il database rovinato si rifà prima di ogni avvio: un avvio mancato per la porta occupata l'ha già messo da parte
+    const damage = () => {
+      for (const n of fs.readdirSync(tmpBad)) if (n.startsWith('platypus.db')) fs.rmSync(path.join(tmpBad, n), { force: true });
+      fs.writeFileSync(path.join(tmpBad, 'platypus.db'), require('crypto').randomBytes(9000));
+    };
     let portBad = port + 100;
     const i18nBad = require(path.join(ROOT, 'src', 'i18n')), langWas = i18nBad.getLang();
     const prevErr = console.error; console.error = () => {}; // il motore lo scrive anche nel registro: qui non serve
     let stBad = {}, sseBad = {}, coreBad = null;
     try {
-      coreBad = await startEngine(p => startCore({ port: p, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } }),
+      coreBad = await startEngine(p => { damage(); return startCore({ port: p, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } }); },
         portBad, { next: p => (fixedPort ? p : testPort(undefined, Math.random()) + 100) });
       portBad = coreBad.server.address().port;
       SESSIONS.set(portBad, coreBad.newSession());
