@@ -6,8 +6,8 @@ Platypus is split into three independent layers. That is what lets it run the sa
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│ Desktop shell         src/main.js + src/preload.js         │  Electron: window, tray icon,
-│ (replaceable)         src/autostart.js                     │  notifications, start at login
+│ Desktop shell         src/main.js + src/preload.js         │  Electron (or Tauri, shells/tauri):
+│ (replaceable)         src/autostart.js                     │  window, tray, notifications, login
 ├────────────────────────────────────────────────────────────┤
 │ Interface             renderer/  (HTML, CSS, JS, canvas)    │  the same page in the window
 │                                                            │  and in the browser
@@ -15,8 +15,93 @@ Platypus is split into three independent layers. That is what lets it run the sa
 │ Engine                src/core/  (Node.js, no external     │  reads Claude Code's data, keeps the
 │                       dependencies)                        │  state, serves page and API over HTTP
 └────────────────────────────────────────────────────────────┘
-        ▲ transcripts and registry (~/.claude)    ▲ hooks (curl → 127.0.0.1:47800)
-                                                  ▲▼ feedback hooks (http → /platypus-hook/feedback, optional)
+        ▲ transcripts and registry (~/.claude)    ▲ hooks (curl over TLS, pinned key → 127.0.0.1:47800)
+                                                  ▲▼ feedback hooks (/platypus-hook/feedback, optional)
+```
+
+## Diagrams
+
+Three pictures of the same system: the parts and what flows between them, one permission request from start to end, and the path of a transcript line. They are written in Mermaid, so GitHub draws them and they change with the text. The trust boundaries for security are drawn in the threat model ([`security/THREAT_MODEL.md`](security/THREAT_MODEL.md), section 4).
+
+### Parts and data flows
+
+```mermaid
+flowchart TB
+  CC["Claude Code and Cowork<br/>agents, subagents, CLI and desktop app"]
+  FILES[("~/.claude<br/>transcripts, registry, settings.json<br/>and the CLAUDE.md of each project")]
+  subgraph ENG["Engine: src/core, Node.js, no npm dependencies"]
+    direction TB
+    IN["Input<br/>sources.js reads transcripts<br/>hook endpoints /platypus-hook/*"]
+    ST["State<br/>state.js: sessions, agents, costs, alerts"]
+    AN["Analyses<br/>map, bubble, grounding, surprise,<br/>parcel, risk and fear, Workshop book"]
+    OUT["Answers and writers<br/>feedback to the agents, hooks.js,<br/>claudemd.js, osint.js"]
+    SRV["Server and notices<br/>index.js: HTTP API and SSE on 127.0.0.1<br/>notify.js"]
+    IN --> ST --> AN
+    ST --> SRV
+    AN --> SRV
+    AN --> OUT
+  end
+  DB[("~/.platypus<br/>platypus.db, settings, keys")]
+  EMB["Meaning engines, optional<br/>Ollama on loopback, ONNX"]
+  PAGE["Interface: renderer/<br/>office, map, parcel, Book"]
+  SHELL["Shell: Electron (src/main.js)<br/>or Tauri (shells/tauri)"]
+
+  CC -- "writes transcripts" --> FILES
+  FILES -- "read only" --> IN
+  CC -- "hook events: curl, TLS, hook key" --> IN
+  OUT -- "additionalContext, ask" --> CC
+  OUT -- "hooks, CLAUDE.md section,<br/>only when you confirm" --> FILES
+  AN <--> EMB
+  ST -- "history.js, store/" --> DB
+  AN -- "book, risks, parcels" --> DB
+  SRV -- "SSE patches, JSON" --> PAGE
+  PAGE -- "API calls with a session" --> SRV
+  SRV -- "notifications, counts" --> SHELL
+  SHELL -- "window on the page" --> PAGE
+```
+
+What reads and what writes outside Platypus: Claude Code's files are only read, except `settings.json` (the hooks, when you install them) and a project's `CLAUDE.md` (the Book's section, only after you confirm its preview). Everything Platypus keeps is in `~/.platypus` (see *Data on disk*). The only network calls are to the meaning engines on the same computer, when you turn them on.
+
+### A permission request, from start to end
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant E as Engine (index.js, state.js)
+  participant P as Page (renderer)
+  actor U as You
+  CC->>E: POST /platypus-hook/permission (curl, pinned TLS, hook key)
+  E->>E: state.applyHook: the agent is waiting, its risk
+  alt office open and approveFromOffice on
+    E-->>P: SSE patch: balloon with the request
+    E-->>U: notification from the shell
+    U->>P: Y, E or N (after 0.4 s in sight)
+    P->>E: POST /api/approve (allow, always, deny)
+    E-->>CC: hook answer with the decision
+  else office closed, too many waiting, or no answer in approveWaitSec (120 s)
+    E-->>CC: 204, no answer
+    Note over CC: Claude Code asks in its own prompt
+  end
+```
+
+If you answer in the terminal first, Claude Code closes the hook and the balloon goes away.
+
+### A transcript line, from disk to the page and the history
+
+```mermaid
+flowchart TB
+  L["a new line in a transcript"] --> S["sources.js<br/>reads only what was added"]
+  S --> ST["state.js<br/>agent, tool, cost, alerts"]
+  ST --> A1["map, bubble, north star<br/>worldmap.js, semantic.js"]
+  ST --> A2["grounding and surprise<br/>grounding.js, surprise.js"]
+  ST --> A3["risk and fear<br/>risk.js, prudence.js, fear.js"]
+  A2 --> BK["Workshop book<br/>bottega.js"]
+  ST --> Q["write queue<br/>history.js"]
+  A3 --> Q
+  Q --> DB[("platypus.db<br/>steps, sessions, risks")]
+  ST --> PT["state-patch.js<br/>only the differences"]
+  PT --> P["page: SSE /events"]
+  P -. "when you open the parcel" .-> PC["parcel/<br/>reads the transcript again, on request"]
 ```
 
 ## Engine (`src/core`)
@@ -142,7 +227,7 @@ What an agent sends to Claude at every call, rebuilt from the transcripts on dis
 - **Sources.** Claude Code sessions and local Cowork sessions go through the same parser; a Cowork session's memory is read from its own `.claude` folder. The chat on claude.ai and cloud Cowork sessions leave no files on the computer and cannot be seen.
 - **History** (`parcel/history.js`). The numbers of every call of real sessions go to `parcels` (never the demo), only the new calls, at most every 5 minutes per session and once more when it ends; transcripts over 16 MB are skipped. Five numbers per session go to `sessions` and become history metrics: `fixed_share`, `tool_results_share`, `context_rent`, `compactions_per_hour`, `prompt_share`. Calls saved before 2.19.2 (no `input.agent-mail` key) are rewritten by the sweep, one session per pass within its byte budget (`restale`): calls whose total still matches the transcript get the new split, the others get `agent-mail: 0`, and the session's numbers are recomputed. When one file or tool kind takes a large share of an agent's input in two sessions, the Book learns a `heavy-read` lesson (evidence: numbers only).
 - **The wire request** (`parcel/wire.js`, 2.19.1). Claude Code 2.1.3xx records the request it sends: `api-request-shape` (system prompt and tools), one `api-request` per call (`base`, `keep`, `tail` of message hashes, `cacheControl`) and one `api-request-blob` per distinct message. Read as: the messages of the `base` request cut at `keep`, then the messages of `tail`; a tail hash (sha256 of the sorted-keys JSON of `{ role, content }`) is a blob, or a message the transcript already holds: a user line, an assistant message merged by `message.id`, or a run of user lines merged (attachments left out). Requests follow calls in order. Attachments, meta lines and the summary inside the sent messages are recognised by a fingerprint (whole text, first or last 64 characters) and keep their category. `calls.js` collects these lines in its own pass. `summary()` (polled every 2 s) looks only at the session's own file: which calls can be exact, and the MCP cost from the shape (`mcp`: per server `mcp__<server>__*`, Claude Code's own tools apart, characters and tokens per call, over the session with cache read, write and fresh). Only `GET /api/parcel/call` splits a call by the text sent (`exact`, the blocks matched by tool id, or `exactWhy`) and looks for missing hashes in the parent session, sibling subagents and other sessions of the project: at most 8 files and 128 MB of new bytes per request, a big file read in pieces over several requests, indexes kept by file, size, mtime and first bytes, a grown file read from where it stopped, lost hashes remembered until a file changes. Numbers and offsets only; `parcels` keeps the 2.19 numbers. The format is undocumented: the reading was checked on two real sessions, where every call resolved (structure only; `docs/plans/transcript-anatomy.md`).
-- **The fixed part, opened** (2.19.6). A text block of a sent message that holds several system attachments (Claude Code bundles environment, model, deferred tool names, agent listing, MCP server instructions, skill listing, auto mode and date in one `system`-role message, joined by a blank line) is cut where an attachment starts, found by the head fingerprint (or the whole one for a short tail); each piece keeps its category and its attachment type. Before, the whole bundle took the category of its head, so the listings fell into reminders or hook context. A tool with `defer_loading` weighs nothing in the fixed part: it is listed apart and counts once loaded, inside the ToolSearch result; `mcp()` follows the same rule. For an exact call `fixedDetail` splits the fixed part into the system prompt (blocks, and sections by markdown title, read again from the shape line, never kept), the tools (built-in, one group per MCP server, server tools; deferred last at 0) and the listings by kind, in characters / `FIXED_CPT` times the call's scale, so the pieces add up to the fixed part. Against the previous call's shape it gives the tools added, removed and resized, the system blocks that changed (by section) and the cache effect: `appended` when the cache read still covers 90% of the previous fixed part, `rewritten` when it does not, `expired` after more than an hour. Titles and names reach the page only when a call is opened; `parcels` keeps numbers only.
+- **The fixed part, opened** (2.19.6). A text block of a sent message that holds several system attachments (Claude Code bundles environment, model, deferred tool names, agent listing, MCP server instructions, skill listing, auto mode and date in one `system`-role message, joined by a blank line) is cut where an attachment starts, found by the head fingerprint (or the whole one for a short tail); each piece keeps its category and its attachment type. Before, the whole bundle took the category of its head, so the listings fell into reminders or hook context. A tool with `defer_loading` weighs nothing in the fixed part: it is listed apart and counts once loaded, inside the ToolSearch result; `mcp()` follows the same rule. For an exact call `fixedDetail` splits the fixed part into the system prompt (blocks, and sections by markdown title, read again from the shape line, never kept; since 2.19.7 from the position remembered with the shape's numbers, so a shape that can no longer be found in the indexes still opens), the tools (built-in, one group per MCP server, server tools; deferred last at 0) and the listings by kind, in characters / `FIXED_CPT` times the call's scale, so the pieces add up to the fixed part. Against the previous call's shape it gives the tools added, removed and resized, the system blocks that changed (by section) and the cache effect: `appended` when the cache read still covers 90% of the previous fixed part, `rewritten` when it does not, `expired` after more than an hour. Titles and names reach the page only when a call is opened; `parcels` keeps numbers only.
 - **Bounded and private.** Files are read in 4 MB chunks, at most the last 200 MB; only offsets are kept, and a block's text is read again from the file when it is asked for, cut at 20,000 characters, never cached or stored. Analyses are kept for 8 files and recomputed at most every 3 s. The `parcels` collection keeps numbers only. The analysis runs on the engine's thread: the first request on a very large transcript takes a while.
 
 ## Fear (`src/core/risk.js`, `prudence.js`, `fear.js`)

@@ -4,6 +4,11 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.19.7: le sezioni del prompt di sistema, e i disegni dell'architettura
+
+- **Il prompt di sistema si apre di nuovo nelle sue sezioni.** In una Platypus accesa da un po', la parte fissa aperta poteva mostrare i tre blocchi del prompt di sistema senza le sezioni, con la nota "Le sezioni del prompt di sistema non si leggono". I numeri della forma di una richiesta restano in memoria da un'analisi all'altra, ma le sezioni si cercavano di nuovo nei transcript, e quella ricerca poteva fallire, per esempio quando il file con la forma era uscito dalla cache. Adesso Platypus ricorda dove sta la forma e ne legge le sezioni da lì.
+- **Documenti: i disegni dell'architettura.** Le note di architettura hanno tre disegni, che GitHub traccia da Mermaid: le parti e cosa passa fra loro, una richiesta di permesso dall'inizio alla fine, e il percorso di una riga del transcript fino alla pagina e allo storico. Lo schema degli strati ora dice che gli hook viaggiano su TLS e che il guscio può essere Tauri.
+
 ## 2.19.6: la parte fissa, aperta
 
 Il pacco mostrava la parte fissa di una chiamata come un numero solo. Quando Claude Code registra la richiesta che manda (2.1.3xx), adesso si apre in ciò di cui è fatta.

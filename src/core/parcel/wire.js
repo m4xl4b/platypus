@@ -830,6 +830,9 @@ class Wire {
         hash: h, system, systemChars: blocks.reduce((s, v) => s + v, 0), blocks: blocks.slice(0, 64), tools,
         toolChars: sum(tools.filter(t => !t.deferred)), deferredChars: sum(tools.filter(t => t.deferred)), deferred: tools.filter(t => t.deferred).length,
       };
+      // dove sta la riga (2.19.7): le sezioni si rileggono da qui anche quando la forma non si ritrova più negli indici
+      // (un altro file uscito dalla cache, o letto a pezzi). Non enumerabile: fuori da ogni JSON, solo una posizione
+      Object.defineProperty(out, 'at', { value: { file: f.file, off: f.v[0], bytes: f.v[1] }, enumerable: false });
     }
     // si tiene solo una forma trovata: una che manca può arrivare con il file che cresce
     if (out) { if (this.shapeSums.size > 64) this.shapeSums.clear(); this.shapeSums.set(h, out); }
@@ -909,8 +912,10 @@ class Wire {
   // ---------------------------------------------------------------- la parte fissa aperta (2.19.6)
   // le sezioni dei blocchi del prompt di sistema (titoli markdown), rilette ora dalla riga della forma: non si tengono
   shapeDetail(h) {
-    const f = h ? this.find('shapes', h) : null;
-    const o = f ? lineAt(f.file, f.v[0], f.v[1]) : null;
+    if (!h) return null;
+    const sh = this.shape(h), at = sh && sh.at;
+    let o = at ? lineAt(at.file, at.off, at.bytes) : null;
+    if (!o || !o.shape || o.shapeHash !== h) { const f = this.find('shapes', h); o = f ? lineAt(f.file, f.v[0], f.v[1]) : null; }
     if (!o || !o.shape || typeof o.shape !== 'object') return null;
     return (Array.isArray(o.shape.system) ? o.shape.system : []).slice(0, 64).map(x => sectionsOf(x && typeof x.text === 'string' ? x.text : ''));
   }
