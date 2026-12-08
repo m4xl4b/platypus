@@ -17,11 +17,14 @@
 //     nello stesso momento);
 //   - la regola: quella delle regole in vigore che copre l'azione (derivato; "probable" se più d'una, o se le regole sono
 //     state viste solo dopo).
-// La conseguenza (consequence) la decide classify(row), che P3 riempie; qui solo 'unknown'.
+// La conseguenza (consequence, stimata): una delle cinque classi di risk.js (consequenceOf), dal rischio che il registro
+// ha letto nella chiamata, dall'effetto del comando, dai checkpoint dei file di Claude Code e da mcpCallNotReadOnly.
+// Un danno visto dopo (le cicatrici, risks.outcome) resta segnato sull'azione.
 
 const fs = require('fs');
 const { forEachLine } = require('./parcel/reader');
 const { extract } = require('./ledger');
+const { consequenceOf } = require('./risk');
 
 const NEAR_MS = 2000; // una risposta dell'ufficio senza impronta vale per la stessa azione se arriva entro così dalla chiamata
 const MAX_ROWS = 20000;
@@ -119,8 +122,8 @@ function ruleFor(row, snaps) {
 
 // ---------------------------------------------------------------- la timeline
 // events: i documenti del registro di una sessione (anche a pezzi: le parti di un'azione si uniscono per _id)
-// ledger: office e rules dal registro; feedback, risks: dallo storico. classify(row) → { consequence, why } (P3)
-function build({ sid, events = [], ledger = [], feedback = [], risks = [], classify = null } = {}) {
+// ledger: office e rules dal registro; feedback, risks: dallo storico. classify(row, { checkpointed }) → { consequence, why, undo }
+function build({ sid, events = [], ledger = [], feedback = [], risks = [], classify = consequenceOf } = {}) {
   const byId = new Map();
   for (const e of events.concat(ledger)) {
     if (!e || !e._id || (sid && e.session && e.session !== sid)) continue;
@@ -132,11 +135,13 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
   const snaps = docs.filter(d => d.kind === 'rules' && d.rules).sort((a, b) => (a.t || 0) - (b.t || 0));
   const offices = docs.filter(d => d.kind === 'office');
   const riskBy = new Map(risks.map(r => [String(r._id || ''), r]));
+  // i file di cui Claude Code tiene una copia in questa sessione: una modifica si può riavvolgere
+  const checkpointed = new Set(docs.filter(d => d.kind === 'checkpoint' && d.file).map(d => d.file));
   const rows = [];
   for (const d of docs) {
     if (d.kind === 'rules' || d.kind === 'office') continue;
     const row = { id: d._id, t: d.t || d.at || 0, seq: d.seq || 0, agent: d.agent || 'main', kind: d.kind };
-    for (const k of ['at', 'tool', 'act', 'target', 'cmd', 'sha', 'result', 'child', 'agentType', 'category', 'breaker', 'denial', 'refusal', 'mcpWrite', 'sandboxed', 'ruleSource', 'origin', 'mode', 'shutdown', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry']) if (d[k] !== undefined && d[k] !== null) row[k] = d[k];
+    for (const k of ['at', 'tool', 'act', 'target', 'cmd', 'sha', 'result', 'level', 'riskIds', 'effect', 'child', 'agentType', 'category', 'breaker', 'denial', 'refusal', 'mcpWrite', 'sandboxed', 'ruleSource', 'origin', 'mode', 'shutdown', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry']) if (d[k] !== undefined && d[k] !== null) row[k] = d[k];
     if (d.kind === 'action') {
       const ap = approvalOf(d);
       row.approvedBy = ap.approvedBy; row.refusedBy = ap.refusedBy;
@@ -145,9 +150,11 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
       const tid = d._id.split(':').pop();
       const rk = riskBy.get(`${d.session || sid}:${tid}`);
       if (rk) row.risk = { level: rk.level, rules: rk.ruleIds || [], missed: !!rk.missed, outcome: rk.outcome || null };
-      const c = classify ? classify(row) : null;
+      const c = classify ? classify(row, { checkpointed }) : null;
       row.consequence = c && c.consequence ? c.consequence : 'unknown';
       if (c && c.why) row.consequenceWhy = c.why;
+      if (c && c.undo) row.undo = c.undo;
+      if (row.risk && row.risk.outcome === 'damage') row.damage = true;
       row.source.consequence = c && c.consequence ? 'estimated' : null;
     }
     rows.push(row);
@@ -183,7 +190,7 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
 }
 
 function countsOf(rows) {
-  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, errors: 0, consequences: {} };
+  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, errors: 0, damage: 0, consequences: {} };
   const inc = (o, k) => { o[k] = (o[k] || 0) + 1; };
   for (const r of rows) {
     if (r.kind === 'prompt') c.prompts++;
@@ -197,6 +204,7 @@ function countsOf(rows) {
     if (r.refusedBy) inc(c.refused, r.refusedBy);
     if (r.approvedBy === 'human-always') c.standingRules++;
     if (r.result === 'error') c.errors++;
+    if (r.damage) c.damage++;
     inc(c.consequences, r.consequence || 'unknown');
   }
   return c;
@@ -205,7 +213,7 @@ function countsOf(rows) {
 // ---------------------------------------------------------------- per una sessione
 // Gli eventi dal transcript, se c'è ancora (completo anche se il registro è indietro), altrimenti dal registro.
 // files: { main, cwd, source, subs: [{ aid, path }] } (parcels.files) o null; store: lo storico
-function load(sid, { files = null, store = null, classify = null, maxFile } = {}) {
+function load(sid, { files = null, store = null, classify = consequenceOf, maxFile } = {}) {
   let events = [], from = 'none';
   const coll = n => { try { return store ? store.collection(n) : null; } catch { return null; } };
   if (files && files.main && files.source !== 'cowork' && fs.existsSync(files.main)) {

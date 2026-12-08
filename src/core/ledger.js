@@ -24,6 +24,7 @@ const { forEachLine, isRecord } = require('./parcel/reader');
 const { relKey, mainCommand } = require('./worldmap');
 const { cmdCore } = require('./bottega');
 const { cmdShape } = require('./search');
+const { classify: riskOf, effectOf } = require('./risk');
 
 const LIVE_BYTES = 16 * 1024 * 1024;     // in un giro, al massimo così dai transcript delle sessioni in ufficio
 const PAST_BYTES = 16 * 1024 * 1024;     // e così dal passato (≈ 1 s di motore al minuto, finché non è finito)
@@ -122,6 +123,16 @@ function extract(j, ctx, offset = 0) {
         if (tg.target) ev.doc.target = tg.target;
         if (tg.cmd) ev.doc.cmd = tg.cmd;
         if (tg.act === 'delegate') { const at = label(b.input && b.input.subagent_type); if (at) ev.doc.agentType = at; }
+        // il rischio, dalla chiamata intera (della forma del comando non resta il --force): il livello, le regole e, per un
+        // comando, se legge soltanto o cambia poco in locale (P3)
+        if (tg.act === 'run' || tg.act === 'edit' || tg.act === 'tool') {
+          try {
+            const rk = riskOf({ tool: name, input: b.input, cwd: ctx.cwd || '' });
+            ev.doc.level = rk.level || 0;
+            if (rk.ruleIds && rk.ruleIds.length) ev.doc.riskIds = rk.ruleIds.slice(0, 10);
+          } catch { /* un input che non si legge resta senza rischio */ }
+          if (tg.act === 'run') { const ef = effectOf(isRecord(b.input) ? b.input.command : null, name === 'PowerShell' ? 'ps' : 'bash'); if (ef) ev.doc.effect = ef; }
+        }
         ev.merge = true;
         out.push(ev);
       }

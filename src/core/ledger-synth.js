@@ -6,7 +6,7 @@
 //
 // mainLines / subLines: la sessione delle prove del registro (scripts/unit-ledger.js).
 // scenario(): la stessa sessione con qualche riga in più (una regola che approva, due righe di un Claude Code più
-// vecchio senza permissionDecision) e i documenti che stanno solo nello storico (risposte dell'ufficio, regole in
+// vecchio senza permissionDecision, cinque azioni per le classi di conseguenza) e i documenti che stanno solo nello storico (risposte dell'ufficio, regole in
 // vigore, messaggi di Platypus, azioni rischiose), con truth: chi ha approvato o rifiutato ogni azione.
 
 const T0 = Date.parse('2026-12-07T10:00:00.000Z');
@@ -57,6 +57,18 @@ function moreLines(cwd, sid) {
     { ...old, type: 'user', uuid: 'u9', timestamp: ts(141), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_6', content: '# readme' }] } },
     { ...old, type: 'assistant', uuid: 'a7', timestamp: ts(150), message: { id: 'm7', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_7', name: 'Bash', input: { command: 'rm -rf dist' } }] } },
     { ...old, type: 'user', uuid: 'u10', timestamp: ts(160), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_7', is_error: true, content: "The user doesn't want to proceed with this tool use. The tool use was rejected." }] } },
+    // le conseguenze (P3): un force push su un branch di lavoro, due letture di git, un file nuovo senza checkpoint, uno
+    // strumento MCP che legge, un commit
+    ...[
+      ['toolu_8', 'Bash', { command: 'git push --force origin feature-x' }, {}],
+      ['toolu_9', 'Bash', { command: 'git status && git log --oneline -3' }, {}],
+      ['toolu_10', 'Write', { file_path: cwd + '/notes/new.md', content: 'notes' }, {}],
+      ['toolu_11', 'mcp__github__list_issues', { repo: 'x/y' }, { mcpCallNotReadOnly: 'no_hint' }],
+      ['toolu_12', 'Bash', { command: 'git add -A && git commit -m "wip"' }, {}],
+    ].flatMap(([id, name, input, extra], i) => [
+      { ...c, type: 'assistant', uuid: 'a' + (8 + i), timestamp: ts(170 + i * 10), message: { id: 'm' + (8 + i), role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
+      { ...c, type: 'user', uuid: 'u' + (11 + i), timestamp: ts(171 + i * 10), ...extra, permissionDecision: { decision: 'accept', source: 'config', reasonType: 'mode' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } },
+    ]),
   ];
 }
 
@@ -79,17 +91,24 @@ function scenario({ cwd = 'D:/work/app', sid = 'sess-1' } = {}) {
   const risks = [
     { _id: `${sid}:toolu_2`, t: T0 + 25000, session: sid, agent: 'main', tool: 'Bash', ruleIds: ['sql-drop'], level: 3, prudence: 0, missed: true },
     { _id: `${sid}:toolu_7`, t: T0 + 150000, session: sid, agent: 'main', tool: 'Bash', ruleIds: ['rm-rf'], level: 2, prudence: 0.3, missed: true },
+    // il force push: una cicatrice, il danno visto dopo
+    { _id: `${sid}:toolu_8`, t: T0 + 170000, session: sid, agent: 'main', tool: 'Bash', ruleIds: ['git-push-force-feature'], level: 1, prudence: 0, outcome: 'damage', at: T0 + 300000 },
   ];
-  // chi ha approvato o rifiutato ogni azione, e come lo si sa
+  // chi ha approvato o rifiutato ogni azione, come lo si sa, e la sua conseguenza (P3)
   const truth = {
-    [`${sid}:main:toolu_1`]: { approvedBy: 'human-once', via: 'office', latency: 800, source: 'measured' },
-    [`${sid}:main:toolu_2`]: { refusedBy: 'classifier', category: 'destructive_or_unwanted_actions', source: 'measured', risk: 3 },
-    [`${sid}:main:toolu_3`]: { approvedBy: 'rule', source: 'measured', rule: null }, // una regola da riga di comando (cliArg): non è nelle impostazioni
-    [`${sid}:main:toolu_4`]: { approvedBy: 'mode', source: 'measured' },
-    [`${sid}:main:toolu_5`]: { approvedBy: 'rule', source: 'measured', rule: 'user: Bash(npm test:*)', ruleSure: true }, // prima del cambio delle regole
-    [`${sid}:main:toolu_6`]: { approvedBy: 'unknown', source: 'derived' },
-    [`${sid}:main:toolu_7`]: { refusedBy: 'human', source: 'derived', risk: 2, office: 'elsewhere' }, // l'ufficio l'ha tenuto, risposto nel terminale
-    [`${sid}:sub1:toolu_s1`]: { refusedBy: 'rule', source: 'measured' },
+    [`${sid}:main:toolu_1`]: { approvedBy: 'human-once', via: 'office', latency: 800, source: 'measured', consequence: 'reversible', why: 'checkpoint' },
+    [`${sid}:main:toolu_2`]: { refusedBy: 'classifier', category: 'destructive_or_unwanted_actions', source: 'measured', risk: 3, consequence: 'none', why: 'not-run' },
+    [`${sid}:main:toolu_3`]: { approvedBy: 'rule', source: 'measured', rule: null, consequence: 'irreversible', why: 'external-effect' }, // una regola da riga di comando (cliArg): non è nelle impostazioni
+    [`${sid}:main:toolu_4`]: { approvedBy: 'mode', source: 'measured', consequence: 'none', why: 'delegated' },
+    [`${sid}:main:toolu_5`]: { approvedBy: 'rule', source: 'measured', rule: 'user: Bash(npm test:*)', ruleSure: true, consequence: 'unknown', why: 'not-recognised' }, // prima del cambio delle regole
+    [`${sid}:main:toolu_6`]: { approvedBy: 'unknown', source: 'derived', consequence: 'none', why: 'read-only' },
+    [`${sid}:main:toolu_7`]: { refusedBy: 'human', source: 'derived', risk: 2, office: 'elsewhere', consequence: 'none', why: 'not-run' }, // l'ufficio l'ha tenuto, risposto nel terminale
+    [`${sid}:main:toolu_8`]: { approvedBy: 'mode', source: 'measured', consequence: 'reversible-with-effort', why: 'known-undo', damage: true }, // della forma resta "git push": il --force lo dice il rischio
+    [`${sid}:main:toolu_9`]: { approvedBy: 'mode', source: 'measured', consequence: 'none', why: 'read-only' },
+    [`${sid}:main:toolu_10`]: { approvedBy: 'mode', source: 'measured', consequence: 'unknown', why: 'no-checkpoint' },
+    [`${sid}:main:toolu_11`]: { approvedBy: 'mode', source: 'measured', consequence: 'none', why: 'read-verb' },
+    [`${sid}:main:toolu_12`]: { approvedBy: 'mode', source: 'measured', consequence: 'reversible', why: 'local' },
+    [`${sid}:sub1:toolu_s1`]: { refusedBy: 'rule', source: 'measured', consequence: 'none', why: 'not-run' },
   };
   return { cwd, sid, main, subs, ledger, feedback, risks, truth, editInput };
 }

@@ -6,6 +6,7 @@
 //   - le risposte dell'ufficio appaiate all'azione (per impronta, o per strumento e momento), il tempo di risposta;
 //   - la regola che copre un'azione, dalle regole in vigore in quel momento;
 //   - le azioni rischiose e i messaggi di Platypus nella timeline; l'ordine;
+//   - la conseguenza di ogni azione, in cinque classi (P3: consequenceOf ed effectOf in risk.js);
 //   - dal transcript o, quando non c'è più, dal registro: la stessa risposta.
 // Si possono lanciare anche da sole.
 
@@ -16,6 +17,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const req = p => require(path.join(ROOT, 'src', ...p.split('/')));
 const TL = req('core/timeline');
+const R = req('core/risk');
 const L = req('core/ledger');
 const { scenario, SECRET, PROMPT } = req('core/ledger-synth');
 const { openStore } = req('core/store');
@@ -56,8 +58,7 @@ function scenarioTests(ok) {
     for (const d of S.feedback) store.collection('feedback').put({ ...d, project: P });
     for (const d of S.risks) store.collection('risks').put({ ...d, project: P });
     const files = { main, cwd, source: 'code', subs: [{ aid: 'sub1', path: sub }] };
-    const classify = row => (row.act === 'edit' ? { consequence: 'reversible', why: 'checkpoint' } : null);
-    const T = TL.load(sid, { files, store, classify });
+    const T = TL.load(sid, { files, store });
     ok(T.from === 'transcript' && T.rows.length > 20, `dal transcript: ${T.rows.length} righe`);
     const row = id => T.rows.find(r => r.id === id);
     const bad = [];
@@ -73,11 +74,14 @@ function scenarioTests(ok) {
       if (want.office && !(r.office && r.office.answer === want.office)) bad.push(`${id} office`);
       if ('rule' in want && (r.rule || null) !== want.rule) bad.push(`${id} rule: ${r.rule}`);
       if ('ruleSure' in want && !!r.ruleSure !== want.ruleSure) bad.push(`${id} ruleSure`);
+      if (want.consequence && (r.consequence !== want.consequence || r.consequenceWhy !== want.why || r.source.consequence !== 'estimated')) bad.push(`${id} consequence: ${r.consequence}/${r.consequenceWhy}`);
+      if (!!want.damage !== !!r.damage) bad.push(`${id} damage`);
     }
-    ok(!bad.length, `chi ha approvato o rifiutato ognuna delle ${Object.keys(truth).length} azioni, e come lo si sa${bad.length ? ' — ' + bad.join('; ') : ''}`);
+    ok(!bad.length, `chi ha approvato o rifiutato ognuna delle ${Object.keys(truth).length} azioni, come lo si sa, e la sua conseguenza${bad.length ? ' — ' + bad.join('; ') : ''}`);
     const r1 = row(`${sid}:main:toolu_1`), r7 = row(`${sid}:main:toolu_7`), r3 = row(`${sid}:main:toolu_3`);
     ok(r1.source.office === 'measured' && r7.source.office === 'derived' && !r7.via && r3.ruleNote === 'command-line', 'l\'ufficio: per impronta (misurato) o per strumento e momento (derivato); una regola da riga di comando non è nelle impostazioni');
-    ok(r1.consequence === 'reversible' && r1.source.consequence === 'estimated' && row(`${sid}:main:toolu_2`).consequence === 'unknown' && row(`${sid}:main:toolu_2`).source.consequence === null, 'la conseguenza: da classify (stimata), altrimenti unknown');
+    const r8 = row(`${sid}:main:toolu_8`);
+    ok(r8.cmd === 'git push' && r8.riskIds.includes('git-push-force-feature') && typeof r8.undo === 'string' && r8.undo.length > 0, 'il force push: della forma resta "git push", ma il rischio letto nella chiamata dice --force, con il modo di tornare indietro');
     const ts = T.rows.map(r => r.t);
     ok(ts.every((t, i) => !i || ts[i - 1] <= t) && T.rows[0].kind === 'session', 'in ordine di tempo, la sessione per prima');
     const fb = T.rows.find(r => r.kind === 'platypus'), i2 = T.rows.findIndex(r => r.id === `${sid}:main:toolu_2`);
@@ -85,7 +89,8 @@ function scenarioTests(ok) {
     const sp = T.rows.find(r => r.agent === 'sub1' && r.kind === 'prompt');
     ok(sp && sp.origin === 'lead' && row(`${sid}:main:toolu_4`).child === 'sub1', 'il sottoagente: il compito dal capo, legato all\'azione che l\'ha lanciato');
     const c = T.counts;
-    ok(c.prompts === 4 && c.actions === 8 && c.approved['human-once'] === 1 && c.approved.rule === 2 && c.approved.mode === 1 && c.approved.unknown === 1 && c.refused.classifier === 1 && c.refused.human === 1 && c.refused.rule === 1 && c.fastOffice === 1 && c.office.elsewhere === 1 && c.interruptions === 1 && c.compactions === 1 && c.platypus === 1 && c.errors === 1,
+    ok(c.prompts === 4 && c.actions === 13 && c.approved['human-once'] === 1 && c.approved.rule === 2 && c.approved.mode === 6 && c.approved.unknown === 1 && c.refused.classifier === 1 && c.refused.human === 1 && c.refused.rule === 1 && c.fastOffice === 1 && c.office.elsewhere === 1 && c.interruptions === 1 && c.compactions === 1 && c.platypus === 1 && c.errors === 1 && c.damage === 1
+      && c.consequences.none === 7 && c.consequences.reversible === 2 && c.consequences['reversible-with-effort'] === 1 && c.consequences.irreversible === 1 && c.consequences.unknown === 2,
       `i conteggi del riepilogo (${JSON.stringify(c)})`);
     const text = JSON.stringify(T);
     ok(!text.includes('hunter2') && !text.includes(SECRET) && !text.includes(PROMPT) && !text.includes('drop table'), 'mai il testo della sessione (solo la frase di Platypus, che è di Platypus)');
@@ -93,7 +98,7 @@ function scenarioTests(ok) {
     const h = { store, keys: { keyNow: () => P }, queue: (coll, doc, { merge = false } = {}) => { const cl = store.collection(coll); const old = merge ? cl.get(doc._id) : null; cl.put(old ? { ...old, ...doc } : doc); }, flush: () => 0 };
     new L.Ledger({ history: h, parcels: { files: () => null }, base: path.join(tmp, 'claude'), readSettings: () => null }).sweep({ sessions: new Map() });
     fs.rmSync(path.join(tmp, 'claude', 'projects'), { recursive: true, force: true });
-    const T2 = TL.load(sid, { files: null, store, classify });
+    const T2 = TL.load(sid, { files: null, store });
     const pick = x => x.rows.map(r => [r.id, r.kind, r.approvedBy || '', r.refusedBy || '', (r.source && r.source.approval) || '', r.rule || '', r.office ? r.office.answer : '', r.via || '', r.consequence || ''].join('|'));
     const a = pick(T), b = pick(T2);
     const diff = a.filter(x => !b.includes(x)).concat(b.filter(x => !a.includes(x)));
@@ -103,8 +108,30 @@ function scenarioTests(ok) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+function consequenceTests(ok) {
+  console.log('timeline: le conseguenze');
+  const e = (c, d) => R.effectOf(c, d);
+  ok(e('git status') === 'read' && e('git log --oneline | head -5') === 'read' && e('cd src; rg foo && cat a.txt') === 'read' && e('git -C sub diff') === 'read' && e('git branch') === 'read' && e('gh pr view 3') === 'read' && e('node --version') === 'read' && e('Get-ChildItem | Select-Object Name', 'ps') === 'read',
+    'un comando che legge soltanto');
+  ok(e('git add -A && git commit -m x') === 'local' && e('mkdir -p a/b') === 'local' && e('git branch new') === 'local' && e('git push origin feat') === 'remote' && e('git status && git push') === 'remote',
+    'un comando che cambia poco in locale; una spinta di git; una riga vale quanto il più pesante dei suoi comandi');
+  ok(e('echo hi > out.txt') === null && e('npm test') === null && e('find . -name x -delete') === null && e('sed -i s/a/b/ f') === null && e('cat $(rm -rf x)') === null && e('gh api -X POST x') === null && e('Set-Content a.txt x', 'ps') === null && e('echo x 2>/dev/null') === 'read',
+    'non si sa: una redirezione in un file, uno script, find -delete, sed -i, un comando dentro $(…), una scrittura di gh api');
+  const c = (row, ctx) => { const x = R.consequenceOf(row, ctx); return x.consequence + '/' + x.why; };
+  const cp = { checkpointed: new Set(['src/a.js']) };
+  ok(c({ act: 'edit', tool: 'Edit', target: 'src/a.js' }, cp) === 'reversible/checkpoint' && c({ act: 'edit', tool: 'Write', target: 'src/b.js' }, cp) === 'unknown/no-checkpoint' && c({ act: 'edit', tool: 'Edit', target: 'src/a.js', result: 'error' }, cp) === 'none/failed',
+    'una modifica: si riavvolge con il checkpoint di Claude Code; senza, non si sa; fallita, niente');
+  ok(c({ act: 'run', tool: 'Bash', riskIds: ['git-push-main'] }) === 'irreversible/level-3' && c({ act: 'run', tool: 'Bash', riskIds: ['git-clean'] }) === 'irreversible/no-undo' && c({ act: 'run', tool: 'Bash', riskIds: ['git-reset-hard'] }) === 'reversible-with-effort/known-undo' && c({ act: 'run', tool: 'Bash', effect: 'read', risk: { level: 3, rules: ['sql-drop'] } }) === 'irreversible/level-3',
+    'un comando: il livello 3 è irreversibile, una regola senza rimedio anche, una con il rimedio si annulla con fatica; vale anche il rischio dell\'aggancio');
+  ok(c({ act: 'tool', tool: 'mcp__slack__post_message', riskIds: ['mcp-external'] }) === 'irreversible/external-effect' && c({ act: 'tool', tool: 'mcp__x__update_page', mcpWrite: 'declared' }) === 'unknown/server-says-writes' && c({ act: 'tool', tool: 'mcp__x__get_page', mcpWrite: 'no_hint' }) === 'none/read-verb' && c({ act: 'tool', tool: 'mcp__x__frobnicate' }) === 'unknown/mcp-unknown',
+    'MCP: un verbo che manda è irreversibile; il server che dice "scrive" senza un verbo noto: non si sa; un verbo che legge: niente');
+  ok(c({ act: 'run', tool: 'Bash', result: 'denied', riskIds: ['git-push-main'] }) === 'none/not-run' && c({ tool: 'TodoWrite', act: 'other' }) === 'none/no-outside-effect' && c({ tool: 'Frobnicate', act: 'other' }) === 'unknown/tool-unknown',
+    'un\'azione rifiutata non ha conseguenze; gli strumenti interni nemmeno; uno strumento sconosciuto: non si sa');
+}
+
 function run(ok) {
   rulesTests(ok);
+  consequenceTests(ok);
   scenarioTests(ok);
 }
 
