@@ -48,6 +48,12 @@ function run(ok) {
     const keys = ['format', 'cover', 'summary', 'oversight', 'consequences', 'delegation', 'model', 'errors', 'rules', 'limits', 'timeline'];
     ok(r && keys.every(k => k in r) && r.cover.project === 'app' && r.cover.coverage.from === 'transcript' && r.cover.coverage.office && r.cover.claudeCode.includes('2.1.330') && r.cover.modes.join() === 'default,acceptEdits',
       'le sezioni del report; la copertina: progetto, fonte, ufficio, versioni di Claude Code, modalità');
+    const bare = SR.make(sid, { files, base });
+    ok(bare && bare.cover.project === 'app', 'senza registro il progetto è il nome della cartella, come nell\'archivio');
+    // la pagina (P6): renderer/sreport.js mette ogni valore con textContent, e index.html la carica
+    const page = fs.readFileSync(path.join(ROOT, 'renderer', 'sreport.js'), 'utf8'), index = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
+    ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(page) && /<script src="sreport\.js"><\/script>/.test(index) && /<div id="sreport" hidden><\/div>/.test(index),
+      'la pagina del report: nessun innerHTML (tutto con textContent), caricata da index.html');
     const s = r.summary;
     ok(s.actions === 13 && s.prompts === 4 && s.irreversible === 1 && s.damage === 1 && s.subagents === 1 && s.fastOffice === 1 && s.approved.mode === 6, 'il riepilogo: i conteggi della timeline');
     const ids = xs => xs.map(x => x.id);

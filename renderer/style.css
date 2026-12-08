@@ -75,7 +75,7 @@ select {
 input[type=range] { accent-color: var(--acc); }
 
 /* ---------- UNA famiglia di pannelli: stessa cornice, un'ombra netta, un fondo; cambia solo il colore (--acc) ---------- */
-#board, #archive, #roomlist, #info, #help, #settings, #toast, #search, #worldmap, #bottega, #teams, #vcr, #empty, .bacheca {
+#board, #archive, #roomlist, #info, #help, #settings, #toast, #search, #worldmap, #bottega, #teams, #sreport, #vcr, #empty, .bacheca {
   --pad: var(--sp-16);
   background: var(--bg1); color: var(--ink); border: var(--bw-2) solid var(--acc); box-shadow: var(--sh-panel); padding: var(--pad);
   font-size: var(--fs-16); line-height: 1;
@@ -87,6 +87,7 @@ input[type=range] { accent-color: var(--acc); }
 #help, #search { --acc: var(--pink); }
 #settings, #toast, #worldmap { --acc: var(--green); }
 #bottega, .bacheca { --acc: var(--brown); --acc-ink: var(--ink); }
+#sreport { --acc: var(--orange); }
 #toast.ko { --acc: var(--red); }
 #toast, #search, #vcr, #worldmap, .bacheca { --pad: var(--sp-8); }
 /* l'intestazione: una striscia del colore del pannello con il titolo e, a destra, il pulsante di chiusura (un vero pulsante da 24 px) */
@@ -101,7 +102,7 @@ input[type=range] { accent-color: var(--acc); }
 .phead .x:hover { background: var(--red); color: var(--black); }
 .phead .x:focus-visible { outline-offset: -4px; }
 /* i titoli dentro un pannello */
-#settings legend, #help h2, #teams h4, #bottega .fear h4, #bottega .md .mh, #worldmap .wm-cap, #board tr.sec td {
+#settings legend, #help h2, #teams h4, #sreport h4, #sreport legend, #bottega .fear h4, #bottega .md .mh, #worldmap .wm-cap, #board tr.sec td {
   font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--yellow);
 }
 
@@ -473,7 +474,7 @@ body.tiny .podlabel small { display: none; }
 #settings .embedopts > p, #settings .storeopts > p { margin: var(--sp-4) 0; }
 #settings .storestate .btns { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
 #settings .storestate select, #settings .storestate input[type=text] { flex: 1 1 auto; min-width: 0; max-width: 70%; }
-#settings .embedstate code, #bottega code, #teams code { font-family: 'VT', monospace; color: var(--yellow); }
+#settings .embedstate code, #bottega code, #teams code, #sreport code { font-family: 'VT', monospace; color: var(--yellow); }
 #settings .embedstate .on { color: var(--green); }
 #settings .embedstate .bad, #settings .storestate .bad { color: var(--pink); }
 #settings .fbhooks { min-width: 0; } /* un fieldset si allarga quanto il suo contenuto: il blocco di codice deve scorrere, non allargarlo */
@@ -756,6 +757,74 @@ body.tiny .podlabel small { display: none; }
 #teams .msgs { margin: 0; padding-left: 0; list-style: none; }
 #teams .msgs li { margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
 #teams .msgs .t { color: var(--dim); }
+
+/* ---------- il report di una sessione (2.20, P6): sopra l'ufficio, come la mappa ---------- */
+#sreport { position: absolute; inset: 8px; z-index: 4500; display: flex; flex-direction: column; line-height: 16px; }
+#sreport[hidden] { display: none !important; }
+#sreport .phead { flex: none; }
+#sreport .phead .rl { flex: none; min-height: var(--hit); padding: 0 var(--sp-8); background: var(--black); color: var(--ink); box-shadow: none; }
+#sreport .phead .rl:hover { background: var(--yellow); color: var(--black); }
+#sreport .honest { margin: 0 0 var(--sp-8); color: var(--dim); }
+#sreport .tabs { flex: none; }
+#sreport .list { flex: 1; min-height: 0; overflow: auto; }
+#sreport h4 { margin: var(--sp-16) 0 var(--sp-4); }
+#sreport h4 .dim { font-family: 'VT'; font-size: var(--fs-16); }
+#sreport p { margin: var(--sp-4) 0; }
+#sreport .dim { color: var(--dim); }
+#sreport .bad { color: var(--pink); }
+#sreport .good { color: var(--green); }
+#sreport .warn { color: var(--black); background: var(--yellow); padding: var(--sp-4) var(--sp-8); }
+#sreport table { border-collapse: collapse; }
+#sreport .kv th { text-align: left; color: var(--dim); font-weight: normal; padding: var(--sp-2) var(--sp-16) var(--sp-2) 0; vertical-align: top; white-space: nowrap; }
+#sreport .kv td { padding: var(--sp-2) 0; overflow-wrap: anywhere; }
+#sreport .tiles { display: flex; flex-wrap: wrap; gap: var(--sp-8); margin: var(--sp-8) 0; }
+#sreport .tile { border: var(--bw-2) solid var(--bg2); background: var(--bg); padding: var(--sp-8); min-width: 96px; }
+#sreport .tile b { display: block; font-size: var(--fs-20); line-height: 20px; }
+#sreport .tile span { color: var(--dim); }
+#sreport .tile.bad { border-color: var(--red); } #sreport .tile.bad b { color: var(--pink); }
+#sreport .lim { margin: 0; padding-left: var(--sp-16); list-style: square; }
+#sreport .evs, #sreport .files, #sreport .checks { margin: 0; padding-left: 0; list-style: none; }
+#sreport .evs li, #sreport .files li, #sreport .checks li { margin-bottom: var(--sp-4); overflow-wrap: anywhere; }
+#sreport .evs .note { color: var(--lgrey); margin: var(--sp-2) 0 0 var(--sp-16); white-space: pre-line; }
+#sreport button.go { padding: 0 var(--sp-4); min-height: 0; box-shadow: none; background: var(--bg2); color: var(--ink); }
+#sreport .ag { color: var(--blue); }
+#sreport .who { white-space: nowrap; }
+#sreport .who i { font-style: normal; color: var(--dim); margin-right: var(--sp-4); }
+#sreport .who.hum { color: var(--green); }
+#sreport .who.ref { color: var(--pink); }
+#sreport .cons { white-space: nowrap; padding: 0 var(--sp-4); border: var(--bw-2) solid var(--bg2); }
+#sreport .cons b { color: inherit; }
+#sreport .c-irreversible { border-color: var(--red); color: var(--pink); }
+#sreport .c-reversible-with-effort { border-color: var(--orange); color: var(--orange); }
+#sreport .c-reversible { border-color: var(--green); color: var(--green); }
+#sreport .c-unknown { border-style: dashed; color: var(--lgrey); }
+#sreport .c-none { color: var(--dim); }
+#sreport .tile.c-irreversible b { color: var(--pink); }
+#sreport .grid th, #sreport .grid td { padding: var(--sp-2) var(--sp-8); border: var(--bw-2) solid var(--bg2); }
+#sreport .grid thead th { border-width: 0 0 var(--bw-2); font-weight: normal; white-space: nowrap; }
+#sreport .grid tbody th { text-align: left; font-weight: normal; }
+#sreport .grid td.n { text-align: center; }
+#sreport .rules { border: var(--bw-2) solid var(--bg2); padding: var(--sp-8); margin-bottom: var(--sp-8); overflow-wrap: anywhere; }
+#sreport .filters { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); margin: var(--sp-8) 0; }
+#sreport .tl { width: 100%; }
+#sreport .tl th { position: sticky; top: 0; background: var(--bg1); text-align: left; font-family: 'PS2P'; font-size: var(--fs-8); color: var(--yellow); padding: var(--sp-4); white-space: nowrap; }
+#sreport .tl td { padding: var(--sp-4); border-top: var(--bw-2) solid var(--bg2); vertical-align: top; }
+#sreport .tl td.t { color: var(--dim); white-space: nowrap; }
+#sreport .tl td.k { white-space: nowrap; font-family: 'PS2P'; font-size: var(--fs-8); }
+#sreport .tl td.w { overflow-wrap: anywhere; min-width: 160px; }
+#sreport .tl tr.irr td.w code { color: var(--pink); }
+#sreport .tl tr.mark td { background: var(--plum); }
+#sreport .tl .undo { color: var(--dim); margin-top: var(--sp-2); overflow-wrap: anywhere; }
+#sreport .tl .note { color: var(--lgrey); white-space: pre-line; }
+#sreport button.more { margin: var(--sp-8) 0; }
+#sreport fieldset { border: var(--bw-2) solid var(--bg2); padding: var(--sp-8); margin: var(--sp-8) 0; }
+#sreport label.chk { display: block; margin: var(--sp-4) 0; cursor: pointer; }
+#sreport .row { display: flex; gap: var(--sp-8); align-items: center; margin: var(--sp-8) 0; }
+#sreport .row input.dir { flex: 1; min-width: 0; }
+#sreport .out { border: var(--bw-2) solid var(--bg2); padding: var(--sp-8); margin: var(--sp-8) 0; overflow-wrap: anywhere; }
+#sreport .out.good { border-color: var(--green); } #sreport .out.bad { border-color: var(--red); }
+#sreport .out .dim, #sreport .out li { color: var(--ink); }
+#sreport .out li.bad { color: var(--pink); } #sreport .out li.good { color: var(--green); }
 
 /* ---------- modalità mini ---------- */
 #widget { display: none; }

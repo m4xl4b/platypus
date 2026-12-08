@@ -183,7 +183,7 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
   const report = {
     format: FORMAT,
     cover: {
-      session: sid, title: title || null, project: proj && proj.name ? proj.name : null, demo: !!demo,
+      session: sid, title: title || null, project: proj && proj.name ? proj.name : files && files.cwd ? path.posix.basename(String(files.cwd).replace(/\\/g, '/').replace(/\/+$/, '')) || null : null, demo: !!demo, // senza registro: la cartella, come nell'archivio
       kind: uniq(rows.filter(r => r.kind === 'session').map(r => r.entry))[0] || null,
       claudeCode: uniq(rows.filter(r => r.kind === 'session').map(r => r.cc)),
       modes: uniq(rows.filter(r => r.kind === 'mode').map(r => r.mode)),
