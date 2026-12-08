@@ -180,7 +180,8 @@ process.on('exit', code => {
   require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
   require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
   require('./unit-ledger').run(ok); // 2.20 (P1): il registro delle sessioni, chi ha approvato che cosa
-  require('./unit-timeline').run(ok); // 2.20 (P2): la timeline del report di sessione
+  require('./unit-timeline').run(ok); // 2.20 (P2, P3): la timeline del report di sessione, le conseguenze
+  require('./unit-report').run(ok); // 2.20 (P5): il report di sessione, l'esportazione e la verifica
   require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   require('./unit-parcel-wire').run(ok); // 2.19.1 (K5): la richiesta vera (api-request*), l'etichetta exact, gli hash mancanti, i server MCP
   require('./unit-parcel-view').run(ok); // 2.19.1 (K1): il dente di sega leggibile (asse del tempo, pause, compattazioni)
@@ -892,6 +893,24 @@ process.on('exit', code => {
     const st2 = JSON.parse((await get(port, '/api/state')).body);
     ok(!st2.sessions.some(s => s.title === 'Sessione archiviata'), 'Cowork: la sessione archiviata nell\'app non compare');
     await get(port, '/api/settings', 'POST', JSON.stringify({ coworkDirs: '' }));
+  }
+  {
+    // il report di sessione (2.20, P5) dal motore, sulla sessione finta del Libro: senza testo, poi esportato con le
+    // richieste, e controllato; mai senza conferma, mai in una cartella relativa
+    core.ledger.sweep(core.state);
+    const srSid = 'bottega-smoke-0001';
+    const sr = JSON.parse((await get(port, '/api/session-report?sid=' + srSid)).body);
+    const sr404 = await get(port, '/api/session-report?sid=nessuna-sessione'), srBad = await get(port, '/api/session-report?sid=' + encodeURIComponent('../x'));
+    const srNo = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid }));
+    const srRel = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: 'relativa' }));
+    const srDir = path.join(tmp, 'report-sessione');
+    const srEx = JSON.parse((await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: srDir, text: { prompts: true } }))).body);
+    const srV = JSON.parse((await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: srDir }))).body);
+    const srVRel = await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: 'relativa' }));
+    const srJson = srEx.ok ? fs.readFileSync(path.join(srDir, 'report.json'), 'utf8') : '';
+    ok(sr.ok && sr.report.cover.session === srSid && sr.report.timeline.length > 0 && !JSON.stringify(sr.report).includes('Sistema il login') && sr404.status === 404 && srBad.status === 400 && srNo.status === 400 && srRel.status === 400 &&
+      srEx.ok && fs.readdirSync(srDir).length === 5 && srJson.includes('Sistema il login') && srV.ok && srV.result.ok && srV.result.exported && srVRel.status === 400,
+      `report di sessione: /api/session-report senza testo (${sr.report ? sr.report.timeline.length : 0} eventi), l'esportazione con le richieste e la sua verifica, Platypus ne tiene la testa; mai senza conferma né in una cartella relativa`);
   }
   {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione

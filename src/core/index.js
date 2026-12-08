@@ -65,6 +65,7 @@ const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
 const { Ledger, inputSha } = require('./ledger');
+const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
 const osint = require('./osint');
 const { watchableDir, hookDir } = require('./localpath');
@@ -266,6 +267,17 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   });
   // il registro delle sessioni (2.20, P1): chi ha approvato che cosa, in ordine; anche i transcript del passato
   const ledger = new Ledger({ history, parcels, base: base || claudeDir(), log: msg => console.error('[platypus] ' + msg) });
+  // il report di una sessione (2.20, P5): costruito a richiesta, dal transcript o dal registro; Cowork resta fuori
+  function sessionReportOf(sid, options = {}) {
+    if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { error: 'session', status: 400 };
+    const s = state.sessions.get(sid);
+    let files = null;
+    try { files = parcels.files(sid); } catch {}
+    if ((files && files.source === 'cowork') || (s && s.kind === 'cowork')) return { error: 'cowork', status: 409 };
+    try { history.flush(); } catch {}
+    const report = sessionReport.make(sid, { files, store: history.store, base: base || claudeDir(), options, title: s && s.title ? String(s.title).slice(0, 200) : null, demo: !!(s && s.demo) });
+    return report ? { report, files } : { error: 'session', status: 404 };
+  }
   const cwdOf = sid => { const s = state.sessions.get(sid); return s && !s.demo ? s.cwd : ''; };
   let stopping = false;
 
@@ -716,6 +728,33 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (!p.writable) return json(res, 409, { ok: false, reason: p.reason });
         return json(res, 200, { path: p.path, ...claudemd.upsertSection(p.path, p.markdown, { expect: typeof j.sha256 === 'string' ? j.sha256 : '' }) });
       }
+      // il report di una sessione (2.20, P5): esportarlo in una cartella, con o senza testo; controllare una cartella
+      case '/api/session-report/export':
+      case '/api/session-report/verify': {
+        const dir = typeof j.dir === 'string' && j.dir.trim() ? j.dir.trim().slice(0, 500) : '';
+        if (dir && !path.isAbsolute(dir)) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella.') });
+        if (dir && !osint.localPath(dir)) return json(res, 400, { ok: false, reason: tr('La cartella deve stare su questo computer, non in rete.') }); // SEC-HTTP-2
+        if (url.pathname === '/api/session-report/verify') {
+          if (!dir) return json(res, 400, { ok: false, reason: tr('Serve un percorso completo per la cartella.') });
+          const known = head => { try { const d = history.store.collection('ledger').find({ kind: 'export', head }, { limit: 1 })[0]; return d ? { t: d.t, session: d.session } : null; } catch { return null; } };
+          try { return json(res, 200, { ok: true, result: sessionReport.verify(dir, { known, base: base || claudeDir() }) }); }
+          catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a controllare la cartella: {error}', { error: e.message }) }); }
+        }
+        if (j.confirm !== true) return json(res, 400, { ok: false, reason: 'confirm' }); // mai senza conferma
+        const text = {};
+        for (const k of sessionReport.TEXT_KINDS) if (j.text && j.text[k] === true) text[k] = true;
+        const r = sessionReportOf(String(j.sid || ''), { text });
+        if (!r.report) return json(res, r.status, { ok: false, error: r.error });
+        let out;
+        try { out = sessionReport.exportTo(r.report, { dir, files: r.files, base: base || claudeDir() }); }
+        catch (e) { return json(res, 200, { ok: false, reason: tr('Non sono riuscito a esportare il report: {error}', { error: e.message }) }); }
+        // Platypus tiene la testa, l'ora e quali testi c'erano: niente testo, niente cartella
+        const sid = r.report.cover.session, now = Date.now();
+        let project = null;
+        try { project = (history.store.collection('ledger').find({ session: sid }, { limit: 1 })[0] || {}).project || null; } catch {}
+        if (project && !r.report.cover.demo) { try { history.queue('ledger', { _id: `${sid}:main:x:${now}`, project, t: now, session: sid, agent: 'main', kind: 'export', head: out.head, kinds: r.report.cover.coverage.text }); history.flush(); } catch {} }
+        return json(res, 200, { ok: true, ...out });
+      }
       // lo storico: compatta, esporta, dimentica un progetto, applica subito la conservazione
       case '/api/store': {
         if (j.action === 'compact') return json(res, 200, { ok: true, size: history.compact() });
@@ -991,6 +1030,11 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         else out = parcels.letter(sid, q.get('id') || '', { text });
       } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
       return out ? json(res, 200, out) : json(res, 404, { ok: false, error: 'session' });
+    }
+    if (url.pathname === '/api/session-report') { // senza testo: il testo va solo in un'esportazione
+      let r;
+      try { r = sessionReportOf(url.searchParams.get('sid') || ''); } catch (e) { return json(res, 500, { ok: false, error: String(e && e.message || e).slice(0, 200) }); }
+      return r.report ? json(res, 200, { ok: true, report: r.report }) : json(res, r.status, { ok: false, error: r.error });
     }
     if (url.pathname === '/api/agentmap') return json(res, 200, agentMap(url.searchParams));
     if (url.pathname === '/api/agentmind') return json(res, 200, agentMind(url.searchParams));

@@ -148,6 +148,8 @@ const COLLECTIONS = {
       rules: { allow: ['excerpt'], deny: ['excerpt'], ask: ['excerpt'] }, hash: 'id',
       // il sigillo a fine sessione (P4): la testa della catena sui documenti della sessione, quanti, il primo e l'ultimo istante
       head: 'id', count: 'number', first: 'number', last: 'number',
+      // un'esportazione del report (P5): la testa della sua catena e quali testi conteneva; mai il testo, mai la cartella
+      kinds: ['string'],
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 365 },

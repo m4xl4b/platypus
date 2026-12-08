@@ -56,7 +56,7 @@ const inputSha = input => sha256(canon(input === undefined ? null : input));
 // hash(-1) = sha256("platypus-ledger-seal-v1\n" + sessione). I documenti in ordine di tempo, poi di _id; i sigilli fuori.
 // Cambiare, togliere o aggiungere un documento cambia la testa. Protegge da errori e ritocchi, non da chi può riscrivere
 // sia il registro sia il sigillo (lo stesso storico): vedi il piano, "What the chain does and does not prove".
-const sealable = d => d && d.kind !== 'seal';
+const sealable = d => d && d.kind !== 'seal' && d.kind !== 'export'; // le esportazioni del report (P5) non sono eventi della sessione
 const byTime = (a, b) => (a.t || 0) - (b.t || 0) || (a._id < b._id ? -1 : a._id > b._id ? 1 : 0);
 function chainOf(sid, docs) {
   const list = (docs || []).filter(sealable).sort(byTime);
@@ -217,7 +217,6 @@ function extract(j, ctx, offset = 0) {
         break;
       }
       // chi ha cominciato il turno: turnOrigin (2.1.3xx), altrimenti origin.kind, altrimenti un testo che comincia con un
-      // tag è del sistema (notifiche, comandi) e il resto è di una persona
       // tag è del sistema (notifiche, comandi) e il resto è di una persona; in un sottoagente, del capo che l'ha mandato
       out.push(promptEv(base, uuid, text, label(j.turnOrigin, 40) || (isRecord(j.origin) && label(j.origin.kind, 40)), ctx));
       break;
@@ -589,4 +588,4 @@ class Ledger {
   }
 }
 
-module.exports = { Ledger, extract, targetOf, readRules, settingsFiles, ruleLine, inputSha, canon, sha256, chainOf, checkSeal, LIVE_BYTES, PAST_BYTES, META, META_PAST, META_UNSEALED, SEAL_ENDED_MS, SEAL_GONE_MS };
+module.exports = { Ledger, extract, targetOf, userText, resultText, readRules, settingsFiles, ruleLine, inputSha, canon, sha256, chainOf, checkSeal, LIVE_BYTES, PAST_BYTES, META, META_PAST, META_UNSEALED, SEAL_ENDED_MS, SEAL_GONE_MS };
