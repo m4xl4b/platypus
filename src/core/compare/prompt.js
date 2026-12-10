@@ -44,6 +44,15 @@ const CORRECTION_RE = new RegExp('^[\\s"\'«“]*(?:' + byLength(CORRECTION_STAR
 const normQuote = s => String(s || '').replace(/[’‘`]/g, "'");
 // un risultato di strumento rifiutato dalla persona o da una regola (i testi fissi di Claude Code)
 const REFUSAL_RE = /^\s*(Permission for this action was denied|The user doesn't want to proceed|User rejected tool use|The user rejected)/i;
+// un risultato rifiutato dalla persona al permesso (non da una regola o da un hook): toolDenialKind, la decisione, o
+// nelle versioni vecchie il testo fisso del rifiuto
+const USER_REFUSAL_RE = /^\s*(The user doesn't want to proceed|User rejected tool use|The user rejected)/i;
+function userRefusal(o, content) {
+  if (typeof o.toolDenialKind === 'string') return o.toolDenialKind === 'user-rejected';
+  const pd = isRecord(o.permissionDecision) ? o.permissionDecision : null;
+  if (pd) return pd.decision === 'reject' && /^user_/.test(String(pd.source));
+  return content.some(x => isRecord(x) && x.type === 'tool_result' && USER_REFUSAL_RE.test(textOf(x.content)));
+}
 
 // la struttura di un testo: titoli, voci di elenco, blocchi di codice (a coppie di righe ```); dentro un blocco non si contano
 function structure(text) {
@@ -91,7 +100,7 @@ function create(ctx) {
   const own = path.basename(file).replace(/\.jsonl$/i, '');
   let resumed = false;
   const buckets = new Map();  // sessionId → conteggi delle righe principali
-  const bucket = sid => { let b = buckets.get(sid); if (!b) buckets.set(sid, b = { interr: 0, queued: 0, origins: {}, seen: 0 }); return b; };
+  const bucket = sid => { let b = buckets.get(sid); if (!b) buckets.set(sid, b = { interr: 0, queued: 0, origins: {}, seen: 0, refused: false }); return b; };
   const prompts = [];         // { sid, how, corr, text (solo il primo di ogni sessionId), uuid }
   const firstOf = new Set();
   const asked = new Map();    // id → nome (AskUserQuestion, ExitPlanMode)
@@ -129,9 +138,17 @@ function create(ctx) {
         }
         return;
       }
+      if (o.type === 'assistant') { b.refused = false; return; }
       if (o.type !== 'user') return;
       const content = isRecord(o.message) ? o.message.content : null;
-      if (isInterruption(textOf(content)) || o.interruptedByShutdown === true) b.interr++;
+      // un rifiuto della persona (al permesso) scrive anche "[Request interrupted by user for tool use]": è lo stesso atto,
+      // già contato in O4 come rifiuto; un'interruzione vera (Esc) non segue un rifiuto (CMP-OUTCOMES-1)
+      // il rifiuto e l'interruzione possono stare nella stessa riga, e tra loro il risultato di un'altra chiamata in parallelo
+      const itext = textOf(content);
+      const isResult = Array.isArray(content) && content.some(x => isRecord(x) && x.type === 'tool_result');
+      if (isResult && userRefusal(o, content)) b.refused = true;
+      if (isInterruption(itext) && b.refused && /for tool use/.test(itext)) b.refused = false;
+      else if (isInterruption(itext) || o.interruptedByShutdown === true) b.interr++;
       const origin = typeof o.turnOrigin === 'string' ? o.turnOrigin : isRecord(o.origin) && typeof o.origin.kind === 'string' ? o.origin.kind.replace(/-/g, '_') : null;
       if (origin) { const k = ORIGINS.includes(origin) ? origin : 'other'; b.origins[k] = (b.origins[k] || 0) + 1; b.seen++; }
       const hp = C.humanPrompt(o);

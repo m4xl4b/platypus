@@ -73,8 +73,21 @@ function open(files, { secret, platypus = null, now = () => Date.now() } = {}) {
   return { files, cwd: files.cwd || '', home: files.home || null, source: files.source || 'code', secret, platypus, now, own, resumed };
 }
 
-// una riga del principale copiata da una sessione più vecchia
-const copied = (ctx, o) => ctx.resumed && typeof o.sessionId === 'string' && !!o.sessionId && o.sessionId !== ctx.own;
+// una riga del principale copiata da una sessione più vecchia. Le righe senza sessionId (file-history-snapshot,
+// file-history-delta) vengono copiate anche loro (CMP-LOOP-4). Sui transcript reali (sola struttura, 2026-12-10) erano
+// tutte prima della prima riga propria, e una su cinque prima della riga copiata a cui punta: si scarta quindi ogni riga
+// senza sessionId prima della prima riga propria, e dopo quelle il cui messageId è l'uuid di una riga copiata.
+// st: { own: vista una riga propria, uuids: gli uuid copiati finora } (una passata sola, in ordine)
+function copied(ctx, o, st = null) {
+  if (!ctx.resumed) return false;
+  if (typeof o.sessionId === 'string' && o.sessionId) {
+    if (o.sessionId === ctx.own) { if (st) st.own = true; return false; }
+    if (st && typeof o.uuid === 'string') st.uuids.add(o.uuid);
+    return true;
+  }
+  if (!st) return false;
+  return !st.own || (typeof o.messageId === 'string' && st.uuids.has(o.messageId));
+}
 
 // una passata sui file, con tutti gli estrattori insieme. Restituisce { <layer>: { <id>: caratteristica } } e, per
 // gli estrattori falliti, la classe dell'errore in errors (mai il messaggio). ids: gli id attesi per layer, così uno
@@ -84,9 +97,10 @@ function scan(ctx, extractors, { ids = {}, log = null } = {}) {
   for (const l of live) {
     try { l.v = l.x.create(ctx); } catch (e) { l.failed = errClass(e); }
   }
+  const copiedState = { own: false, uuids: new Set() };
   const visit = (file, at) => {
     forEachLine(file, o => {
-      if (at.aid === 'main' && copied(ctx, o)) return;
+      if (at.aid === 'main' && o && typeof o === 'object' && copied(ctx, o, copiedState)) return;
       for (const l of live) {
         if (l.failed) continue;
         try { l.v.line(o, at); } catch (e) { l.failed = errClass(e); }

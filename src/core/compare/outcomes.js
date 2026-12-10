@@ -166,7 +166,7 @@ function create(ctx) {
   const calls = new Set(), apiErrors = new Set();
   let apiErrorsAnon = 0;
 
-  const seenUse = new Set(); // un fork o una ripresa copiano righe: non si contano due volte
+  const seenUse = new Set(), seenResult = new Set(); // un fork o una ripresa copiano righe: non si contano due volte
   const pending = new Map();            // tool_use id -> { name, t, seq, cmd?, ticks?, target?, group }
   let replay = null, replayErr = false;
   const mainMsgs = new Set(), mainUses = new Set();
@@ -255,8 +255,13 @@ function create(ctx) {
     const kind = typeof o.toolDenialKind === 'string' ? o.toolDenialKind : null;
     if (pd) sawDecision = true;
     for (const b of results) {
+      // un fork copia le righe dei risultati del capo: ogni risultato conta una volta (CMP-OUTCOMES-2)
+      if (seenResult.has(b.tool_use_id)) continue;
+      seenResult.add(b.tool_use_id);
       // O4: le risposte della persona e i rifiuti, uno per risultato (come il registro)
-      if (pd && (pd.source === 'user_temporary' || pd.source === 'user_permanent')) dec.answered++;
+      // la risposta a una domanda (AskUserQuestion) porta anch'essa user_temporary: la conta già P7, qui no (CMP-OUTCOMES-1)
+      const asked = pending.get(b.tool_use_id);
+      if (pd && (pd.source === 'user_temporary' || pd.source === 'user_permanent') && pd.decision !== 'reject' && !(asked && asked.name === 'AskUserQuestion')) dec.answered++; // un rifiuto è in userRejected
       if (kind) dec[DENIAL_KINDS[kind] || 'otherDenial']++;
       else if (pd && pd.decision === 'reject') dec.otherDenial++;
       else if (!pd && refusalText(b.content)) dec.refusedText++;

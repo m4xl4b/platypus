@@ -129,6 +129,65 @@ function run(ok) {
     ok(before.harnessHash.hash !== after.harnessHash.hash && j(F.harnessDiff(before, after)) === j(['H4']), `impronta: un hook in più cambia solo H4 (${j(F.harnessDiff(before, after))})`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 
+  // dallo sguardo di sola struttura sui transcript reali (decisione 5, 2026-12-10), rifatto qui con righe inventate:
+  //  - un rifiuto della persona scrive anche "[Request interrupted by user for tool use]": un atto solo in O4;
+  //  - la risposta a AskUserQuestion porta permissionDecision user_temporary: la conta P7, non anche outcomes;
+  //  - in una sessione ripresa le righe file-history senza sessionId sono copiate anche loro (messageId di una riga copiata)
+  const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-fp-'));
+  try {
+    const OWN = 'cccccccc-0000-4000-8000-000000000003', OLD = 'dddddddd-0000-4000-8000-000000000004';
+    const f = path.join(tmp3, 'p', OWN + '.jsonl');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    let n = 0;
+    const T = () => new Date(Date.parse('2026-12-10T10:00:00Z') + (n++) * 1000).toISOString();
+    const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const asst = (sid, id, content) => ({ type: 'assistant', uuid: 'as-' + id, timestamp: T(), sessionId: sid, message: { id, model: 'claude-opus-5-5', role: 'assistant', stop_reason: 'tool_use', content, usage } });
+    const user = (sid, uuid, content, extra = {}) => ({ type: 'user', uuid, timestamp: T(), sessionId: sid, message: { role: 'user', content }, ...extra });
+    const fh = (messageId, version) => ({ type: 'file-history-delta', messageId, snapshotMessageId: messageId, trackingPath: 'x', backup: { version }, timestamp: T() });
+    const lines = [
+      // la sessione vecchia, copiata all'inizio: una riga con sessionId vecchio e la sua storia dei file senza sessionId,
+      // anche prima della riga a cui punta (sui transcript reali una su cinque)
+      { type: 'file-history-snapshot', messageId: 'old-1', isSnapshotUpdate: false, snapshot: { trackedFileBackups: { b: { version: 11 } } } },
+      user(OLD, 'old-1', 'Prompt inventato della sessione vecchia, abbastanza lungo da essere un compito vero e proprio', { turnOrigin: 'human' }),
+      fh('old-1', 9),
+      { type: 'file-history-snapshot', messageId: 'old-1', isSnapshotUpdate: false, snapshot: { trackedFileBackups: { a: { version: 8 } } } },
+      // la sessione nuova
+      user(OWN, 'u1', 'Prompt inventato della sessione nuova, anche questo abbastanza lungo da contare come compito', { turnOrigin: 'human' }),
+      fh('u1', 2),
+      asst(OWN, 'm1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }]),
+      user(OWN, 'r1', [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'The user doesn\'t want to proceed with this tool use.' }], { toolDenialKind: 'user-rejected', permissionDecision: { source: 'user_temporary', decision: 'reject' } }),
+      user(OWN, 'i1', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]),
+      asst(OWN, 'm2', [{ type: 'tool_use', id: 't2', name: 'AskUserQuestion', input: { questions: [] } }]),
+      user(OWN, 'r2', [{ type: 'tool_result', tool_use_id: 't2', content: 'risposta inventata' }], { permissionDecision: { source: 'user_temporary', decision: 'accept' } }),
+      asst(OWN, 'm3', [{ type: 'tool_use', id: 't3', name: 'Edit', input: { file_path: 'a.js', old_string: 'a', new_string: 'b' } }]),
+      user(OWN, 'r3', [{ type: 'tool_result', tool_use_id: 't3', content: 'ok' }], { permissionDecision: { source: 'user_temporary', decision: 'accept' } }),
+      user(OWN, 'i2', [{ type: 'text', text: '[Request interrupted by user]' }]),
+      // due chiamate in parallelo: una rifiutata, l'altra riuscita in mezzo, poi l'interruzione del rifiuto
+      asst(OWN, 'm4', [{ type: 'tool_use', id: 't4', name: 'Bash', input: { command: 'ls' } }, { type: 'tool_use', id: 't5', name: 'Read', input: { file_path: 'b.js' } }]),
+      user(OWN, 'r4', [{ type: 'tool_result', tool_use_id: 't4', is_error: true, content: 'The user doesn\'t want to proceed with this tool use.' }], { toolDenialKind: 'user-rejected' }),
+      user(OWN, 'r5', [{ type: 'tool_result', tool_use_id: 't5', content: 'ok' }], { permissionDecision: { source: 'config', decision: 'accept' } }),
+      user(OWN, 'i3', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]),
+      // il rifiuto e l'interruzione nella stessa riga
+      asst(OWN, 'm5', [{ type: 'tool_use', id: 't6', name: 'Bash', input: { command: 'ls' } }]),
+      user(OWN, 'r6', [{ type: 'tool_result', tool_use_id: 't6', is_error: true, content: 'The user doesn\'t want to proceed with this tool use.' }, { type: 'text', text: '[Request interrupted by user for tool use]' }], { toolDenialKind: 'user-rejected' }),
+      // un rifiuto per regola seguito da un'interruzione vera: l'interruzione conta
+      asst(OWN, 'm6', [{ type: 'tool_use', id: 't7', name: 'Bash', input: { command: 'ls' } }]),
+      user(OWN, 'r7', [{ type: 'tool_result', tool_use_id: 't7', is_error: true, content: 'Permission for this action was denied.' }], { toolDenialKind: 'permission-rule', permissionDecision: { source: 'config', decision: 'reject' } }),
+      user(OWN, 'i4', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]),
+    ];
+    fs.writeFileSync(f, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+    // un fork che copia le righe del capo, risultati compresi (CMP-OUTCOMES-2)
+    const sub = path.join(tmp3, 'p', OWN, 'subagents');
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(path.join(sub, 'agent-fk1.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: '', isFork: true }));
+    fs.writeFileSync(path.join(sub, 'agent-fk1.jsonl'), lines.slice(4, 13).map(l => JSON.stringify({ ...l, isSidechain: true })).join('\n') + '\n');
+    const fr = F.fingerprint(S.filesOf(f, { cwd: '' }), { secret: SECRET });
+    const o4 = fr.outcomes.O4.value;
+    ok(o4.userRejected === 3 && o4.permissionRule === 1 && o4.interruptions === 2, `impronta: ogni rifiuto della persona conta una volta (anche con un risultato in parallelo in mezzo o l'interruzione nella stessa riga, e nel fork); l'interruzione vera (Esc) e quella dopo un rifiuto per regola contano (CMP-OUTCOMES-1, ${j(o4)})`);
+    ok(o4.answered === 1 && o4.answers === 1, `impronta: la risposta alla domanda è in P7, il permesso dato a Edit in outcomes, il rifiuto in userRejected: ognuno una volta (CMP-OUTCOMES-1, ${j({ answered: o4.answered, answers: o4.answers })})`);
+    ok(fr.outcomes.O9.value.maxVersion === 2 && fr.prompt.P1.value.typed === 1, `impronta: in una sessione ripresa la storia dei file copiata non conta (CMP-LOOP-4, ${j(fr.outcomes.O9.value)})`);
+  } finally { fs.rmSync(tmp3, { recursive: true, force: true }); }
+
   // valori ostili (la revisione della privacy di K1): un file di memoria del progetto con un nome di persona, un modello
   // sconosciuto, versione e punto d'ingresso strani
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-fp-'));
