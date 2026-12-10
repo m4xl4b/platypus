@@ -1,6 +1,6 @@
 # Working with agent teams in Platypus loops
 
-This file goes in the repository as `docs/plans/team.md`. It applies to every plan that says "team": 2.16 performance, 2.17 visual review, 2.18 security review. Each plan adds its own roles.
+This file goes in the repository as `docs/plans/team.md`. It applies to every plan that says "team": 2.16 performance, 2.17 visual review, 2.18 security review, 2.19 parcel, 2.21 session comparison, 2.22 x-ray. Each plan adds its own roles.
 
 ## Shape of the team
 
@@ -18,6 +18,12 @@ This file goes in the repository as `docs/plans/team.md`. It applies to every pl
   - write their notes under `.review/` (git-ignored).
   - They never edit tracked files.
 - **An `implementer` member** may write code only when the lead hands it one finding at a time, **never two writers at once** in the same worktree. The lead reviews the diff before committing.
+- **Parallel writers, only in separate worktrees.** A plan may let several writers work at the same time only when the plan says so and their work is independent (for example the extractors of 2.21). Then:
+  - each writer has its own git worktree, cut from the tip of the plan's branch (the Agent tool with worktree isolation);
+  - each writes only its own files, listed in the plan. A change to a shared file goes through the lead;
+  - each has its own port and data folder, inside its worktree;
+  - the lead brings their work into the plan's branch **one at a time**, after reviewing the diff, and runs `npm test` after each merge. The lead resolves conflicts;
+  - commits inside a writer's worktree are working material. Only the lead commits on the plan's branch, and may squash a writer's commits into one.
 - **Every plan has a `verifier`.** It gets the findings and **tries to refute them**:
   - re-runs the measurement;
   - reproduces the bug or the proof of concept;
@@ -42,6 +48,8 @@ Every role's instructions end with the shared rules:
 - the finding format below;
 - the isolation (port and data folder of the plan);
 - the "never" list of the plan.
+
+**A role name already in `.claude/agents/`** (for example `verifier`, `implementer`, `ux-reviewer`, `transcript-scout`) belongs to the plan that wrote it last. A new plan that uses the same role **rewrites that file** for itself: its instructions, its `.review/<plan>/` folder, its isolation and its "never" list. Plans run one at a time, and git keeps the earlier text. Never leave a role file that points to another plan's port, data folder or findings file.
 
 ## Finding format
 
