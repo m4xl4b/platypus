@@ -20,6 +20,7 @@ async function throwsCode(fn, code) {
   return false;
 }
 const ids = rows => rows.map(r => r._id).join(',');
+const isPlainObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 async function run(ok, backend = process.env.PLATYPUS_STORE_BACKEND || 'memory') {
   console.log(`store: conformità del backend ${backend}`);
@@ -256,6 +257,56 @@ async function run(ok, backend = process.env.PLATYPUS_STORE_BACKEND || 'memory')
     ok(await throwsCode(() => loose.declare('x', { fields: { a: 'testo' } }), 'invalid-argument') && await throwsCode(() => loose.declare('x', { fields: { a: {} } }), 'invalid-argument') && await throwsCode(() => loose.declare('x', { fields: { a: ['string', 'number'] } }), 'invalid-argument') &&
       await throwsCode(() => loose.declare('x', { fields: { 'a.b': 'string' } }), 'invalid-argument') && await throwsCode(() => loose.declare('x', { fields: { '*': 'string' } }), 'invalid-argument') && await throwsCode(() => open({ guard: 'boh' }), 'invalid-argument'),
       'dichiarazioni dei campi non valide: un errore');
+    // ---------------------------------------------------------- i tipi stretti (2.21, CMP-PRIV-1): nomi, hash, elenchi
+    // chiusi, percorsi relativi corti, mappe con il tipo della chiave. Nelle due modalità della guardia
+    const TIGHT = { who: 'name', h: 'hash', mode: 'enum:off|on|auto', rel: 'relpath', counts: { '*': 'number', '*key': 'name' }, modes: { '*': 'enum:off|on', '*key': 'enum:loop|fear' }, names: ['name'] };
+    const tgood = { _id: 't1', who: 'lead:claude-opus-4-1', h: '0123456789abcdef', mode: 'auto', rel: 'docs/CLAUDE.md', counts: { 'toolkit:lint': 2, Bash: 3 }, modes: { loop: 'on' }, names: ['a', 'b.c', 'n'.repeat(61)], nothing: null };
+    const ts = await fresh({ guard: 'reject' });
+    await ts.declare('tt', { fields: { ...TIGHT, nothing: 'name' } });
+    const tc = await ts.collection('tt');
+    ok(JSON.stringify(await tc.put(tgood)) === JSON.stringify(tgood) && JSON.stringify(await tc.get('t1')) === JSON.stringify(tgood), 'tipi stretti: nomi (anche di 61 caratteri), hash, valori di un elenco chiuso, percorsi relativi, mappe con chiavi tipate e null passano così come sono');
+    // (una chiave con un punto non arriva alla guardia: lo store la rifiuta prima, ed è per questo che le impronte tengono
+    // le mappe con chiavi libere come elenchi di coppie, compare/store.js)
+    const HOSTILE_SECRET = 'mario.rossi@example.com';
+    const hostile = [
+      { who: 'con spazi' }, { who: HOSTILE_SECRET }, { who: 'x'.repeat(129) }, { who: '' }, { who: 'a/b' }, { who: 5 },
+      { h: '0123456789abcdef0' }, { h: '0123456789ABCDEF' }, { h: '0123456789abcde' }, { h: 'g123456789abcdef' },
+      { mode: 'shadow' }, { mode: 'ON' }, { mode: 'off|on' },
+      { rel: '../etc/passwd' }, { rel: 'a/../../b' }, { rel: 'docs/..' }, { rel: '/etc/passwd' }, { rel: 'note di Rossi.md' }, { rel: 'x'.repeat(101) }, { rel: 'mario@x.md' }, { rel: 'C:\\a\\b' }, { rel: 'C:/a' },
+      { counts: { 'con spazi': 1 } }, { counts: { 'mario@example': 1 } }, { counts: { ['k'.repeat(129)]: 1 } }, { counts: { ok: 'x' } },
+      { modes: { drift: 'on' } }, { modes: { loop: 'shadow' } }, { names: ['con spazi'] }, { names: [HOSTILE_SECRET] },
+    ];
+    let tightRejected = true;
+    for (const bad of hostile) {
+      for (const call of [() => tc.put({ ...tgood, _id: 't2', ...bad }), () => tc.append({ ...tgood, _id: 't3', ...bad }), () => tc.patch('t1', bad)]) {
+        if (!await throwsCode(call, 'undeclared-field')) { tightRejected = false; ok(false, `tipi stretti, 'reject': accettato ${JSON.stringify(bad).slice(0, 60)}`); }
+      }
+    }
+    await ts.flush();
+    ok(tightRejected && await tc.count({}) === 1 && JSON.stringify(await tc.get('t1')) === JSON.stringify(tgood), `tipi stretti, 'reject': spazi, @, e-mail, troppo lunghi, "..", percorsi assoluti, 17 cifre, maiuscole, valori fuori elenco e chiavi sbagliate sono errori (${hostile.length} casi in put, append e patch)`);
+    const tseen = [];
+    const tl = await fresh({ guard: 'drop', onGuard: m => tseen.push(m) });
+    await tl.declare('tt', { fields: TIGHT });
+    const tlc = await tl.collection('tt');
+    let tightDropped = true;
+    for (const [i, bad] of hostile.entries()) {
+      const got = await tlc.put({ ...tgood, _id: 'd' + i, nothing: undefined, ...bad });
+      const [field] = Object.keys(bad);
+      const kept = got[field];
+      // un valore sbagliato se ne va; in una mappa o in un elenco se ne va solo la voce sbagliata
+      const fine = isPlainObj(bad[field]) ? JSON.stringify(kept) === '{}' : Array.isArray(bad[field]) ? JSON.stringify(kept) === '[]' : kept === undefined;
+      const rest = Object.keys(TIGHT).filter(k => k !== field).every(k => JSON.stringify(got[k]) === JSON.stringify(tgood[k]));
+      if (!fine || !rest) { tightDropped = false; ok(false, `tipi stretti, 'drop': ${JSON.stringify(bad).slice(0, 60)} → ${JSON.stringify(got).slice(0, 120)}`); }
+    }
+    const said = tseen.join('\n');
+    ok(tightDropped && !said.includes(HOSTILE_SECRET) && !said.includes('mario@example') && !said.includes('con spazi') && !said.includes('Rossi') && tseen.includes('tt.counts.*: chiave, non salvato') && tseen.includes('tt.modes.*: chiave, non salvato') && tseen.includes('tt.mode: valore, non salvato') && tseen.includes('tt.who: forma, non salvato'),
+      'tipi stretti, \'drop\': si scarta solo il valore (o la voce) sbagliato, il resto si salva; il registro dice il campo e il motivo (forma, valore, chiave), mai il valore né la chiave');
+    ok(await throwsCode(() => tl.declare('x', { fields: { a: 'enum:' } }), 'invalid-argument') && await throwsCode(() => tl.declare('x', { fields: { a: 'enum:a b|c' } }), 'invalid-argument') && await throwsCode(() => tl.declare('x', { fields: { a: 'enum:a||b' } }), 'invalid-argument') &&
+      await throwsCode(() => tl.declare('x', { fields: { a: { '*key': 'name' } } }), 'invalid-argument') && await throwsCode(() => tl.declare('x', { fields: { a: { '*': 'number', '*key': 'number' } } }), 'invalid-argument') &&
+      await throwsCode(() => tl.declare('x', { fields: { a: { '*': 'number', '*key': 'name', b: 'number' } } }), 'invalid-argument') && await throwsCode(() => tl.declare('x', { fields: { '*key': 'name' } }), 'invalid-argument') &&
+      await throwsCode(() => tl.declare('x', { fields: { a: { '*': 'number', '*key': 'enum:a b' } } }), 'invalid-argument') && (await tl.declare('x', { fields: { a: { '*': 'number', '*key': 'enum:a|b' } } })) === undefined,
+      'tipi stretti: dichiarazioni non valide (elenco vuoto o con valori che non sono nomi, chiave di tipo non ammesso, "*key" senza "*" o mescolato ad altri campi) sono errori');
+
     const must = await fresh({ requireFields: true });
     ok(await throwsCode(() => must.declare('x', {}), 'invalid-argument') && (await must.declare('x', { fields: { a: 'number' } })) === undefined && (await must.info()).collections[0].guarded === true, 'con requireFields ogni collezione deve dichiarare i suoi campi');
 

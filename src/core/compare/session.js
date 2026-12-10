@@ -15,7 +15,8 @@
 //   secret:   il segreto dell'installazione per gli hash (obbligatorio);
 //   platypus: quello che Platypus sa della sessione perché l'ha vista, o null (sessione mai vista): {
 //               session: il documento di `sessions`, feedback: { <funzione>: modo }, guard: 'off'|'on'|'auto',
-//               risks: [documenti di `risks`], subscription: true se si paga un abbonamento (il costo è allora teorico, non pagato) }
+//               risks: [documenti di `risks`], subscription: true se si paga un abbonamento (il costo è allora teorico, non pagato),
+//               live: false se feedback e guardia sono letti dopo la fine (le modalità di adesso, non quelle di allora) }
 //   now:      l'orologio
 //   own:      il sessionId del file (il suo nome); resumed: true se la sessione è ripresa (le righe copiate non arrivano)
 // }

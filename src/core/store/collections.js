@@ -13,12 +13,14 @@
 //   daily        le statistiche per giorno e per settimana (lo stats.json di prima)            per sempre (sono piccole)
 //   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
 //   ledger       il registro di una sessione (2.20): chi ha approvato che cosa, in ordine       365 giorni
+//   fingerprints l'impronta di ogni sessione (2.21): numeri, flag, nomi e hash per livello      365 giorni
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
 // commit), e passa dal filtro dei segreti. 'note' è solo per le frasi che Platypus stesso ha scritto a un agente.
 
 const { fail, isPlain } = require('./common');
+const fingerprint = require('../compare/store');
 
 const DAY = 86400000;
 const NUM = { '*': 'number' };
@@ -152,6 +154,15 @@ const COLLECTIONS = {
       kinds: ['string'],
     },
     indexes: [['project', 't'], ['session', 't']],
+    retention: { days: 365 },
+  },
+  fingerprints: {
+    // _id: l'id della sessione; t: il suo inizio. L'impronta della sessione (2.21, K2 di docs/plans/2.21-session-comparison.md):
+    // i cinque livelli (prompt, context, harness, loop, outcomes) con le caratteristiche del catalogo, gli hash
+    // dell'harness, la versione degli estrattori. I campi, uno per uno, sono in compare/store.js (FIELDS), con i soli tipi
+    // stretti: number, boolean, name, hash, relpath, enum. Le mappe con chiavi libere sono elenchi di coppie { k, v }
+    fields: fingerprint.FIELDS,
+    indexes: [['project', 't']],
     retention: { days: 365 },
   },
   daily: {

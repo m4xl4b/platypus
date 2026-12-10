@@ -64,6 +64,7 @@ const { Demo } = require('./demo');
 const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
+const { FingerprintHistory } = require('./compare/history');
 const { Ledger, inputSha } = require('./ledger');
 const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
@@ -123,6 +124,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     try { parcelHistory.sweep(state); } catch {}
     try { ledger.sweep(state); } catch {}
     try { history.summarize(state, { counts: sessionCounts }); } catch {}
+    try { fingerprints.sweep(state); } catch {} // dopo il riassunto: l'impronta legge la sessione dallo storico
   }, 60000);
   summaryTimer.unref && summaryTimer.unref();
   const stats = new Stats(state, { store: history.store }); // nello storico, collezione daily
@@ -267,6 +269,18 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   });
   // il registro delle sessioni (2.20, P1): chi ha approvato che cosa, in ordine; anche i transcript del passato
   const ledger = new Ledger({ history, parcels, base: base || claudeDir(), log: msg => console.error('[platypus] ' + msg) });
+  // l'impronta di ogni sessione (2.21, K2): a fine sessione, a richiesta, e il passato poco alla volta. La chiave degli
+  // hash (compare-key, secret.js) si legge la prima volta che serve
+  let compareKey = null;
+  const fingerprints = new FingerprintHistory({
+    history, parcels,
+    secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
+    settings: () => state.settings,
+    guardOf: cwd => bottega.guardOf(cwd),
+    log: msg => console.error('[platypus] ' + msg),
+  });
+  // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise)
+  function fingerprintOf(sid, { compute = true } = {}) { return fingerprints.fingerprintOf(sid, { compute, state }); }
   // il report di una sessione (2.20, P5): costruito a richiesta, dal transcript o dal registro; Cowork resta fuori
   function sessionReportOf(sid, options = {}) {
     if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { error: 'session', status: 400 };
@@ -1274,6 +1288,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     state.stop();
     clearInterval(retentionTimer);
     try { history.summarize(state, { counts: sessionCounts, final: true }); } catch {}
+    try { history.flush(); fingerprints.stop(state); } catch {} // le impronte delle sessioni appena finite, piccole
     history.stop(); // per ultimo: statistiche, Libro e registro hanno appena salvato
     for (const c of clients) try { c.end(); } catch {}
     server.close();
@@ -1284,7 +1299,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
-  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder }); }
+  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder, fingerprints }); }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1306,7 +1321,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

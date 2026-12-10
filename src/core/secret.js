@@ -8,6 +8,8 @@
 //                connessione TLS di cui curl ha già controllato la chiave pubblica.
 //   hook-header  una riga "X-Platypus-Hook: <hook-key>", che curl legge da sé (-H @file): così la chiave non sta nel
 //                comando scritto in settings.json di Claude Code.
+//   compare-key  32 byte casuali, in esadecimale: la chiave HMAC degli hash delle impronte delle sessioni (2.21,
+//                compare/common.js). Serve solo a questa installazione: due hash si confrontano solo se vengono da qui.
 //   tls-key.pem  la chiave privata (P-256) del certificato che il motore presenta agli hook. Il certificato si rifà a
 //                ogni avvio, in memoria: per curl conta solo la chiave pubblica (--pinnedpubkey), che resta la stessa.
 //
@@ -24,7 +26,7 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 
-const TOKEN_FILE = 'token', HOOK_KEY_FILE = 'hook-key', HOOK_HEADER_FILE = 'hook-header', TLS_KEY_FILE = 'tls-key.pem';
+const TOKEN_FILE = 'token', COMPARE_KEY_FILE = 'compare-key', HOOK_KEY_FILE = 'hook-key', HOOK_HEADER_FILE = 'hook-header', TLS_KEY_FILE = 'tls-key.pem';
 const HOOK_HEADER = 'X-Platypus-Hook';
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -59,6 +61,10 @@ const randomHex = () => crypto.randomBytes(32).toString('hex');
 function readToken(dir) { return readHex(dir, TOKEN_FILE); }
 // Il gettone della cartella. Senza cartella scrivibile l'ufficio funziona, chi sta in un altro processo no.
 function loadToken(dir) { return firstWins(dir, TOKEN_FILE, readToken, randomHex); }
+
+// La chiave degli hash delle impronte (2.21, K2): come il gettone, la prima che arriva vale per sempre. Mai nei
+// registri, mai alla pagina
+function loadCompareKey(dir) { return firstWins(dir, COMPARE_KEY_FILE, d => readHex(d, COMPARE_KEY_FILE), randomHex); }
 
 function hmac(token, text) { return crypto.createHmac('sha256', Buffer.from(token, 'hex')).update(String(text)).digest('hex'); }
 
@@ -190,4 +196,4 @@ function postHook(port, p, body, dir, { timeout = 15000 } = {}) {
   });
 }
 
-module.exports = { loadToken, readToken, hmac, sameHex, openSession, hookInfo, tlsOptions, pinOf, postHook, TOKEN_FILE, HOOK_HEADER };
+module.exports = { loadToken, readToken, loadCompareKey, COMPARE_KEY_FILE, hmac, sameHex, openSession, hookInfo, tlsOptions, pinOf, postHook, TOKEN_FILE, HOOK_HEADER };

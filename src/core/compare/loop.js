@@ -277,4 +277,4 @@ function create(ctx) {
   return { line, end };
 }
 
-module.exports = { LAYER, IDS, create, roleOf, checkKind, boxes };
+module.exports = { LAYER, IDS, create, roleOf, checkKind, boxes, ROLES };

@@ -203,8 +203,9 @@ class History {
   // stesso giorno): bottega/<chiave>.json, feedback/<chiave>[.1].jsonl e le sue voci in stats.json. Chi chiede conferma lo dice.
   // embedder: la cache dei vettori del significato (embed/). Tiene solo hash e vettori, non divisi per progetto: si svuota
   // tutta (SEC-DATA-5). Svuotarla aspetta le scritture in corso: chi risponde dopo aspetta this.forgetting.
-  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null } = {}) {
+  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null, fingerprints = null } = {}) {
     if (typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key)) return null;
+    this.forgetGen = (this.forgetGen || 0) + 1; // chi calcola qualcosa in un thread a parte non lo salva più (CMP-PRIV-17)
     const keys = this.keys.allKeys(key);
     const k = new Set(keys);
     const sessions = new Set(), names = new Set();
@@ -220,12 +221,14 @@ class History {
     if (bottega) for (const b of bottega.books.values()) if (k.has(b.key) && b.name) names.add(b.name);
     // prima quello che è in memoria, poi lo storico: nessun salvataggio deve riportarlo indietro
     const removed = { books: bottega ? bottega.forgetBooks(keys) : 0, stats: stats ? stats.forget({ sessions, names }) : 0, documents: 0, sessions: sessions.size };
-    for (const [id, x] of this.pending) if (k.has(x.doc.project) || (x.coll === 'sessions' && sessions.has(x.doc._id))) this.pending.delete(id);
+    for (const [id, x] of this.pending) if (k.has(x.doc.project) || ((x.coll === 'sessions' || x.coll === 'fingerprints') && sessions.has(x.doc._id))) this.pending.delete(id);
     for (const id of sessions) { this.summaries.delete(id); this.parcelStats.delete(id); }
+    if (fingerprints) { try { fingerprints.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // le impronte in attesa (CMP-STORE-8)
     this.flush();
     for (const kk of keys) removed.documents += this.store.forgetProject(kk);
-    // i riassunti delle sessioni con la chiave della cartella (scritti prima che git rispondesse) e i passi senza progetto
-    try { this.store.transaction(() => { for (const id of sessions) if (this.store.collection('sessions').delete(id)) removed.documents++; removed.documents += this.store.collection('steps').deleteMany({ session: { $in: [...sessions] } }); }); } catch {}
+    // i riassunti e le impronte delle sessioni con la chiave della cartella (scritti prima che git rispondesse) e i passi
+    // senza progetto
+    try { this.store.transaction(() => { for (const id of sessions) for (const c of ['sessions', 'fingerprints']) if (this.store.collection(c).delete(id)) removed.documents++; removed.documents += this.store.collection('steps').deleteMany({ session: { $in: [...sessions] } }); }); } catch {}
     this.keys.forget(keys);
     try { removed.size = this.store.compact(); } catch (e) { this.log('store: ' + e.message); }
     removed.backups = this.deleteBackups();

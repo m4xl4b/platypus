@@ -207,6 +207,15 @@ function run(ok) {
     const mem = fh.context.C2.value && (fh.context.C2.value.files || fh.context.C2.value)[0];
     ok(mem && mem.path === null && mem.role === 'project' && /^[0-9a-f]{16}$/.test(mem.pathHash), `impronta: quel file di memoria resta come ruolo e hash del percorso (${j(mem)})`);
     ok(j(Object.keys(fh.harness.H1.value.models)) === j(['lead:other']) && fh.harness.H8.value.entrypoint === 'other' && !('version' in fh.harness.H8.value), 'impronta: modello sconosciuto other, punto d\'ingresso other, versione strana scartata');
+    // le varianti di un modello conosciuto (CMP-STORE-1): "[1m]" e la data di Vertex non sono nomi, ma il modello sì
+    const call = (i, model) => ({ type: 'assistant', uuid: 'v' + i, timestamp: '2026-12-10T10:01:0' + i + 'Z', sessionId: 's1', message: { id: 'mv' + i, model, role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'x' }], usage: { input_tokens: 1, output_tokens: 1 } } });
+    fs.appendFileSync(main2, [call(1, 'claude-opus-5-5[1m]'), call(2, 'claude-sonnet-4-5@20250929')].map(l => JSON.stringify(l)).join('\n') + '\n');
+    const fv = F.fingerprint(S.filesOf(main2, { cwd: proj }), { secret: SECRET });
+    ok(j(Object.keys(fv.harness.H1.value.models).sort()) === j(['lead:claude-opus-5-5-1m', 'lead:claude-sonnet-4-5', 'lead:other']), `impronta: un modello con [1m] o con la data di Vertex resta, come nome (CMP-STORE-1, ${j(fv.harness.H1.value.models)})`);
+    // H7: le modalità lette a sessione finita sono quelle di adesso, quindi stimate
+    const H = require(path.join(ROOT, 'src', 'core', 'compare', 'harness'));
+    const h7 = live => S.runOne(H, S.filesOf(main2, { cwd: proj }), { secret: SECRET, platypus: { feedback: {}, guard: 'on', live } }).H7.label;
+    ok(h7(true) === 'measured' && h7(false) === 'estimated' && h7(undefined) === 'measured', 'impronta: H7 misurata in ufficio, stimata se letta dopo la fine');
   } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
 
   // privacy su tutte le fixture: nessuna stringa con spazi o @, nessuna più lunga di 200 caratteri

@@ -45,7 +45,14 @@ const SHELLS = new Set(['Bash', 'PowerShell']);
 const ENTRYPOINTS = ['cli', 'claude-desktop', 'claude-vscode', 'claude-jetbrains', 'sdk-ts', 'sdk-py', 'sdk-cli', 'local-agent', 'remote', 'github-action', 'mcp'];
 const VERSION_RE = /^\d{1,4}(\.\d{1,6}){1,3}$/;
 // un modello si tiene se è di una famiglia conosciuta (models.info), altrimenti other (CMP-PRIV-11)
-const modelName = m => (models.info(m).known ? m : 'other');
+// Le varianti di un modello conosciuto si riducono al suo id: "[1m]" diventa "-1m", la data di Vertex ("@20250929") si
+// toglie; se non resta un nome, other (CMP-STORE-1)
+function modelName(m) {
+  const i = models.info(m);
+  if (!i.known) return 'other';
+  const base = String(m).replace(/\[1m\]$/i, '').replace(/@[^@]*$/, '') + (i.ctx1m ? '-1m' : '');
+  return isName(base) ? base : 'other';
+}
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
 
 // ---------------------------------------------------------------- piccoli aiuti
@@ -229,7 +236,7 @@ function create(ctx) {
       const msg = o.message;
       const who = agentOf(at);
       const id = typeof msg.id === 'string' ? msg.id : null;
-      const model = typeof msg.model === 'string' && isName(msg.model) && !/synthetic/.test(msg.model) ? modelName(msg.model) : null;
+      const model = typeof msg.model === 'string' && msg.model && msg.model.length <= 120 && !/synthetic/.test(msg.model) ? modelName(msg.model) : null;
       if (model && (!id || !seenMsg.has(id))) { if (id) seenMsg.add(id); bump(calls, who + ':' + model); }
       const e = typeof o.effort === 'string' ? o.effort : isRecord(o.effort) && typeof o.effort.level === 'string' ? o.effort.level : null;
       if (e && EFFORTS.has(e)) efforts.set(who, e);
@@ -378,7 +385,8 @@ function create(ctx) {
         }
         const v = { feedback: sorted(fb) };
         if (typeof p.guard === 'string') v.guard = closed(p.guard, GUARD_MODES);
-        out.H7 = feat(v, M);
+        // le modalità lette a sessione finita sono quelle di adesso, non per forza quelle di allora (live false: stimate)
+        out.H7 = feat(v, p.live === false ? E : M);
       }
     }
 
@@ -424,4 +432,5 @@ function create(ctx) {
   return { line, end };
 }
 
-module.exports = { LAYER, IDS, create };
+// gli elenchi chiusi servono anche allo store (compare/store.js), che dichiara i valori ammessi
+module.exports = { LAYER, IDS, create, EFFORTS: [...EFFORTS], PERM_MODES, HOOK_EVENTS, SOURCES, REASONS, CLASSES, ENTRYPOINTS };
