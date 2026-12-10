@@ -74,8 +74,9 @@ async function trimForSize(store, limit) {
 }
 
 // Applica conservazione e limite. bottega: il Libro del motore (le lezioni che ha in memoria vanno tolte anche lì,
-// altrimenti il prossimo salvataggio le riporterebbe). Restituisce quello che ha fatto.
-async function runRetention({ store, bottega = null, settings = {}, now = Date.now() } = {}) {
+// altrimenti il prossimo salvataggio le riporterebbe). kinds: i tipi di lavoro (2.21, compare/kinds.js): le loro
+// sessioni scadono come le sessioni, i tipi rimasti vuoti se ne vanno con il nome. Restituisce quello che ha fatto.
+async function runRetention({ store, bottega = null, kinds = null, settings = {}, now = Date.now() } = {}) {
   if (!store || store.closed) return null;
   if (store.fallback) return null; // in memoria non c'è niente da tenere a bada
   const overrides = retentionFromSettings(settings);
@@ -101,8 +102,14 @@ async function runRetention({ store, bottega = null, settings = {}, now = Date.n
     }
     removed[name] = await deleteOld(store, name, { t: { $lt: cutoff } });
   }
+  let kindSessions;
+  if (kinds) {
+    const r = retentionOf('sessions', overrides);
+    try { const k = kinds.prune({ cutoff: r && r.days ? now - r.days * DAY : null }); removed.kinds = k.kinds; kindSessions = k.sessions; } catch {}
+  }
   const size = await trimForSize(store, maxBytes(settings));
   const result = { at: now, removed, trimmedForSize: size.removed, usedBytes: size.usedBytes, limitBytes: maxBytes(settings) };
+  if (kindSessions !== undefined) result.kindSessions = kindSessions; // le sessioni scadute tolte dai tipi (non sono documenti)
   try { store.setMeta('retentionLast', JSON.stringify(result)); } catch {}
   return result;
 }

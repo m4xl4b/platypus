@@ -464,8 +464,8 @@ async function collectionsTests(ok) {
   const { COLLECTIONS, NAMES, declareCollections, defaultRetention } = require(path.join(ROOT, 'src', 'core', 'store', 'collections'));
   const { ProjectKeys } = require(path.join(ROOT, 'src', 'core', 'store', 'project-key'));
   const code = fn => { try { fn(); } catch (e) { return e.code; } return null; };
-  ok(NAMES.join() === 'projects,lessons,steps,sessions,feedback,experiments,risks,parcels,ledger,fingerprints,daily' && JSON.stringify(defaultRetention()) === '{"projects":0,"lessons":180,"steps":90,"sessions":365,"feedback":365,"experiments":365,"risks":365,"parcels":180,"ledger":365,"fingerprints":365,"daily":0}',
-    'le undici collezioni, con la conservazione di partenza: passi 90 giorni, sessioni, feedback, azioni rischiose, registro e impronte 365, lezioni e pacchi 180, progetti e statistiche per sempre');
+  ok(NAMES.join() === 'projects,lessons,steps,sessions,feedback,experiments,risks,parcels,ledger,fingerprints,kinds,daily' && JSON.stringify(defaultRetention()) === '{"projects":0,"lessons":180,"steps":90,"sessions":365,"feedback":365,"experiments":365,"risks":365,"parcels":180,"ledger":365,"fingerprints":365,"kinds":0,"daily":0}',
+    'le dodici collezioni, con la conservazione di partenza: passi 90 giorni, sessioni, feedback, azioni rischiose, registro e impronte 365, lezioni e pacchi 180, progetti e statistiche per sempre; i tipi di lavoro seguono le loro sessioni (compare/kinds.js)');
   const P = '0123456789abcdef', T = 1763500000000;
   // un documento per collezione, con la forma che i dati hanno oggi nel motore
   const samples = {
@@ -485,6 +485,8 @@ async function collectionsTests(ok) {
       harness: { H1: { value: { models: [{ k: 'lead:claude-3.5-sonnet', v: 3 }], effort: [{ k: 'lead', v: 'high' }] }, label: 'measured' }, H7: { value: { feedback: { loop: 'on' }, guard: 'auto' }, label: 'measured' } },
       outcomes: { O3: { value: { wallMs: 1000, activeMs: 600000 }, label: 'derived', labels: { wallMs: 'derived', activeMs: 'derived' }, missing: { costUSD: 'no-source' } } },
       harnessHash: { hash: '0123456789abcdef', elements: { H1: 'fedcba9876543210' } }, errors: [{ k: 'loop', v: 'TypeError' }] },
+    // i tipi di lavoro (2.21, K3): id, versione, sessioni, regole come hash; mai un nome
+    kinds: { _id: 'abcdef0123456789', project: P, t: T, rev: 2, changedAt: T + 9, mergedInto: null, members: [{ s: 'sess-0001', t: T, p: P }], rules: [{ project: P, p9: 'fedcba9876543210' }], formerRules: [], projects: [P] },
     daily: { _id: 'day:2026-11-19', t: T, kind: 'day', day: '2026-11-19', alerts: 2,
       projects: { platypus: { cost: 1.5, tokens: 300000, completed: 4, commits: 2, prs: 1, tests: 3, sessions: ['sess-0001'], wing: 'code' } },
       releases: [{ t: T, kind: 'commit', text: 'S6: add the privacy guard of the store', url: 'https://github.com/m4xl4b/platypus/pull/18', agent: 'Claude', project: 'platypus' }] },
@@ -524,7 +526,7 @@ async function collectionsTests(ok) {
       store.collection('steps').append({ project: other.key, t: T, session: 's9', action: 'read', tool: 'Read', target: 'README.md', outcome: 'ok' });
       store.flush();
       const before = store.collection('steps').count({});
-      ok(store.collection('projects').get(other.key).remote === 'github.com/m4xl4b/altro' && store.forgetProject(P) === 9 && store.collection('projects').get(P) === null && store.collection('fingerprints').count({}) === 0 && store.collection('steps').count({ project: P }) === 0 &&
+      ok(store.collection('projects').get(other.key).remote === 'github.com/m4xl4b/altro' && store.forgetProject(P) === 10 && store.collection('projects').get(P) === null && store.collection('fingerprints').count({}) === 0 && store.collection('steps').count({ project: P }) === 0 &&
         store.collection('steps').count({}) === before - 2 && store.collection('projects').get(other.key) !== null && store.collection('daily').count({}) === 4,
         `${backend}: la collezione projects accetta quello che scrive la chiave del progetto; "dimentica" toglie il progetto dalle collezioni che hanno la sua chiave`);
       store.close();
@@ -1052,13 +1054,13 @@ async function forgetTests(ok) {
     const ex = h.exportAll(out);
     const files = fs.readdirSync(out).sort();
     const lines = f => fs.readFileSync(path.join(out, f), 'utf8').split('\n').filter(Boolean).length;
-    ok(ex.dir === out && files.join() === 'daily.jsonl,experiments.jsonl,feedback.jsonl,fingerprints.jsonl,ledger.jsonl,lessons.jsonl,parcels.jsonl,projects.jsonl,risks.jsonl,sessions.jsonl,steps.jsonl' && ex.files.every(f => lines(f.file) === f.count && f.count === h.store.collection(f.collection).count({})),
+    ok(ex.dir === out && files.join() === 'daily.jsonl,experiments.jsonl,feedback.jsonl,fingerprints.jsonl,kinds.jsonl,ledger.jsonl,lessons.jsonl,parcels.jsonl,projects.jsonl,risks.jsonl,sessions.jsonl,steps.jsonl' && ex.files.every(f => lines(f.file) === f.count && f.count === h.store.collection(f.collection).count({})),
       'esporta: un file JSONL per collezione, con tutti i documenti');
     const home = path.join(tmp, 'casa'), prev = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     process.env.HOME = home; process.env.USERPROFILE = home;
     try {
       const d1 = h.exportAll(), d2 = h.exportAll();
-      ok(path.dirname(d1.dir) === path.join(home, 'Downloads') && /^platypus-export-\d{8}-\d{4}$/.test(path.basename(d1.dir)) && d2.dir === d1.dir + '-2' && fs.readdirSync(d2.dir).length === 11, 'esporta: di base in Scaricati/platypus-export-<data>, senza mai sovrascrivere un\'esportazione di prima');
+      ok(path.dirname(d1.dir) === path.join(home, 'Downloads') && /^platypus-export-\d{8}-\d{4}$/.test(path.basename(d1.dir)) && d2.dir === d1.dir + '-2' && fs.readdirSync(d2.dir).length === 12, 'esporta: di base in Scaricati/platypus-export-<data>, senza mai sovrascrivere un\'esportazione di prima');
     } finally { for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
   } finally {
     if (h) { try { h.stop(); } catch {} }

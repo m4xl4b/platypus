@@ -203,7 +203,9 @@ class History {
   // stesso giorno): bottega/<chiave>.json, feedback/<chiave>[.1].jsonl e le sue voci in stats.json. Chi chiede conferma lo dice.
   // embedder: la cache dei vettori del significato (embed/). Tiene solo hash e vettori, non divisi per progetto: si svuota
   // tutta (SEC-DATA-5). Svuotarla aspetta le scritture in corso: chi risponde dopo aspetta this.forgetting.
-  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null, fingerprints = null } = {}) {
+  // kinds: i tipi di lavoro (2.21, compare/kinds.js): le sessioni e le regole del progetto escono da ogni tipo, i tipi
+  // rimasti vuoti se ne vanno con il loro nome (che sta nelle opzioni)
+  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null, fingerprints = null, kinds = null } = {}) {
     if (typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key)) return null;
     this.forgetGen = (this.forgetGen || 0) + 1; // chi calcola qualcosa in un thread a parte non lo salva più (CMP-PRIV-17)
     const keys = this.keys.allKeys(key);
@@ -224,6 +226,7 @@ class History {
     for (const [id, x] of this.pending) if (k.has(x.doc.project) || ((x.coll === 'sessions' || x.coll === 'fingerprints') && sessions.has(x.doc._id))) this.pending.delete(id);
     for (const id of sessions) { this.summaries.delete(id); this.parcelStats.delete(id); }
     if (fingerprints) { try { fingerprints.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // le impronte in attesa (CMP-STORE-8)
+    if (kinds) { try { removed.kinds = kinds.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // prima di forgetProject dello store: i nomi dei tipi che se ne vanno
     this.flush();
     for (const kk of keys) removed.documents += this.store.forgetProject(kk);
     // i riassunti e le impronte delle sessioni con la chiave della cartella (scritti prima che git rispondesse) e i passi

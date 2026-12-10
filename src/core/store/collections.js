@@ -14,6 +14,7 @@
 //   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
 //   ledger       il registro di una sessione (2.20): chi ha approvato che cosa, in ordine       365 giorni
 //   fingerprints l'impronta di ogni sessione (2.21): numeri, flag, nomi e hash per livello      365 giorni
+//   kinds        i tipi di lavoro (2.21): id, versione, sessioni, regole come hash; mai i nomi   come le sessioni (sotto)
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -21,6 +22,7 @@
 
 const { fail, isPlain } = require('./common');
 const fingerprint = require('../compare/store');
+const kinds = require('../compare/kinds');
 
 const DAY = 86400000;
 const NUM = { '*': 'number' };
@@ -164,6 +166,17 @@ const COLLECTIONS = {
     fields: fingerprint.FIELDS,
     indexes: [['project', 't']],
     retention: { days: 365 },
+  },
+  kinds: {
+    // _id: l'id del tipo (16 cifre esadecimali); t: quando è nato. I tipi di lavoro (2.21, K3): chi sta in quale tipo,
+    // le regole automatiche (progetto, prima richiesta) come hash, la versione dei gruppi. I nomi scritti da Max non
+    // stanno qui: sono nelle opzioni (decisione 6). I campi sono in compare/kinds.js (FIELDS). project: solo se il tipo
+    // tocca un progetto solo; "Dimentica" passa comunque da compare/kinds.js, che guarda anche `projects`
+    fields: kinds.FIELDS,
+    indexes: [],
+    // nessuna conservazione per data del tipo: le sue sessioni scadono come le sessioni, e un tipo vuoto se ne va
+    // (compare/kinds.js prune, chiamato da retention.js)
+    retention: null,
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

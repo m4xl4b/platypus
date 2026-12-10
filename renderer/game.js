@@ -377,7 +377,9 @@ function renderArchive() {
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
-  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>`, false) +
+  // TIPI DI LAVORO (2.21, K3): i gruppi entro cui si confrontano le sessioni (kinds.js)
+  const kindsBtn = window.openKinds ? `<button type="button" class="rl" data-do="kinds" title="${esc(tr('I tipi di lavoro: le sessioni si confrontano solo dentro lo stesso tipo'))}">${tr('TIPI DI LAVORO')}</button>` : '';
+  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>` + kindsBtn, false) +
     (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
     list.map(x => {
       const kind = x.kind || 'unknown';
@@ -392,6 +394,7 @@ function renderArchive() {
         (kind !== 'cowork' && x.id ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
+  { const kb = el.querySelector('.phead [data-do=kinds]'); if (kb) kb.onclick = () => openKinds(); }
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
     row.querySelector('[data-do=replay]').onclick = async () => {
@@ -3753,7 +3756,7 @@ function frame(t) {
   // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
   // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
   const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
-  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || side;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || !!(window.kindsOpen && kindsOpen()) || side;
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
@@ -4215,7 +4218,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
-  const over = window.sessionReportOpen && sessionReportOpen() ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  const over = (window.sessionReportOpen && sessionReportOpen()) || (window.kindsOpen && kindsOpen()) ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
   // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
@@ -4252,6 +4255,7 @@ window.addEventListener('keydown', e => {
     if (viewSid === 'relax' && $('#help').hidden && $('#settings').hidden && $('#search').hidden && !(window.worldMapOpen && worldMapOpen())) goTo(null);
     // il report della sessione sta sopra a tutto: Esc chiude prima lui
     if (window.sessionReportOpen && sessionReportOpen()) { closeSessionReport(); return; }
+    if (window.kindsOpen && kindsOpen()) { closeKinds(); return; } // i tipi di lavoro (2.21, K3), sopra all'archivio
     if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); $('#help').hidden = true; $('#roomlist').hidden = true; { const sb = $('#settings'); if (!sb.hidden) { if (sb._tryClose) sb._tryClose(); else sb.hidden = true; } } roomListKey = null;
   }
 });

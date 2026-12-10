@@ -36,6 +36,8 @@
 //   POST /api/session        {nonce, proof}  una sessione per chi conosce il gettone dell'installazione (secret.js)
 //                            {ticket}  oppure per chi porta un biglietto: vale una volta, per 30 secondi
 //   POST /api/ticket         un biglietto da mettere nell'indirizzo che si dà al sistema per aprire il browser
+//   GET  /api/kinds          i tipi di lavoro (2.21, K3): chi sta in quale tipo, i nomi dati da Max; mai un risultato
+//   POST /api/kinds          {op: create|assign|unassign|rename|merge|split, kind, kinds, sessions, name}
 // Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
@@ -65,6 +67,7 @@ const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
 const { FingerprintHistory } = require('./compare/history');
+const { Kinds, cleanNames: cleanKindNames } = require('./compare/kinds');
 const { Ledger, inputSha } = require('./ledger');
 const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
@@ -97,6 +100,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'renderer');
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
+const KINDS_BODY = 64 * 1024; // il corpo di POST /api/kinds: 200 sessioni e un nome ci stanno larghi
 function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
 function loadSettings(p) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(p, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } }
 function saveSettings(p, s) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2)); } catch {} }
@@ -112,6 +116,10 @@ function demoParcelSubs(s, max = 12) {
 
 function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPath = defaultSettingsPath(), secretDir = path.dirname(settingsPath), fetch: fetchImpl, osLocale } = {}) {
   const initialSettings = loadSettings(settingsPath);
+  // i nomi dei tipi di lavoro (2.21, K3, decisione 6): nelle opzioni ma fuori dallo stato, che va alla pagina a ogni
+  // aggiornamento; li tiene compare/kinds.js e li dà solo GET /api/kinds
+  const kindNames = cleanKindNames(initialSettings.kindNames);
+  delete initialSettings.kindNames;
   i18n.setLang(i18n.resolveLang(initialSettings.lang, osLocale));
   const state = new OfficeState({ settings: initialSettings });
   // lo storico (store): accanto alle opzioni, in platypus.db. Se non si apre si va avanti in memoria e l'ufficio lo dice
@@ -277,6 +285,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
     settings: () => state.settings,
     guardOf: cwd => bottega.guardOf(cwd),
+    log: msg => console.error('[platypus] ' + msg),
+  });
+  // i tipi di lavoro (2.21, K3): un tipo per sessione; i nomi stanno nelle opzioni, con le altre
+  const kinds = new Kinds({
+    history,
+    secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
+    names: kindNames,
+    saveNames: names => saveSettings(settingsPath, { ...state.settings, kindNames: names }),
     log: msg => console.error('[platypus] ' + msg),
   });
   // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise)
@@ -834,7 +850,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       case '/api/settings': {
         const before = { city: state.settings.weatherCity, dirs: state.settings.coworkDirs, lang: state.settings.lang };
         const s = state.setSettings(j);
-        saveSettings(settingsPath, s);
+        saveSettings(settingsPath, { ...s, kindNames: kinds.names() }); // i nomi dei tipi di lavoro restano nel file
         embedder.configure(s);
         if (before.lang !== s.lang) {
           i18n.setLang(i18n.resolveLang(s.lang, osLocale));
@@ -887,6 +903,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (j.sid && state.sessions.get(j.sid)) cwd = state.sessions.get(j.sid).cwd;
         else if (j.key) { const info = listArchive({ base, limit: 300 }).find(x => x.key === j.key); cwd = info ? info.cwd : ''; }
         return json(res, 200, osint.openFolder(cwd));
+      }
+      // i tipi di lavoro (2.21, K3): ogni ingresso si controlla in compare/kinds.js; la risposta porta il listato nuovo
+      case '/api/kinds': {
+        if (body.length > KINDS_BODY) return json(res, 413, { ok: false, reason: 'size' });
+        try { history.flush(); } catch {}
+        const r = kinds.apply(j);
+        if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
+        return json(res, 200, { ...kinds.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
       }
       default:
         res.writeHead(404); return res.end();
@@ -1182,6 +1206,9 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       } catch { r.trend = null; }
       return json(res, 200, r);
     }
+    if (url.pathname === '/api/kinds') {
+      try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
+    }
     if (url.pathname === '/api/archive') {
       try { return json(res, 200, listArchive({ base, liveIds: liveIds() })); } catch (e) { return json(res, 500, { error: e.message }); }
     }
@@ -1231,7 +1258,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   function retention() {
     if (retentionRun) return retentionRun; // un giro alla volta
     bottega.save(); // quello che il Libro ha in memoria va nello storico prima di sfoltirlo
-    retentionRun = runRetention({ store: history.store, bottega, settings: state.settings })
+    retentionRun = runRetention({ store: history.store, bottega, kinds, settings: state.settings })
       .catch(e => { console.error('[platypus] store: conservazione non riuscita (' + (e && e.message || e) + ')'); return null; })
       .finally(() => { retentionRun = null; });
     return retentionRun;
@@ -1299,7 +1326,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
-  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder, fingerprints }); }
+  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds }); }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1321,7 +1348,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),
