@@ -154,7 +154,7 @@ class Kinds {
       const p9 = P.P9 && typeof P.P9.value === 'string' && ID_RE.test(P.P9.value) ? P.P9.value : null;
       const tokens = P.P2 && isRecord(P.P2.value) ? Number(P.P2.value.tokens) : NaN;
       const lang = P.P5 && typeof P.P5.value === 'string' ? P.P5.value : null;
-      return { sid: r._id, t: Number(r.t) || 0, project: typeof r.project === 'string' && ID_RE.test(r.project) ? this.canon(r.project) : null, p9, usable: r.v === V && !r.skipped && !r.old, fingerprint: true, lang, len: lenBucket(tokens) };
+      return { sid: r._id, t: Number(r.t) || 0, project: typeof r.project === 'string' && ID_RE.test(r.project) ? this.canon(r.project) : null, p9, usable: r.v === V && !r.skipped && !r.old, fingerprint: true, skipped: typeof r.skipped === 'string' ? r.skipped : null, old: !!r.old || r.v !== V, lang, len: lenBucket(tokens) };
     };
     const FPF = ['project', 't', 'v', 'skipped', 'old', 'prompt.P9.value', 'prompt.P2.value.tokens', 'prompt.P5.value'];
     let rows = [];
@@ -269,7 +269,7 @@ class Kinds {
     } catch { projectNames = {}; }
     const sessions = [...v.sessions.values()].sort((a, b) => b.t - a.t || (a.sid < b.sid ? -1 : 1)).map(s => {
       const e = v.entry.get(s.sid) || {};
-      const out = { sid: s.sid, t: s.t, project: s.project, kind: e.id || null, source: e.source || null, usable: s.usable, fingerprint: s.fingerprint, lang: s.lang, len: s.len };
+      const out = { sid: s.sid, t: s.t, project: s.project, kind: e.id || null, source: e.source || null, usable: s.usable, fingerprint: s.fingerprint, skipped: s.skipped || null, old: !!s.old, lang: s.lang, len: s.len };
       if (e.unplaced) { out.unplaced = true; out.near = e.near.slice(); }
       return out;
     });

@@ -156,6 +156,8 @@ class FingerprintHistory {
 
   // salva il documento (se si sa di che progetto è: senza, "Dimentica" non lo troverebbe)
   write(p, body) {
+    // calcolata a richiesta per una sessione che Platypus non conosce: si tiene in memoria, mai nello storico (CMP-COMPARE-1)
+    if (p.keep === false) { p.held = body; return false; }
     if (!p.project) return false;
     // nel frattempo qualcuno ha chiesto di dimenticare un progetto (un lavoro in coda o nel worker): non si salva niente;
     // se la sessione c'è ancora si rifà a un giro successivo (CMP-PRIV-17)
@@ -393,8 +395,11 @@ class FingerprintHistory {
     return out;
   }
 
-  // a richiesta (le viste di K4): { status, fingerprint }. status: stored | computed | old | skipped | missing | invalid.
-  // compute: false legge soltanto
+  // a richiesta (le viste di K4): { status, fingerprint, stored? }. status: stored | computed | old | skipped | missing | invalid.
+  // compute: false legge soltanto. Si salva solo l'impronta di una sessione che Platypus conosce: con il suo riassunto
+  // (`sessions`) o viva nell'ufficio. Le altre (archiviate mai viste, o di un progetto dimenticato) si calcolano in memoria
+  // e non si scrivono (stored: false), così un confronto non riporta niente nello storico dopo "Dimentica" (CMP-COMPARE-1).
+  // Le stesse regole del giro di recupero e della fine sessione, che lavorano solo su sessioni con riassunto o dell'ufficio
   async fingerprintOf(sid, { compute = true, state = null, now = this.clock() } = {}) {
     if (typeof sid !== 'string' || !SID_RE.test(sid)) return { status: 'invalid', fingerprint: null };
     const doc = this.docOf(sid);
@@ -407,18 +412,23 @@ class FingerprintHistory {
       return { status: 'old', fingerprint: CS.fromDoc({ ...doc, old: true }) };
     }
     const s = state && state.sessions && state.sessions.get(sid);
-    let project = null, t = 0, cwd = '';
-    try { const d = this.history.store.collection('sessions').get(sid); if (d) { project = d.project || null; t = d.t || 0; } } catch {}
-    if (s && s.cwd && !s.demo) { cwd = s.cwd; t = t || s.createdAt || 0; if (!project) { try { project = this.history.keys.keyNow(s.cwd); } catch {} } }
+    let project = null, t = 0, cwd = '', known = false;
+    try { const d = this.history.store.collection('sessions').get(sid); if (d) { known = true; project = d.project || null; t = d.t || 0; } } catch {}
+    const office = !!(s && s.cwd && !s.demo);
+    if (office) { cwd = s.cwd; t = t || s.createdAt || 0; if (!project) { try { project = this.history.keys.keyNow(s.cwd); } catch {} } }
+    const keep = known || office;
     const p = this.prepare(sid, files, { project, t, cwd, live: !!(s && s.cwd) });
+    if (!keep) p.keep = false;
     const fp = await this.compute(p, now);
-    try { this.history.flush(); } catch {}
+    if (keep) { try { this.history.flush(); } catch {} }
     if (!fp) {
+      if (!keep) return p.held && p.held.skipped ? { status: 'skipped', stored: false, t: p.t || 0, project: p.project, fingerprint: CS.fromDoc(p.held) } : { status: 'missing', fingerprint: null };
       const back = this.docOf(sid);
       return back && back.skipped ? { status: 'skipped', fingerprint: CS.fromDoc(back) } : { status: 'missing', fingerprint: null };
     }
     const { marker, ...rest } = fp; // il marcatore resta fuori anche qui (CMP-PRIV-13)
-    return { status: 'computed', fingerprint: rest };
+    // non salvata: l'istante e la chiave del progetto (un hash) vengono dal transcript, per l'ordine e "due progetti"
+    return keep ? { status: 'computed', stored: true, fingerprint: rest } : { status: 'computed', stored: false, t: p.t || 0, project: p.project, fingerprint: rest };
   }
 
   // alla chiusura del motore: le sessioni appena finite che stanno sul thread (poche), poi il worker si ferma

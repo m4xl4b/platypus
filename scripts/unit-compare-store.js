@@ -317,6 +317,10 @@ async function run(ok) {
     {
       const h = fakeHistory();
       h.store.collection('sessions').put({ _id: sid(5), project: P, t: T0 });
+      // sessioni che Platypus conosce (con il riassunto): a richiesta la loro impronta si salva (CMP-COMPARE-1). Il passato
+      // segnato finito, così i giri qui sotto non le calcolano per conto loro
+      for (const i of [2, 3, 4, 6, 7, 8, 9]) h.store.collection('sessions').put({ _id: sid(i), project: P, t: T0 });
+      h.store.setMeta(FH.META_BACKFILL, JSON.stringify({ v: F.VERSION, hi: T0 + 60 * MIN, lo: null, t: null, id: null, done: true }));
       // lo stesso giro di fine sessione, senza worker: il risultato da ritrovare (a richiesta H7 sarebbe stimata)
       const here = mk(h);
       here.sweep(stateOf([live(sid(5), { endedAt: T0, lastActivity: T0 })]));
@@ -438,6 +442,32 @@ module.exports = { fingerprint: (f, o) => { o.log('Mario Rossi testo segreto'); 
       const r3 = await mk(hb).fingerprintOf(sid(20));
       map.delete(sid(20));
       ok(r3.status === 'missing' && !hb.store.collection('fingerprints').get(sid(20)), 'file: un transcript sparito non dà un\'impronta vuota (CMP-STORE-7)');
+    }
+    {
+      // CMP-COMPARE-1: a richiesta si salva solo l'impronta di una sessione che Platypus conosce (riassunto o ufficio)
+      const h = new History({ dir: path.join(tmp, 'ondemand'), backend: 'memory', log: () => {} });
+      h.keys.keyNow = () => P;
+      const fps = () => h.store.collection('fingerprints').find({}).map(d => d._id).sort();
+      const fh = mk(h);
+      const never = await fh.fingerprintOf(sid(1));
+      const big = await mk(h, { maxBytes: 10 }).fingerprintOf(sid(2));
+      const w = await mk(h, { workerBytes: 1 }).fingerprintOf(sid(3));
+      h.flush();
+      ok(never.status === 'computed' && never.stored === false && never.fingerprint && never.fingerprint.prompt && never.t > 0 && never.project === P &&
+        big.status === 'skipped' && big.stored === false && big.fingerprint.skipped === 'too-big' && w.status === 'computed' && w.stored === false && j(fps()) === '[]',
+        `a richiesta: una sessione archiviata mai vista si calcola in memoria e non si salva, anche troppo grande o nel worker (CMP-COMPARE-1, ${j(fps())})`);
+      h.store.collection('sessions').put({ _id: sid(4), project: P, t: T0 });
+      const known = await fh.fingerprintOf(sid(4));
+      const office = await fh.fingerprintOf(sid(5), { state: stateOf([live(sid(5), { ended: false })]) });
+      h.flush();
+      ok(known.status === 'computed' && known.stored === true && office.status === 'computed' && office.stored === true && j(fps()) === j([sid(4), sid(5)]),
+        `a richiesta: con il riassunto o in ufficio l'impronta si salva (${j(fps())})`);
+      h.forgetProject(P, { fingerprints: fh });
+      const again = await fh.fingerprintOf(sid(4));
+      h.flush();
+      ok(again.status === 'computed' && again.stored === false && j(fps()) === '[]' && !h.store.collection('sessions').get(sid(4)),
+        `dimentica, poi un confronto: l'impronta si calcola in memoria e niente torna nello storico (CMP-COMPARE-1, ${j(fps())})`);
+      h.stop();
     }
 
     // 6. la chiave degli hash: creata una volta, poi la stessa; un file rovinato si rifà

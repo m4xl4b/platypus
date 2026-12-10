@@ -38,6 +38,8 @@
 //   POST /api/ticket         un biglietto da mettere nell'indirizzo che si dà al sistema per aprire il browser
 //   GET  /api/kinds          i tipi di lavoro (2.21, K3): chi sta in quale tipo, i nomi dati da Max; mai un risultato
 //   POST /api/kinds          {op: create|assign|unassign|rename|merge|split, kind, kinds, sessions, name}
+//   GET  /api/compare        {a, b, compute}  CONFRONTA due sessioni (2.21, K4): che cosa è cambiato per livello, gli esiti
+//                            affiancati, una frase prudente; le impronte che mancano si calcolano (compute=0: solo lettura)
 // Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
@@ -67,7 +69,8 @@ const { listArchive, findSessionFile, Replay } = require('./archive');
 const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
 const { FingerprintHistory } = require('./compare/history');
-const { Kinds, cleanNames: cleanKindNames } = require('./compare/kinds');
+const { Kinds, cleanNames: cleanKindNames, SID_RE: CMP_SID_RE } = require('./compare/kinds');
+const compareDiff = require('./compare/diff');
 const { Ledger, inputSha } = require('./ledger');
 const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
@@ -295,8 +298,62 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     saveNames: names => saveSettings(settingsPath, { ...state.settings, kindNames: names }),
     log: msg => console.error('[platypus] ' + msg),
   });
-  // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise)
-  function fingerprintOf(sid, { compute = true } = {}) { return fingerprints.fingerprintOf(sid, { compute, state }); }
+  // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise). Due
+  // richieste per la stessa sessione mentre si calcola aspettano lo stesso calcolo
+  const fpInflight = new Map();
+  function fingerprintOf(sid, { compute = true } = {}) {
+    if (!compute) return fingerprints.fingerprintOf(sid, { compute, state });
+    if (fpInflight.has(sid)) return fpInflight.get(sid);
+    const p = fingerprints.fingerprintOf(sid, { compute, state }).finally(() => fpInflight.delete(sid));
+    fpInflight.set(sid, p);
+    return p;
+  }
+  // CONFRONTA due sessioni (2.21, K4): GET /api/compare?a=&b=&compute=0|1. Gli errori sono codici, mai l'ingresso;
+  // in uscita solo quello che tengono le impronte (numeri, flag, nomi, etichette) e le parole di compare/diff.js
+  async function compareSessions(q) {
+    const ids = [q.get('a') || '', q.get('b') || ''];
+    if (!ids.every(s => CMP_SID_RE.test(s))) return { status: 400, body: { ok: false, reason: 'session' } };
+    if (ids[0] === ids[1]) return { status: 400, body: { ok: false, reason: 'same' } };
+    if (ids.some(s => { const live = state.sessions.get(s); return live && live.demo; })) return { status: 409, body: { ok: false, reason: 'demo' } };
+    const compute = q.get('compute') !== '0';
+    try { history.flush(); } catch {}
+    const got = await Promise.all(ids.map(s => fingerprintOf(s, { compute })));
+    const missing = got.findIndex(g => g.status === 'missing' || g.status === 'invalid');
+    if (compute && missing >= 0) return { status: 404, body: { ok: false, reason: 'missing', side: missing === 0 ? 'a' : 'b' } };
+    const fresh = got.some(g => g.status === 'computed');
+    const sides = ids.map((sid, i) => {
+      const g = got[i], fp = g.fingerprint;
+      let doc = null, projectName = null;
+      try { doc = history.store.collection('fingerprints').get(sid); } catch {}
+      // un'impronta non salvata (sessione che Platypus non conosce): l'istante e la chiave del progetto dal calcolo
+      let t = (doc && Number(doc.t)) || (g.stored === false && Number(g.t)) || 0;
+      if (!t) { try { const d = history.store.collection('sessions').get(sid); t = (d && Number(d.t)) || 0; } catch {} }
+      try { const p = doc && doc.project ? history.store.collection('projects').get(doc.project) : null; if (p && typeof p.name === 'string') projectName = p.name; } catch {}
+      let kind = { id: null, rev: 0, source: null };
+      try { const k = kinds.kindOf(sid, { fresh }); kind = { id: k.id || null, rev: k.rev || 0, source: k.source || null }; } catch {}
+      // stored false: calcolata in memoria, non nello storico (sessione che Platypus non conosce, CMP-COMPARE-1)
+      return { sid, status: g.status, stored: g.stored !== false, t, project: projectName, projectKey: (doc && typeof doc.project === 'string' && doc.project) || (g.stored === false && typeof g.project === 'string' && g.project) || null, version: fp ? fp.version : null, source: (fp && fp.source) || null, skipped: (fp && fp.skipped) || null, old: !!(fp && fp.old), kind, fp };
+    });
+    // A è la più vecchia: le due sessioni "differiscono", e A viene prima nel tempo
+    if (sides[0].t && sides[1].t && sides[1].t < sides[0].t) sides.reverse();
+    let why = null;
+    // compute=0: l'impronta non c'è, o è di una versione vecchia che il calcolo rifarebbe
+    if (sides.some(s => !s.fp || (!compute && s.status === 'old'))) why = 'pending';
+    else if (sides.some(s => s.skipped || !s.fp.prompt)) why = 'skipped';
+    else if (sides[0].version !== sides[1].version) why = 'version';
+    const relation = compareDiff.kindRelation(sides[0].kind, sides[1].kind);
+    // il nome di un tipo: quello dato da Max, o una descrizione (stessa prima richiesta nel progetto, o senza nome)
+    const nameOfKind = s => (s.kind.id ? kinds.nameOf(s.kind.id) || (s.kind.source === 'p9' ? tr('Stessa prima richiesta · {project}', { project: s.project || tr('progetto') }) : tr('Tipo senza nome · {tag}', { tag: s.kind.id.slice(0, 4) })) : null);
+    const kindName = relation === 'same' ? nameOfKind(sides[0]) : null;
+    const kindNames = relation === 'different' ? { a: nameOfKind(sides[0]), b: nameOfKind(sides[1]) } : null;
+    const canon = k => { try { return history.keys && typeof history.keys.canonical === 'function' ? history.keys.canonical(k) : k; } catch { return k; } };
+    const pk = sides.map(s => (s.projectKey ? canon(s.projectKey) : null));
+    const projects = { a: sides[0].project, b: sides[1].project, same: pk[0] && pk[1] ? pk[0] === pk[1] : null };
+    const body = { ok: true, a: null, b: null, relation, kindName, kindNames, projects, why, result: null };
+    ['a', 'b'].forEach((k, i) => { const { fp, projectKey, ...rest } = sides[i]; body[k] = rest; });
+    if (!why) body.result = compareDiff.describe(compareDiff.diff(sides[0].fp, sides[1].fp), { kind: relation, kindName, kindNames, projects });
+    return { status: 200, body };
+  }
   // il report di una sessione (2.20, P5): costruito a richiesta, dal transcript o dal registro; Cowork resta fuori
   function sessionReportOf(sid, options = {}) {
     if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { error: 'session', status: 400 };
@@ -1205,6 +1262,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (ds) r.fear.demo = true;
       } catch { r.trend = null; }
       return json(res, 200, r);
+    }
+    if (url.pathname === '/api/compare') {
+      compareSessions(url.searchParams).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+      return;
     }
     if (url.pathname === '/api/kinds') {
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }

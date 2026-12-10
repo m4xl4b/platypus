@@ -54,7 +54,9 @@
 
   function el() { return $('#worldmap'); }
 
-  window.openWorldMap = function (sid, aid, replay) {
+  // view: la vista da mostrare (per esempio 'parcel' dal confronto di due sessioni, 2.21 K4); senza, quella di prima
+  window.openWorldMap = function (sid, aid, replay, view) {
+    if (view && VIEWS.includes(view)) W.view = view;
     W.open = true; W.sig = ''; W.sid = sid; W.aid = aid || 'main'; W.replay = !!replay; W.T = null; W.playing = false; W.data = null; W.mind = null; W.ground = null; W.parcel = null; W.layoutSig = ''; W.zoom = {};
     build();
     el().hidden = false;

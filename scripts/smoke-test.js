@@ -195,6 +195,7 @@ process.on('exit', code => {
   require('./unit-compare-fingerprint').run(ok); // 2.21 (K1): l'impronta di una sessione, i cinque livelli insieme e gli hash dell'harness
   await require('./unit-compare-store').run(ok); // 2.21 (K2): le impronte nello storico (schema, codec, quando si calcolano)
   await require('./unit-compare-kinds').run(ok); // 2.21 (K3): i tipi di lavoro (un tipo per sessione, unire, dividere, nomi, dimentica)
+  require('./unit-compare-diff').run(ok); // 2.21 (K4): il confronto di due sessioni (per livello, esiti, la frase di lettura)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -924,6 +925,8 @@ process.on('exit', code => {
   }
   // i tipi di lavoro (2.21, K3): l'API sul motore vero, con le sue protezioni; i nomi nelle opzioni, "Dimentica"
   await require('./unit-compare-kinds').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json'), withSession });
+  // il confronto di due sessioni (2.21, K4): l'API con le sue protezioni, il calcolo a richiesta, skipped, old, missing
+  await require('./unit-compare-diff').apiTests(ok, { port, get, core, withSession });
   {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione
     const si = JSON.parse((await get(port, '/api/store')).body);
