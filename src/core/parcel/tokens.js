@@ -149,4 +149,4 @@ function errorOf(samples, cpt = DEFAULT_CPT, { loo = false, base = DEFAULT_CPT, 
   };
 }
 
-module.exports = { KINDS, DEFAULT_CPT, kindOf, charsOf, addChars, estimate, calibrate, errorOf };
+module.exports = { KINDS, DEFAULT_CPT, kindOf, charsOf, addChars, estimate, calibrate, errorOf, IT_WORDS, EN_WORDS };
