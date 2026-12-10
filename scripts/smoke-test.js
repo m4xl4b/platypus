@@ -196,6 +196,7 @@ process.on('exit', code => {
   await require('./unit-compare-store').run(ok); // 2.21 (K2): le impronte nello storico (schema, codec, quando si calcolano)
   await require('./unit-compare-kinds').run(ok); // 2.21 (K3): i tipi di lavoro (un tipo per sessione, unire, dividere, nomi, dimentica)
   require('./unit-compare-diff').run(ok); // 2.21 (K4): il confronto di due sessioni (per livello, esiti, la frase di lettura)
+  await require('./unit-compare-patterns').run(ok); // 2.21 (K5): gli schemi di molte sessioni (p esatti, correzione su tutta la vista, simulazioni)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -927,6 +928,8 @@ process.on('exit', code => {
   await require('./unit-compare-kinds').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json'), withSession });
   // il confronto di due sessioni (2.21, K4): l'API con le sue protezioni, il calcolo a richiesta, skipped, old, missing
   await require('./unit-compare-diff').apiTests(ok, { port, get, core, withSession });
+  // gli schemi (2.21, K5): l'API con le sue protezioni, tipo, progetto, rev, Dimentica
+  await require('./unit-compare-patterns').apiTests(ok, { port, get, core, withSession });
   {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione
     const si = JSON.parse((await get(port, '/api/store')).body);

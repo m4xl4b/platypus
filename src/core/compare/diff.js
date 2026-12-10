@@ -748,4 +748,5 @@ function describe(d, opts = {}) {
   };
 }
 
-module.exports = { diff, describe, kindRelation, readingText, kindSentence, LAYERS, IDS, PARTS, SPECIAL_PARTS, NATURE, OUTCOME_ROWS, TOL, RATE_MIN, partsOf, natureOf, atStart, planExisted, sig2 };
+module.exports = { diff, describe, kindRelation, readingText, kindSentence, LAYERS, IDS, PARTS, SPECIAL_PARTS, NATURE, OUTCOME_ROWS, TOL, RATE_MIN, partsOf, natureOf, atStart, planExisted, sig2,
+  ENUMS, FB_WORD, CLASS_WORD, MEM_ROLE, LABEL_WORD, LETTER, durText, nf }; // le parole dei valori, anche per gli SCHEMI (K5)

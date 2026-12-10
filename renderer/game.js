@@ -3762,7 +3762,7 @@ function frame(t) {
   // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
   // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
   const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
-  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || !!(window.kindsOpen && kindsOpen()) || !!(window.compareOpen && compareOpen()) || side;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || !!(window.kindsOpen && kindsOpen()) || !!(window.compareOpen && compareOpen()) || !!(window.patternsOpen && patternsOpen()) || side;
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
@@ -4220,11 +4220,13 @@ $('#btn-close').onclick = () => isApp && window.officeApp.close();
 }
 window.addEventListener('keydown', e => {
   if (window.arcadeOpen && arcadeOpen()) return; // il cabinato ha i suoi tasti
-  if (e.target.closest && e.target.closest('input,textarea')) return; // si sta scrivendo
+  // si sta scrivendo; da una casella da spuntare (o un bottone radio) passa solo Esc, che chiude il pannello (CMP-UX-12)
+  const field = e.target.closest && e.target.closest('input,textarea');
+  if (field && !(e.key === 'Escape' && field.matches('input[type=checkbox], input[type=radio]'))) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
-  const over = (window.sessionReportOpen && sessionReportOpen()) || (window.kindsOpen && kindsOpen()) || (window.compareOpen && compareOpen()) ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  const over = (window.sessionReportOpen && sessionReportOpen()) || (window.kindsOpen && kindsOpen()) || (window.compareOpen && compareOpen()) || (window.patternsOpen && patternsOpen()) ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
   // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
@@ -4261,6 +4263,7 @@ window.addEventListener('keydown', e => {
     if (viewSid === 'relax' && $('#help').hidden && $('#settings').hidden && $('#search').hidden && !(window.worldMapOpen && worldMapOpen())) goTo(null);
     // il report della sessione sta sopra a tutto: Esc chiude prima lui
     if (window.sessionReportOpen && sessionReportOpen()) { closeSessionReport(); return; }
+    if (window.patternsOpen && patternsOpen()) { closePatterns(); return; } // gli schemi (2.21, K5), sopra ai tipi
     if (window.compareOpen && compareOpen()) { closeCompare(); return; } // il confronto (2.21, K4), sopra all'archivio e ai tipi
     if (window.kindsOpen && kindsOpen()) { closeKinds(); return; } // i tipi di lavoro (2.21, K3), sopra all'archivio
     if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); $('#help').hidden = true; $('#roomlist').hidden = true; { const sb = $('#settings'); if (!sb.hidden) { if (sb._tryClose) sb._tryClose(); else sb.hidden = true; } } roomListKey = null;

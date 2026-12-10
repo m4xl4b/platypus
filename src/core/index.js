@@ -40,6 +40,8 @@
 //   POST /api/kinds          {op: create|assign|unassign|rename|merge|split, kind, kinds, sessions, name}
 //   GET  /api/compare        {a, b, compute}  CONFRONTA due sessioni (2.21, K4): che cosa è cambiato per livello, gli esiti
 //                            affiancati, una frase prudente; le impronte che mancano si calcolano (compute=0: solo lettura)
+//   GET  /api/patterns       {kind | project, rev, n, last}  gli SCHEMI (2.21, K5): elementi contro esiti in molte sessioni,
+//                            con la correzione per molti confronti; niente si salva
 // Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
@@ -71,6 +73,7 @@ const { ParcelHistory } = require('./parcel/history');
 const { FingerprintHistory } = require('./compare/history');
 const { Kinds, cleanNames: cleanKindNames, SID_RE: CMP_SID_RE } = require('./compare/kinds');
 const compareDiff = require('./compare/diff');
+const comparePatterns = require('./compare/patterns');
 const { Ledger, inputSha } = require('./ledger');
 const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
@@ -298,6 +301,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     saveNames: names => saveSettings(settingsPath, { ...state.settings, kindNames: names }),
     log: msg => console.error('[platypus] ' + msg),
   });
+  // gli SCHEMI (2.21, K5): molte sessioni di un tipo o di un progetto, con la cache per ambito (compare/patterns.js)
+  const patterns = new comparePatterns.Patterns({ history, kinds });
   // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise). Due
   // richieste per la stessa sessione mentre si calcola aspettano lo stesso calcolo
   const fpInflight = new Map();
@@ -1267,6 +1272,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       compareSessions(url.searchParams).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
+    // gli SCHEMI (2.21, K5): gli ingressi si controllano in compare/patterns.js (validate); gli errori sono codici, mai l'ingresso
+    if (url.pathname === '/api/patterns') {
+      const v = comparePatterns.validate(url.searchParams);
+      if (!v.ok) return json(res, 400, { ok: false, reason: v.reason });
+      try { history.flush(); } catch {}
+      patterns.view(v.q).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+      return;
+    }
     if (url.pathname === '/api/kinds') {
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
     }
@@ -1387,7 +1400,8 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
-  function forgetProject(key) { return history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds }); }
+  // gli SCHEMI in memoria (K5) si buttano: un progetto dimenticato non resta nemmeno nei numeri
+  function forgetProject(key) { patterns.invalidate(); const r = history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds }); patterns.invalidate(); return r; }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1409,7 +1423,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, patterns, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

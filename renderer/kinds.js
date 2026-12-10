@@ -3,7 +3,8 @@
 // a POST /api/kinds (crea, metti, togli, rinomina, unisci, dividi).
 // DI PROPOSITO qui non c'è nessun risultato (né esiti, né costi, né errori): i gruppi si decidono prima di guardare i
 // numeri, altrimenti si fabbricano associazioni (regola 9 dello statistico, CMP-STAT-5). Solo nomi, origine, quante
-// sessioni, date, titoli (quelli dell'archivio), lingua e lunghezza della prima richiesta a fasce.
+// sessioni, date, titoli (quelli dell'archivio), lingua e lunghezza della prima richiesta a fasce. I risultati stanno negli
+// SCHEMI (2.21, K5, renderer/patterns.js), una finestra a parte che si apre da ogni tipo o da un progetto.
 // Ogni valore entra con textContent o come nodo di testo: mai HTML costruito con i dati (nomi, titoli).
 (function () {
   'use strict';
@@ -153,11 +154,13 @@
     if (K.error) { el.append(h('p', { class: 'bad', text: K.error })); return; }
     if (!K.data) return;
     el.append(h('p', { class: 'honest', text: tr('Le sessioni si confrontano solo dentro lo stesso tipo di lavoro. Un tipo nasce da solo quando due sessioni dello stesso progetto cominciano con la stessa richiesta; oppure lo fai tu, scegliendo le sessioni. Qui non si vedono risultati, di proposito: i gruppi si decidono prima di guardare i numeri.') }));
+    // la strada per i risultati parte da qui (CMP-UX-13)
+    if (window.openPatterns) el.append(h('p', { class: 'honest', text: tr('I risultati stanno negli SCHEMI: un bottone per ogni tipo e, in fondo, gli schemi per progetto.') }));
     el.append(h('p', { class: 'scope', text: tr('Un progetto da solo non è un tipo di lavoro: mescola lavori diversi, e una differenza potrebbe venire dal lavoro e non da come è stato fatto.') }));
     if (K.msg) el.append(h('p', { class: K.msg.bad ? 'warn' : 'dim', role: 'status', text: K.msg.text }));
     if (K.data.truncated) el.append(h('p', { class: 'warn', text: tr('Qui ci sono solo le {n} sessioni più recenti: le più vecchie non entrano nei tipi automatici, ma restano nei tipi dove le hai messe tu.', { n: K.data.maxScan || 5000 }) }));
     const body = h('div', { class: 'list' });
-    body.append(...[kindsSection(), unplacedSection(), freeSection()].filter(Boolean)); // una sezione vuota è null (CMP-KINDS-1)
+    body.append(...[kindsSection(), unplacedSection(), freeSection(), projectsSection()].filter(Boolean)); // una sezione vuota è null (CMP-KINDS-1)
     body.append(h('p', { class: 'dim foot', text: tr('Una sessione ripresa (claude --resume) di solito esce dal suo tipo automatico, perché la sua prima richiesta nuova è un «continua»: mettila tu nel tipo giusto. I nomi dei tipi restano solo nelle opzioni di Platypus, mai nello storico.') }));
     el.append(body);
     body.scrollTop = scroll;
@@ -165,8 +168,8 @@
   function enoughHint(k) {
     const min = K.data.minPatterns || 20;
     return k.usable >= min
-      ? trn('{n} impronta utilizzabile: abbastanza per guardare molte sessioni insieme', '{n} impronte utilizzabili: abbastanza per guardare molte sessioni insieme', k.usable)
-      : trn('{n} impronta utilizzabile: pochi dati per guardare molte sessioni insieme (ne servono {min}); il confronto tra due sessioni funziona comunque', '{n} impronte utilizzabili: pochi dati per guardare molte sessioni insieme (ne servono {min}); il confronto tra due sessioni funziona comunque', k.usable, { min });
+      ? trn('{n} sessione utilizzabile: abbastanza per guardare molte sessioni insieme', '{n} sessioni utilizzabili: abbastanza per guardare molte sessioni insieme', k.usable)
+      : trn('{n} sessione utilizzabile: pochi dati per guardare molte sessioni insieme (ne servono {min}); il confronto tra due sessioni funziona comunque', '{n} sessioni utilizzabili: pochi dati per guardare molte sessioni insieme (ne servono {min}); il confronto tra due sessioni funziona comunque', k.usable, { min });
   }
   function kindsSection() {
     const sec = h('section', { class: 'kinds' });
@@ -195,6 +198,7 @@
       h('span', { class: 'n', text: trn('{n} sessione', '{n} sessioni', k.n) }),
       h('span', { class: 'acts' },
         K.renaming === k.id ? null : h('button', { type: 'button', disabled: K.busy, onclick: () => { K.renaming = k.id; render(); } }, tr('RINOMINA')),
+        window.openPatterns ? h('button', { type: 'button', 'aria-label': tr('SCHEMI · {name}', { name }), title: tr('Gli schemi di questo tipo: com\'erano fatte le sessioni contro come sono andate, in una finestra a parte'), onclick: () => openPatterns({ kind: k.id, name }) }, tr('SCHEMI')) : null,
         h('button', { type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: () => { if (open) K.open1.delete(k.id); else K.open1.add(k.id); render(); } }, open ? tr('CHIUDI') : tr('SESSIONI'))));
     row.append(top);
     row.append(h('p', { class: k.usable >= (K.data.minPatterns || 20) ? 'hint ok' : 'hint', text: enoughHint(k) }));
@@ -224,7 +228,8 @@
     inp.value = (K.data.names && K.data.names[k.id]) || '';
     const save = () => send({ op: 'rename', kind: k.id, name: inp.value }, () => { K.renaming = null; });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); K.renaming = null; render(); } });
-    setTimeout(() => inp.focus(), 0);
+    // il fuoco va nel campo, con il nome già selezionato: si scrive sopra (anche quando è lungo 60 caratteri, il massimo)
+    setTimeout(() => { if (inp.isConnected) { inp.focus(); inp.select(); } }, 0);
     return h('span', { class: 'rename' }, inp,
       h('button', { type: 'button', onclick: save }, tr('SALVA')),
       h('button', { type: 'button', onclick: () => { K.renaming = null; render(); } }, tr('ANNULLA')));
@@ -249,6 +254,32 @@
       const near = (s.near || []).map(id => names.get(id)).filter(Boolean).join(' / ');
       ul.append(h('li', null, ...sessionLine(s), near ? h('i', { class: 'how', text: tr('come {kinds}', { kinds: near }) }) : null, sel,
         h('button', { type: 'button', disabled: K.busy, onclick: () => { if (sel.value) send({ op: 'assign', kind: sel.value, sessions: [s.sid] }); } }, tr('METTI'))));
+    }
+    sec.append(ul);
+    return sec;
+  }
+  // gli SCHEMI di un progetto intero (2.21, K5): un ambito, non un tipo (tipi di lavoro diversi mescolati)
+  function projectsSection() {
+    if (!window.openPatterns) return null;
+    const by = new Map();
+    for (const s of K.data.sessions) {
+      if (!s.project) continue;
+      const x = by.get(s.project) || { n: 0, usable: 0 };
+      x.n++; if (s.usable) x.usable++;
+      by.set(s.project, x);
+    }
+    if (!by.size) return null;
+    const min = K.data.minPatterns || 20;
+    const sec = h('section', { class: 'projects' });
+    sec.append(h('h4', null, tr('SCHEMI PER PROGETTO'), ' ', h('span', { class: 'dim', text: trn('{n} progetto', '{n} progetti', by.size) })));
+    sec.append(h('p', { class: 'dim', text: tr('Un progetto intero mescola tipi di lavoro diversi: gli schemi lo dicono in testa. Dentro un tipo il confronto è più pulito.') }));
+    const ul = h('ul', { class: 'sess' });
+    const names = K.data.projects || {};
+    for (const [key, x] of [...by].sort((a, b) => b[1].usable - a[1].usable || (a[0] < b[0] ? -1 : 1))) {
+      const name = names[key] || tr('progetto');
+      ul.append(h('li', null, h('span', { class: 'ttl', text: name }),
+        h('small', { text: x.usable >= min ? trn('{n} sessione utilizzabile', '{n} sessioni utilizzabili', x.usable) : trn('{n} sessione utilizzabile: pochi dati (ne servono {min})', '{n} sessioni utilizzabili: pochi dati (ne servono {min})', x.usable, { min }) }),
+        h('button', { type: 'button', 'aria-label': tr('SCHEMI · {name}', { name }), title: tr('Gli schemi di tutto il progetto, in una finestra a parte'), onclick: () => openPatterns({ project: key, name }) }, tr('SCHEMI'))));
     }
     sec.append(ul);
     return sec;
