@@ -33,7 +33,7 @@
 const fs = require('fs');
 const F = require('./fingerprint');
 const CS = require('./store');
-const { errClass } = require('./common');
+const { errClass, markerHash } = require('./common');
 const { FEATURES } = require('../feedback');
 
 const QUIET_MS = 2 * 60000;               // una sessione finita aspetta così (il riassunto in `sessions` è già scritto)
@@ -165,11 +165,17 @@ class FingerprintHistory {
     try { this.history.queue('fingerprints', { _id: p.sid, project: p.project, t: p.t || 0, ...body }); return true; }
     catch (e) { this.log('impronte: non salvata (' + errClass(e) + ')'); return false; }
   }
+  // l'HMAC del marcatore di un esperimento (K6): il marcatore stesso non va mai nello storico (CMP-PRIV-13)
+  mkOf(fp) {
+    const m = fp && fp.marker;
+    if (!m || typeof m.experiment !== 'string' || typeof m.variant !== 'string') return null;
+    try { return markerHash(this.secretOf(), m.experiment, m.variant); } catch { return null; }
+  }
   // il calcolo qui, sul thread del motore
   runHere(p, now) {
     try {
       const fp = F.fingerprint(p.files, { secret: this.secretOf(), platypus: p.platypus, now: () => now, log: this.log });
-      this.write(p, CS.toDoc(fp, { at: now }));
+      this.write(p, CS.toDoc(fp, { at: now, mk: this.mkOf(fp) }));
       return fp;
     } catch (e) {
       this.log('impronte: calcolo non riuscito (' + errClass(e) + ')');
@@ -200,7 +206,7 @@ class FingerprintHistory {
         this.job = null;
         if (w) w.terminate().catch(() => {});
         if (this.stopped) return resolve(fp || null); // il motore si è fermato (lo storico è chiuso): si rifà al prossimo avvio
-        if (fp) this.write(p, CS.toDoc(fp, { at: now }));
+        if (fp) this.write(p, CS.toDoc(fp, { at: now, mk: this.mkOf(fp) }));
         else { this.log(`impronte: calcolo nel worker non riuscito (${why})`); this.write(p, CS.skippedDoc(why, { source: p.files.source, at: now })); }
         try { this.history.flush(); } catch {}
         resolve(fp || null);

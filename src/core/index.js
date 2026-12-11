@@ -42,6 +42,8 @@
 //                            affiancati, una frase prudente; le impronte che mancano si calcolano (compute=0: solo lettura)
 //   GET  /api/patterns       {kind | project, rev, n, last}  gli SCHEMI (2.21, K5): elementi contro esiti in molte sessioni,
 //                            con la correzione per molti confronti; niente si salva
+//   GET  /api/experiments    {id}  gli ESPERIMENTI (2.21, K6): senza id le definizioni e le corse, con id i risultati
+//   POST /api/experiments    {op: create|edit|tag|untag|resolve|delete, id, name, task, slug, variants, control, primary, delta, sid, variant, how, keep}
 // Tutte le /api/* e i due stream vogliono una sessione (X-Platypus-Session, o ?s= per gli stream): SEC-HTTP-1.
 
 const { dataDir } = require('../paths');
@@ -72,6 +74,7 @@ const { Parcels } = require('./parcel');
 const { ParcelHistory } = require('./parcel/history');
 const { FingerprintHistory } = require('./compare/history');
 const { Kinds, cleanNames: cleanKindNames, SID_RE: CMP_SID_RE } = require('./compare/kinds');
+const { Experiments, cleanDefs: cleanExperimentDefs } = require('./compare/experiments');
 const compareDiff = require('./compare/diff');
 const comparePatterns = require('./compare/patterns');
 const { Ledger, inputSha } = require('./ledger');
@@ -107,6 +110,7 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 const KINDS_BODY = 64 * 1024; // il corpo di POST /api/kinds: 200 sessioni e un nome ci stanno larghi
+const EXPERIMENTS_BODY = 64 * 1024; // il corpo di POST /api/experiments: un esperimento con sei varianti ci sta largo
 function defaultSettingsPath() { return path.join(dataDir(), 'settings.json'); }
 function loadSettings(p) { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(p, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; } }
 function saveSettings(p, s) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(s, null, 2)); } catch {} }
@@ -126,6 +130,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // aggiornamento; li tiene compare/kinds.js e li dà solo GET /api/kinds
   const kindNames = cleanKindNames(initialSettings.kindNames);
   delete initialSettings.kindNames;
+  // gli esperimenti (2.21, K6, CMP-PRIV-5): nomi, compito, slug e varianti, come i nomi dei tipi: nelle opzioni, fuori
+  // dallo stato; li tiene compare/experiments.js e li dà solo GET /api/experiments
+  const experimentDefs = cleanExperimentDefs(initialSettings.experiments);
+  delete initialSettings.experiments;
   i18n.setLang(i18n.resolveLang(initialSettings.lang, osLocale));
   const state = new OfficeState({ settings: initialSettings });
   // lo storico (store): accanto alle opzioni, in platypus.db. Se non si apre si va avanti in memoria e l'ufficio lo dice
@@ -293,16 +301,31 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     guardOf: cwd => bottega.guardOf(cwd),
     log: msg => console.error('[platypus] ' + msg),
   });
+  let cmpExperiments = null; // gli ESPERIMENTI (K6), sotto: i tipi li chiedono per sapere quali sessioni stanno in uno (experiments è già il modulo della S11)
   // i tipi di lavoro (2.21, K3): un tipo per sessione; i nomi stanno nelle opzioni, con le altre
   const kinds = new Kinds({
     history,
     secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
     names: kindNames,
-    saveNames: names => saveSettings(settingsPath, { ...state.settings, kindNames: names }),
+    saveNames: names => saveSettings(settingsPath, { ...state.settings, kindNames: names, experiments: cmpExperiments ? cmpExperiments.saved() : experimentDefs }),
+    // il marcatore o l'ufficio di un esperimento vince sul tipo (K6, regola 5.1)
+    experimentOf: sid => (cmpExperiments ? cmpExperiments.experimentOf(sid) : null),
     log: msg => console.error('[platypus] ' + msg),
   });
   // gli SCHEMI (2.21, K5): molte sessioni di un tipo o di un progetto, con la cache per ambito (compare/patterns.js)
   const patterns = new comparePatterns.Patterns({ history, kinds });
+  // gli ESPERIMENTI (2.21, K6): le definizioni nelle opzioni, le corse nello storico (experiment_runs)
+  cmpExperiments = new Experiments({
+    history,
+    secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
+    defs: experimentDefs,
+    saveDefs: defs => saveSettings(settingsPath, { ...state.settings, kindNames: kinds.names(), experiments: defs }),
+    fingerprintOf: sid => fingerprintOf(sid),
+    liveOf: sid => { const s = state.sessions.get(sid); return !!(s && !s.ended); },
+    officeOf: sid => { const s = state.sessions.get(sid); return s ? { project: s.demo ? null : history.keys.keyNow(s.cwd), t: s.createdAt || 0, demo: !!s.demo } : null; },
+    onChange: () => { kinds.invalidate(); patterns.invalidate(); },
+    log: msg => console.error('[platypus] ' + msg),
+  });
   // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise). Due
   // richieste per la stessa sessione mentre si calcola aspettano lo stesso calcolo
   const fpInflight = new Map();
@@ -912,7 +935,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       case '/api/settings': {
         const before = { city: state.settings.weatherCity, dirs: state.settings.coworkDirs, lang: state.settings.lang };
         const s = state.setSettings(j);
-        saveSettings(settingsPath, { ...s, kindNames: kinds.names() }); // i nomi dei tipi di lavoro restano nel file
+        saveSettings(settingsPath, { ...s, kindNames: kinds.names(), experiments: cmpExperiments.saved() }); // i nomi dei tipi di lavoro e gli esperimenti restano nel file
         embedder.configure(s);
         if (before.lang !== s.lang) {
           i18n.setLang(i18n.resolveLang(s.lang, osLocale));
@@ -973,6 +996,15 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         const r = kinds.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
         return json(res, 200, { ...kinds.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
+      }
+      // gli ESPERIMENTI (2.21, K6): ogni ingresso si controlla in compare/experiments.js; gli errori sono codici, mai
+      // l'ingresso; la risposta porta il listato nuovo
+      case '/api/experiments': {
+        if (body.length > EXPERIMENTS_BODY) return json(res, 413, { ok: false, reason: 'size' });
+        try { history.flush(); } catch {}
+        const r = cmpExperiments.apply(j);
+        if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
+        return json(res, 200, { ...cmpExperiments.listing(), result: { id: r.id } });
       }
       default:
         res.writeHead(404); return res.end();
@@ -1283,6 +1315,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (url.pathname === '/api/kinds') {
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
     }
+    // gli ESPERIMENTI (2.21, K6): senza id il listato (definizioni e corse), con id i risultati di uno
+    if (url.pathname === '/api/experiments') {
+      try { history.flush(); } catch {}
+      const id = url.searchParams.get('id');
+      if (id === null) { try { return json(res, 200, cmpExperiments.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); } }
+      cmpExperiments.results(id).then(r => (r.ok ? json(res, 200, r) : json(res, r.status || 400, { ok: false, reason: r.reason })), () => json(res, 500, { ok: false, reason: 'store' }));
+      return;
+    }
     if (url.pathname === '/api/archive') {
       try { return json(res, 200, listArchive({ base, liveIds: liveIds() })); } catch (e) { return json(res, 500, { error: e.message }); }
     }
@@ -1401,7 +1441,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
   // gli SCHEMI in memoria (K5) si buttano: un progetto dimenticato non resta nemmeno nei numeri
-  function forgetProject(key) { patterns.invalidate(); const r = history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds }); patterns.invalidate(); return r; }
+  function forgetProject(key) { patterns.invalidate(); const r = history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds, experiments: cmpExperiments }); patterns.invalidate(); return r; }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1423,7 +1463,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, patterns, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, patterns, compareExperiments: cmpExperiments, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

@@ -12,7 +12,9 @@
 // gli hash per nome, gli errori) diventano elenchi di coppie [{ k, v }] ordinati per k: lo store non vuole "." né "$" nei
 // nomi dei campi, e un vecchio id di modello può avere un punto (claude-3.5-…). Le mappe con chiavi fisse restano oggetti.
 //
-// IL MARCATORE di un esperimento (fp.marker) non si salva qui (CMP-PRIV-13): lo terrà K6 come id generato.
+// IL MARCATORE di un esperimento (fp.marker) non si salva qui (CMP-PRIV-13). Resta solo `mk`, il suo HMAC con la chiave
+// dell'installazione (K6, regola 5.3: common.markerHash), che chi salva passa a toDoc; l'esperimento lo riconosce
+// confrontandolo con gli slug delle opzioni (compare/experiments.js) e tiene solo i suoi id generati.
 //
 // Ogni caratteristica è { value, label, reason, labels: { sotto: etichetta }, reasons, missing, more } (common.js):
 // value null con reason quando manca. Gli elenchi chiusi copiano quelli degli estrattori; unit-compare-store.js controlla
@@ -143,6 +145,7 @@ const DOC = obj({
   source: en(SOURCES),
   skipped: en(SKIPPED),          // non calcolata: transcript troppo grande, errore o tempo scaduto (si riprova a VERSION nuova)
   old: B,                        // di una versione vecchia, e il transcript non c'è più: resta com'è
+  mk: HASH,                      // l'HMAC del marcatore di un esperimento (K6), mai il marcatore
   ...Object.fromEntries(LAYERS.map(l => [l, obj(Object.fromEntries(Object.entries(LAYER_SCHEMA[l]).map(([id, v]) => [id, feature(v)])))])),
   harnessHash: obj({ hash: HASH, elements: obj(Object.fromEntries(HARNESS_IDS.map(id => [id, HASH]))) }),
   errors: pairs(en(LAYERS), NAME), // per estrattore fallito la classe dell'errore (mai il messaggio)
@@ -199,10 +202,12 @@ function from(v, node) {
   }
 }
 
-// l'impronta (fingerprint.js) → il documento: { _id, project, t } li mette chi salva. Il marcatore resta fuori
-function toDoc(fp, { at = null } = {}) {
+// l'impronta (fingerprint.js) → il documento: { _id, project, t } li mette chi salva. Il marcatore resta fuori; mk: il suo
+// HMAC (K6), se c'è
+function toDoc(fp, { at = null, mk = null } = {}) {
   const src = { v: fp.version, source: fp.source };
   if (at != null) src.at = at;
+  if (mk) src.mk = mk;
   for (const l of LAYERS) if (fp[l] !== undefined) src[l] = fp[l];
   if (fp.harnessHash !== undefined) src.harnessHash = fp.harnessHash;
   if (fp.errors !== undefined) src.errors = fp.errors;

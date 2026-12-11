@@ -30,7 +30,7 @@ function retentionFromSettings(settings = {}) {
     if (Number.isFinite(n) && n >= 0) out[coll] = Math.min(n, 3650);
   }
   if ('feedback' in out) out.experiments = out.feedback;
-  if ('sessions' in out) { out.risks = out.sessions; out.fingerprints = out.sessions; } // le azioni rischiose (2.14) e le impronte (2.21) seguono le sessioni
+  if ('sessions' in out) { out.risks = out.sessions; out.fingerprints = out.sessions; out.experiment_runs = out.sessions; } // le azioni rischiose (2.14), le impronte e le corse degli esperimenti (2.21) seguono le sessioni
   return out;
 }
 function maxBytes(settings = {}) {

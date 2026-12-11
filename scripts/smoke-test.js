@@ -197,6 +197,7 @@ process.on('exit', code => {
   await require('./unit-compare-kinds').run(ok); // 2.21 (K3): i tipi di lavoro (un tipo per sessione, unire, dividere, nomi, dimentica)
   require('./unit-compare-diff').run(ok); // 2.21 (K4): il confronto di due sessioni (per livello, esiti, la frase di lettura)
   await require('./unit-compare-patterns').run(ok); // 2.21 (K5): gli schemi di molte sessioni (p esatti, correzione su tutta la vista, simulazioni)
+  await require('./unit-compare-experiments').run(ok); // 2.21 (K6): gli esperimenti (pulizia, risultati, corse consigliate, marcatore, riservatezza)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -235,7 +236,8 @@ process.on('exit', code => {
   const { startCore } = require(path.join(ROOT, 'src', 'core'));
   // il significato resta lessicale, anche se su questo computer gira un Ollama: i numeri delle prove non cambiano
   // un nome di tipo di lavoro già nelle opzioni all'avvio (2.21, K3): non deve arrivare allo stato (unit-compare-kinds, CMP-KINDS-3)
-  fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', kindNames: { aaaaaaaaaaaaaaaa: require('./unit-compare-kinds').BOOT_NAME } }));
+  // e un esperimento (2.21, K6): il suo nome e il suo compito restano fuori dallo stato e da /api/settings (CMP-PRIV-5)
+  fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', kindNames: { aaaaaaaaaaaaaaaa: require('./unit-compare-kinds').BOOT_NAME }, experiments: require('./unit-compare-experiments').BOOT_EXPERIMENTS }));
   // PLATYPUS_TEST_PORT: la porta la sceglie chi lancia le prove; se no una a caso fuori da 47900–47909, che sono del giro
   // (scripts/tour.js) e dei membri della squadra in parallelo
   const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
@@ -295,8 +297,8 @@ process.on('exit', code => {
   }
   // lo storico: il motore apre il database accanto alle opzioni e lo dice nello stato (S9 di docs/plans/2.13-storage.md)
   const hist0 = await core.historyReady(), sse0 = await sseFirst(port);
-  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 12,
-    'storico: il motore apre platypus.db accanto alle opzioni, con le sue dodici collezioni, e non ha avvisi da dare');
+  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 13,
+    'storico: il motore apre platypus.db accanto alle opzioni, con le sue tredici collezioni, e non ha avvisi da dare');
   {
     // un database rovinato non ferma niente: l'ufficio parte lo stesso e lo dice
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
@@ -930,6 +932,8 @@ process.on('exit', code => {
   await require('./unit-compare-diff').apiTests(ok, { port, get, core, withSession });
   // gli schemi (2.21, K5): l'API con le sue protezioni, tipo, progetto, rev, Dimentica
   await require('./unit-compare-patterns').apiTests(ok, { port, get, core, withSession });
+  // gli esperimenti (2.21, K6): l'API con le sue protezioni, le opzioni, i tipi, "Dimentica"
+  await require('./unit-compare-experiments').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json'), withSession });
   {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione
     const si = JSON.parse((await get(port, '/api/store')).body);
@@ -941,13 +945,13 @@ process.on('exit', code => {
     const rk = JSON.parse((await get(port, '/api/risks')).body), rkm = JSON.parse((await get(port, '/api/risks?missed=1&limit=5')).body), rk404 = await get(port, '/api/risks?project=nonesiste');
     ok(rk.ok && Array.isArray(rk.risks) && rk.demo === false && rkm.ok && rkm.risks.every(x => x.missed) && rk404.status === 404, `paura, /api/risks: risponde (${rk.risks.length} eventi), filtra le paure mancate, 404 per un progetto sconosciuto`);
     const fkKey = core.history.keys.keyNow(fakeCwd);
-    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 12 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
+    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 13 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
       `storico, /api/store: ${si.backend}, ${si.sizeBytes} byte, ${si.collections.length} collezioni, ${si.projects.length} progetti`);
     const cp = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'compact' }))).body);
     const exDir = path.join(tmp, 'esportazione');
     const ex = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: exDir }))).body);
     const exRel = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: 'relativa' }));
-    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 12 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
+    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 13 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
     const noConfirm = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'forget', cwd: fakeCwd }));
     // con la demo accesa: il suo Libro è finto e non si dimentica
     core.demo.start({ scale: 0.02 }); await sleep(800);

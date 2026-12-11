@@ -15,6 +15,7 @@
 //   ledger       il registro di una sessione (2.20): chi ha approvato che cosa, in ordine       365 giorni
 //   fingerprints l'impronta di ogni sessione (2.21): numeri, flag, nomi e hash per livello      365 giorni
 //   kinds        i tipi di lavoro (2.21): id, versione, sessioni, regole come hash; mai i nomi   come le sessioni (sotto)
+//   experiment_runs le corse degli esperimenti (2.21): id generati, preparazione come HMAC        365 giorni, come le sessioni
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -23,6 +24,7 @@
 const { fail, isPlain } = require('./common');
 const fingerprint = require('../compare/store');
 const kinds = require('../compare/kinds');
+const experiments = require('../compare/experiments');
 
 const DAY = 86400000;
 const NUM = { '*': 'number' };
@@ -164,7 +166,8 @@ const COLLECTIONS = {
     // dell'harness, la versione degli estrattori. I campi, uno per uno, sono in compare/store.js (FIELDS), con i soli tipi
     // stretti: number, boolean, name, hash, relpath, enum. Le mappe con chiavi libere sono elenchi di coppie { k, v }
     fields: fingerprint.FIELDS,
-    indexes: [['project', 't']],
+    // mk: l'HMAC del marcatore di un esperimento (K6), che gli esperimenti cercano per riconoscere le loro corse
+    indexes: [['project', 't'], 'mk'],
     retention: { days: 365 },
   },
   kinds: {
@@ -177,6 +180,16 @@ const COLLECTIONS = {
     // nessuna conservazione per data del tipo: le sue sessioni scadono come le sessioni, e un tipo vuoto se ne va
     // (compare/kinds.js prune, chiamato da retention.js)
     retention: null,
+  },
+  experiment_runs: {
+    // _id: "<sessione>|office" o "<sessione>|marker"; t: l'inizio della sessione. Le corse degli esperimenti (2.21, K6):
+    // gli id generati dell'esperimento e della variante, la versione degli estrattori, i quattro HMAC della preparazione
+    // (uno per livello), quando e come è stata messa. Il nome, il compito, lo slug e i nomi delle varianti stanno nelle
+    // opzioni (decisione 6), il marcatore non si salva mai (CMP-PRIV-13). I campi sono in compare/experiments.js (FIELDS).
+    // La conservazione segue le sessioni, come le impronte (regola 6.3: almeno quanto le impronte)
+    fields: experiments.FIELDS,
+    indexes: ['experiment', 'sid'],
+    retention: { days: 365 },
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

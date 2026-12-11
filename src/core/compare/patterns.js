@@ -666,6 +666,11 @@ const interval = c => (c.type === 'log'
 const LETTERS = () => D.LETTER();
 const TIER_ORDER = { stands: 0, chance: 1, none: 2 };
 
+// le corse di esperimenti lasciate fuori da un progetto (K6, regola 5.2)
+function experimentFoot(scope) {
+  const n = scope && scope.scope === 'project' ? Number(scope.experimentRuns) || 0 : 0;
+  return n ? [trn('{n} sessione di un esperimento lasciata fuori: si guarda negli ESPERIMENTI.', '{n} sessioni di esperimenti lasciate fuori: si guardano negli ESPERIMENTI.', n, { n })] : [];
+}
 // le parole di una vista: res (analyse), scope: { scope, id, rev }, opts: { m } (il conto è res.m)
 function describe(res, scope = {}) {
   const LW = D.LABEL_WORD(), LL = LETTERS(), OW = OUTCOME_WORD();
@@ -674,7 +679,7 @@ function describe(res, scope = {}) {
   if (scope.scope === 'project') head.push(tr('Ambito: un progetto intero. Tipi di lavoro diversi mescolati: una differenza può venire dal compito.'));
   if (!res.enough) {
     head.push(trn('{n} sessione utilizzabile: dati insufficienti per gli schemi (ne servono {min}: ne mancano {k}).', '{n} sessioni utilizzabili: dati insufficienti per gli schemi (ne servono {min}: ne mancano {k}).', res.n, { n: res.n, min: res.minPatterns, k: res.minPatterns - res.n }));
-    return { enough: false, head, outcomes: [], times: [], versions: [], foot: [], legend: legend(LW, LL) };
+    return { enough: false, head, outcomes: [], times: [], versions: [], foot: experimentFoot(scope), legend: legend(LW, LL) };
   }
   const rows = new Map(res.rows.map(r => [r.key, r]));
   const name = new Map(res.rows.map(r => [r.key, rowName(r)]));
@@ -746,6 +751,7 @@ function describe(res, scope = {}) {
   if (res.excluded) foot.push(tr('Alcune coppie non si confrontano perché sono la stessa cosa contata due volte (per esempio le compattazioni e il tempo attivo, che vogliono una sessione lunga).'));
   foot.push(tr('Una misura divisa alla mediana: «oltre» è la metà più alta di queste sessioni. Gli esiti ogni 100 azioni vogliono almeno {min} azioni.', { min: MIN_ACTIONS }));
   foot.push(tr('Nascondere un livello toglie le sue righe dalla vista, non dal conto dei confronti ({m}).', { m: res.m }));
+  foot.push(...experimentFoot(scope));
   return { enough: true, n: res.n, m: res.m, stands, head, outcomes, times, versions, foot, legend: legend(LW, LL), tiers: { stands: TIER.stands, chance: TIER.chance, none: TIER.none } };
 }
 // il nome di un elenco chiuso, per il piede dei valori rari
@@ -805,9 +811,13 @@ function scopeOf({ history, kinds, version }, scope) {
     try { known = history.store.collection('projects').get(key); } catch {}
     if (!known) return { ok: false, status: 404, reason: 'project' };
   }
-  const sids = all.filter(s => s.usable).sort((a, b) => b.t - a.t || (a.sid < b.sid ? -1 : 1)).map(s => s.sid).slice(0, MAX_SCAN);
+  // le corse di un esperimento (K6) restano fuori dal progetto: sono ripetizioni dello stesso compito con una preparazione
+  // scelta apposta, e venti corse di una variante peserebbero su ogni riga (regola 5.2 dello statistico, CMP-STAT-23)
+  const inExperiment = s => { const e = v.entry.get(s.sid); return !!(e && e.source === 'experiment'); };
+  const left = all.filter(s => s.usable && inExperiment(s)).length;
+  const sids = all.filter(s => s.usable && !inExperiment(s)).sort((a, b) => b.t - a.t || (a.sid < b.sid ? -1 : 1)).map(s => s.sid).slice(0, MAX_SCAN);
   const st = stamp(sids);
-  return { ok: true, scope: { scope: 'project', id: key, n: st.n, lastT: st.lastT }, sids, hideFirst: false, key: ['project', key, st.n, st.lastT, st.sumT, version()].join('|') };
+  return { ok: true, scope: { scope: 'project', id: key, n: st.n, lastT: st.lastT, experimentRuns: left }, sids, hideFirst: false, key: ['project', key, st.n, st.lastT, st.sumT, left, version()].join('|') };
 }
 // le impronte di un ambito, una alla volta (un generatore: runAsync cede il passo)
 function* loadSteps({ history, version }, sids) {
@@ -885,4 +895,5 @@ function validate(params) {
 }
 
 module.exports = { elementsOf, analyse, describe, load, scopeOf, validate, Patterns, runSync, runAsync, elementsSteps, analyseSteps, bestStep, stepOf, table, excluded, rowName, elementName,
+  outcomeOf, cell, OUTCOME_WORD, OUTCOME_NOTE, fmtValue, fmtDiff, fmtBound, interval, // anche per gli ESPERIMENTI (K6)
   EXCLUDED, FAMILIES, VERSIONS, OUTCOMES, Q, MIN_PATTERNS, MERGE_AGREE, MERGE_PHI, OFTEN_PHI, MAX_ELEMENTS, MAX_SCAN };

@@ -79,19 +79,26 @@ const isCorrection = text => CORRECTION_RE.test(normQuote(personText(text)));
 
 // i token del primo prompt dal pacco: la somma dei blocchi "your-prompt" della sua riga. Non la categoria della prima
 // chiamata: in una sessione ripresa quella contiene anche i prompt copiati. Stima (anche un blocco misurato dal pacco è
-// la differenza tra due chiamate, non un conteggio dell'API). ratio = testo della persona / testo della riga: il
-// marcatore e i blocchi inseriti nella stessa riga non contano (due prompt che differiscono solo per il marcatore
-// hanno le stesse caratteristiche, CMP-PRIV-6). null se il pacco non sa dirlo.
-function firstPromptTokens(file, own, uuid, ratio) {
+// la differenza tra due chiamate, non un conteggio dell'API). Il marcatore di un esperimento si toglie prima: si
+// sottrae la stima del testo con il marcatore e si aggiunge quella dello stesso testo senza (tipo di testo e caratteri
+// per token del pacco), così due prompt che differiscono solo per il marcatore hanno gli stessi token (CMP-PRIV-6, K6).
+// Poi ratio = testo della persona / testo della riga senza marcatore: i blocchi inseriti nella stessa riga non contano.
+// null se il pacco non sa dirlo.
+// Nel livello contesto (C1, C5, C8) il marcatore invece resta: vedi context.js (CMP-EXP-4).
+function firstPromptTokens(file, own, uuid, full, text) {
   if (!file || typeof uuid !== 'string') return null;
   try {
     const S = calls.scan(file, { main: true, own });
-    calls.analyse(S, {});
+    const r = calls.analyse(S, {}) || {};
     const li = S.byUuid.get(uuid);
     if (li === undefined) return null;
     const bl = S.lines[li].b.map(i => S.blocks[i]).filter(b => b && b.cat === 'your-prompt');
     if (!bl.length) return null;
-    return Math.round(bl.reduce((s, b) => s + (Number.isFinite(b.tokens) ? b.tokens : 0), 0) * ratio);
+    let tokens = bl.reduce((s, b) => s + (Number.isFinite(b.tokens) ? b.tokens : 0), 0);
+    const raw = String(full || ''), noMarker = C.stripMarker(raw);
+    if (raw.length > noMarker.length) tokens = Math.max(0, tokens - tk.estimate(tk.charsOf(raw), r.cpt) + tk.estimate(tk.charsOf(noMarker), r.cpt));
+    const ratio = noMarker.length ? Math.min(1, String(text || '').length / noMarker.length) : 1;
+    return Math.round(tokens * ratio);
   } catch { return null; }
 }
 
@@ -176,7 +183,7 @@ function create(ctx) {
         out._marker = null;
       } else {
         // P2
-        const tokens = firstPromptTokens(file, own, first.uuid, first.text.length ? Math.min(1, text.length / first.text.length) : 1);
+        const tokens = firstPromptTokens(file, own, first.uuid, first.text, text);
         out.P2 = feat({ chars: text.length, tokens }, E, { labels: { chars: M, tokens: E }, ...(tokens == null ? { reasons: { tokens: 'no-source' } } : {}) });
         // P3
         const st = structure(text);

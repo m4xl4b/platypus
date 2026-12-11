@@ -192,6 +192,9 @@ function create(ctx) {
     const resumed = sawOwn;
     const mine = sid => !resumed || !sid || sid === own; // le righe copiate da una sessione più vecchia non sono di questa
 
+    // Il marcatore di un esperimento ([platypus-exp: …]) resta nelle stime del pacco: C1, C5 e la quota "your-prompt" di C8
+    // contano anche i suoi caratteri (qualche token). Sono stime di comportamento, fuori dalla preparazione: la pulizia di
+    // un esperimento non le guarda (CMP-EXP-4). Il livello prompt invece lo toglie (CMP-PRIV-6, prompt.js).
     put('C1', () => (!A || !A.calls ? none('not-applicable') : feat({ mean: r0(A.fixedSum / A.calls), max: r0(A.fixedMax), share: A.total ? r4(A.fixedSum / A.total) : 0 }, E)));
     put('C2', () => memoryFeature(ctx, mem, anyRendered, renderedIn));
     put('C3', () => skillFeature(ctx, skillUse, errIds, listingChars, mine));

@@ -558,8 +558,8 @@ function fmtDelta(type, a, b, label) {
   return signed(d, nf({ maximumFractionDigits: type === 'rate' ? 1 : 2 }).format(Math.abs(d)));
 }
 
-// la riga di una differenza
-function changeText(c) {
+// la riga di una differenza. sides: { a, b } i nomi dei due lati al posto di A e B (K6: corse e varianti)
+function changeText(c, sides = null) {
   const name = partName(c);
   switch (c.type) {
     case 'hash':
@@ -569,12 +569,24 @@ function changeText(c) {
       return tr('{name}: diverso', { name });
     case 'set': {
       const bits = [];
+      if (sides) {
+        // K6: i due lati hanno un nome (la corsa di riferimento e un'altra corsa, due varianti)
+        if (c.onlyA.length) bits.push(tr('solo in {side}: {names}', { side: sides.a, names: c.onlyA.join(', ') }));
+        if (c.onlyB.length) bits.push(tr('solo in {side}: {names}', { side: sides.b, names: c.onlyB.join(', ') }));
+        return name + ': ' + bits.join(' · ');
+      }
       if (c.onlyA.length) bits.push(tr('solo in A: {names}', { names: c.onlyA.join(', ') }));
       if (c.onlyB.length) bits.push(tr('solo in B: {names}', { names: c.onlyB.join(', ') }));
       return name + ': ' + bits.join(' · ');
     }
     case 'file': {
       const who = c.path ? tr('file di memoria {path}', { path: c.path }) : tr('file di memoria fuori dal progetto ({role})', { role: MEM_ROLE()[c.role] || c.role });
+      if (sides) {
+        if (c.status === 'onlyA') return trn('{file}: solo in {side} ({n} riga)', '{file}: solo in {side} ({n} righe)', c.linesA, { file: who, side: sides.a, n: fmtValue('num', c.linesA) });
+        if (c.status === 'onlyB') return trn('{file}: solo in {side} ({n} riga)', '{file}: solo in {side} ({n} righe)', c.linesB, { file: who, side: sides.b, n: fmtValue('num', c.linesB) });
+        const d = (c.linesB || 0) - (c.linesA || 0);
+        return d ? trn('{file}: diverso, in {side} {delta} riga', '{file}: diverso, in {side} {delta} righe', Math.abs(d), { file: who, side: sides.b, delta: signed(d, fmtValue('num', Math.abs(d))) }) : tr('{file}: diverso (stesse righe, testo diverso)', { file: who });
+      }
       if (c.status === 'onlyA') return trn('{file}: solo in A ({n} riga)', '{file}: solo in A ({n} righe)', c.linesA, { file: who, n: fmtValue('num', c.linesA) });
       if (c.status === 'onlyB') return trn('{file}: solo in B ({n} riga)', '{file}: solo in B ({n} righe)', c.linesB, { file: who, n: fmtValue('num', c.linesB) });
       const d = (c.linesB || 0) - (c.linesA || 0);
@@ -710,7 +722,7 @@ const LETTER = () => { const w = LABEL_WORD(); return Object.fromEntries(Object.
 function describe(d, opts = {}) {
   const LW = LABEL_WORD(), LL = LETTER(), FW = FEATURE_WORD(), G = GLOSS();
   const lab = l => ({ label: l || null, labelText: l ? LW[l] : null, letter: l ? LL[l] : null });
-  const line = c => ({ id: c.id, nature: c.nature, ...lab(c.label), text: changeText(c), help: G[c.id] || null });
+  const line = c => ({ id: c.id, nature: c.nature, ...lab(c.label), text: changeText(c, opts.sides || null), help: G[c.id] || null });
   const layers = {};
   for (const layer of LAYERS) {
     const L = d.layers[layer], st = L.setup;
@@ -749,4 +761,5 @@ function describe(d, opts = {}) {
 }
 
 module.exports = { diff, describe, kindRelation, readingText, kindSentence, LAYERS, IDS, PARTS, SPECIAL_PARTS, NATURE, OUTCOME_ROWS, TOL, RATE_MIN, partsOf, natureOf, atStart, planExisted, sig2,
-  ENUMS, FB_WORD, CLASS_WORD, MEM_ROLE, LABEL_WORD, LETTER, durText, nf }; // le parole dei valori, anche per gli SCHEMI (K5)
+  ENUMS, FB_WORD, CLASS_WORD, MEM_ROLE, LABEL_WORD, LETTER, durText, nf, // le parole dei valori, anche per gli SCHEMI (K5)
+  FEATURE_WORD, changeText }; // e per gli ESPERIMENTI (K6)

@@ -67,6 +67,13 @@ function parseMarker(text) {
   return m ? { experiment: m[1], variant: m[2] } : null;
 }
 function stripMarker(text) { return String(text || '').replace(MARKER_ALL, ''); }
+// K6: gli id del marcatore come li scrive Max nelle opzioni (lo slug dell'esperimento, il nome corto della variante)
+const EXP_SLUG_RE = /^[A-Za-z0-9_.-]{1,40}$/, VARIANT_SLUG_RE = /^[A-Za-z0-9_.-]{1,20}$/;
+// l'HMAC di un marcatore (K6, regola 5.3 dello statistico): l'unica cosa del marcatore che va nello storico, così un
+// esperimento creato dopo con quel nome può riconoscere la sessione. Senza distinzione di maiuscole
+function markerHash(secret, experiment, variant) {
+  return hmac(secret, 'exp-marker\n' + String(experiment).toLowerCase() + '\n' + String(variant).toLowerCase());
+}
 
 // i blocchi che non sono parole della persona: promemoria di sistema e quelli che inserisce l'IDE o l'app
 const INJECTED = /<(system-reminder|ide_[a-z_]+|command-name|command-message|command-args|local-command-[a-z]+|task-notification)>[\s\S]*?<\/\1>/g;
@@ -114,6 +121,6 @@ const errClass = e => (e && e.constructor && /^[A-Za-z]{1,40}$/.test(e.construct
 module.exports = {
   M, D, E, LABELS, REASONS, feat, none, weakest,
   NAME_RE, isName, nameOr, closedName, nameList, MAX_LIST,
-  hmac, MARKER_RE, parseMarker, stripMarker, personText, normalise, taskKey, KEY_MIN_CHARS, KEY_MIN_WORDS,
+  hmac, MARKER_RE, parseMarker, stripMarker, markerHash, EXP_SLUG_RE, VARIANT_SLUG_RE, personText, normalise, taskKey, KEY_MIN_CHARS, KEY_MIN_WORDS,
   textOf, hasToolResult, isRecord, humanPrompt, isInterruption, errClass,
 };

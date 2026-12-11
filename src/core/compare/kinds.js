@@ -4,7 +4,8 @@
 //
 // UN TIPO PER SESSIONE (una partizione: tipi che si sovrappongono conterebbero due volte la stessa sessione). La
 // precedenza, dalla più forte:
-//   1. il marcatore di un esperimento (K6: qui solo l'aggancio experimentOf, che per ora non dà niente);
+//   1. un esperimento (K6, compare/experiments.js, con l'aggancio experimentOf): la sessione messa dall'ufficio o con il
+//      marcatore nella prima richiesta sta nel suo esperimento, mai in un tipo;
 //   2. un'etichetta di Max: la sessione l'ha messa lui in un tipo (source 'label');
 //   3. la stessa prima richiesta nello stesso progetto, (progetto, P9), mai P9 da solo (source 'p9'): una richiesta
 //      generica o ripetuta dà lo stesso hash in repository diversi;

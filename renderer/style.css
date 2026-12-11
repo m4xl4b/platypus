@@ -75,7 +75,7 @@ select {
 input[type=range] { accent-color: var(--acc); }
 
 /* ---------- UNA famiglia di pannelli: stessa cornice, un'ombra netta, un fondo; cambia solo il colore (--acc) ---------- */
-#board, #archive, #roomlist, #info, #help, #settings, #toast, #search, #worldmap, #bottega, #teams, #sreport, #kinds, #compare, #patterns, #vcr, #empty, .bacheca {
+#board, #archive, #roomlist, #info, #help, #settings, #toast, #search, #worldmap, #bottega, #teams, #sreport, #kinds, #compare, #patterns, #experiments, #vcr, #empty, .bacheca {
   --pad: var(--sp-16);
   background: var(--bg1); color: var(--ink); border: var(--bw-2) solid var(--acc); box-shadow: var(--sh-panel); padding: var(--pad);
   font-size: var(--fs-16); line-height: 1;
@@ -91,6 +91,7 @@ input[type=range] { accent-color: var(--acc); }
 #kinds { --acc: var(--lgrey); } /* come l'archivio, da cui si apre */
 #compare { --acc: var(--lav); } /* il confronto di due sessioni (2.21, K4) */
 #patterns { --acc: var(--lav); } /* gli schemi, molte sessioni insieme (2.21, K5): la stessa famiglia del confronto */
+#experiments { --acc: var(--lav); } /* gli esperimenti (2.21, K6): la stessa famiglia del confronto e degli schemi */
 #toast.ko { --acc: var(--red); }
 #toast, #search, #vcr, #worldmap, .bacheca { --pad: var(--sp-8); }
 /* l'intestazione: una striscia del colore del pannello con il titolo e, a destra, il pulsante di chiusura (un vero pulsante da 24 px) */
@@ -105,7 +106,7 @@ input[type=range] { accent-color: var(--acc); }
 .phead .x:hover { background: var(--red); color: var(--black); }
 .phead .x:focus-visible { outline-offset: -4px; }
 /* i titoli dentro un pannello */
-#settings legend, #help h2, #teams h4, #sreport h4, #sreport legend, #kinds h4, #compare h4, #patterns h4, #bottega .fear h4, #bottega .md .mh, #worldmap .wm-cap, #board tr.sec td {
+#settings legend, #help h2, #teams h4, #sreport h4, #sreport legend, #kinds h4, #compare h4, #patterns h4, #experiments h4, #experiments h5, #bottega .fear h4, #bottega .md .mh, #worldmap .wm-cap, #board tr.sec td {
   font-family: 'PS2P'; font-size: var(--fs-8); line-height: 16px; color: var(--yellow);
 }
 
@@ -1051,3 +1052,60 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 #patterns .ba .lines { margin: var(--sp-4) 0; padding-left: var(--sp-16); }
 #patterns .foot { margin-top: var(--sp-16); }
 #patterns button[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* ---------- gli ESPERIMENTI (2.21, K6): un compito, più varianti, più corse. Nessun colore dice meglio o peggio: lo
+   stato della pulizia e i gradini sono parole; i riquadri cambiano solo il tratto ---------- */
+#experiments { position: absolute; inset: 8px; z-index: 4500; display: flex; flex-direction: column; line-height: 16px; }
+#experiments[hidden] { display: none !important; }
+#experiments .phead { flex: none; }
+#experiments .phead .rl { flex: none; min-height: var(--hit); padding: 0 var(--sp-8); background: var(--black); color: var(--ink); box-shadow: none; }
+#experiments .phead .rl:hover { background: var(--yellow); color: var(--black); }
+#experiments .list { flex: 1; min-height: 0; overflow: auto; }
+#experiments p { margin: var(--sp-4) 0; overflow-wrap: anywhere; }
+#experiments .honest, #experiments .dim { color: var(--dim); }
+#experiments .bad { color: var(--pink); }
+#experiments .warn { color: var(--black); background: var(--yellow); padding: var(--sp-4) var(--sp-8); }
+#experiments .scope { color: var(--black); background: var(--yellow); padding: var(--sp-4) var(--sp-8); }
+#experiments .note { color: var(--ink); border-left: var(--bw-4) solid var(--lgrey); padding: var(--sp-2) var(--sp-8); }
+#experiments h4 { margin: var(--sp-16) 0 var(--sp-4); overflow-wrap: anywhere; }
+#experiments h4 .dim { font-family: 'VT'; font-size: var(--fs-16); }
+#experiments h5 { margin: var(--sp-8) 0 var(--sp-4); overflow-wrap: anywhere; }
+#experiments .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); margin: var(--sp-8) 0; }
+#experiments section { border: var(--bw-2) solid var(--bg2); background: var(--bg); padding: var(--sp-8); margin: var(--sp-8) 0; }
+#experiments section.open, #experiments section.form, #experiments section.tag { border-color: var(--lav); }
+#experiments .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }
+#experiments .top .name { font-size: var(--fs-20); line-height: 20px; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+#experiments .top .n { color: var(--yellow); }
+#experiments .top .acts { margin-left: auto; display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+#experiments .src { white-space: nowrap; padding: 0 var(--sp-4); border: var(--bw-2) dashed var(--lgrey); color: var(--lgrey); }
+#experiments .vars, #experiments .rvars, #experiments .sess, #experiments .rows { margin: var(--sp-4) 0; padding-left: 0; list-style: none; }
+#experiments .vars li, #experiments .sess li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); padding: var(--sp-2) 0; border-top: 1px solid var(--bg2); }
+#experiments .vars b, #experiments .rvars b, #experiments .sess b { color: var(--ink); font-weight: normal; }
+#experiments code { font-family: 'VT', monospace; font-size: var(--fs-16); color: var(--ink); background: var(--black); padding: 0 var(--sp-4); overflow-wrap: anywhere; user-select: all; }
+#experiments .sess .when { color: var(--green); white-space: nowrap; }
+#experiments .sess .ttl { color: var(--ink); min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+#experiments .sess small { color: var(--dim); }
+#experiments .twice { color: var(--ink); border: var(--bw-2) dashed var(--yellow); padding: 0 var(--sp-4); flex: 1 1 100%; }
+#experiments .rvars li { padding: var(--sp-4) 0; border-top: 1px solid var(--bg2); }
+#experiments .cmp { border-top: var(--bw-2) solid var(--bg2); margin-top: var(--sp-8); padding-top: var(--sp-4); }
+#experiments .st { color: var(--ink); padding: var(--sp-2) var(--sp-8); border-left: var(--bw-4) solid var(--lgrey); }
+#experiments .st-unclean, #experiments .st-blocked { border-left-style: double; }
+#experiments .st-partly, #experiments .st-nothing, #experiments .st-wait { border-left-style: dashed; }
+#experiments .row { padding: var(--sp-4) 0; border-top: 1px solid var(--bg2); min-width: 0; }
+#experiments .row p { margin: var(--sp-2) 0 0 1.6em; }
+#experiments .row .el { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); align-items: baseline; }
+#experiments .row .on { color: var(--ink); min-width: 0; overflow-wrap: anywhere; flex: 1 1 200px; }
+#experiments .row .tier { color: var(--lav); border: var(--bw-2) solid var(--lav); padding: 0 var(--sp-4); }
+#experiments .row .verdict { color: var(--ink); }
+#experiments .fld { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: var(--sp-4) 0; }
+#experiments .fld > span { flex: 1 1 100%; color: var(--dim); }
+#experiments .fld.dl > span { flex: 1 1 240px; }
+#experiments input[type=text], #experiments input[type=number], #experiments textarea, #experiments select { font: inherit; background: var(--black); color: var(--ink); border: var(--bw-2) solid var(--lgrey); padding: 0 var(--sp-4); max-width: 100%; }
+#experiments input[type=text], #experiments textarea { width: min(480px, 100%); }
+#experiments input[type=number] { width: 7em; }
+#experiments .vars input[type=text] { width: 8em; }
+#experiments .ctl { display: inline-flex; align-items: center; gap: var(--sp-4); min-height: var(--hit); cursor: pointer; color: var(--dim); }
+#experiments .runs > summary h4 { display: inline; }
+#experiments details summary { cursor: pointer; color: var(--dim); min-height: var(--hit); display: list-item; }
+#experiments .foot { margin-top: var(--sp-16); }
+#experiments button[disabled], #experiments select[disabled] { opacity: .5; cursor: not-allowed; }
