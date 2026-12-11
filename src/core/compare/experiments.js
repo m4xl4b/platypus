@@ -70,6 +70,7 @@ const MAX_RECOMPUTE = 5;
 const FRESH_MS = 24 * 60 * 60 * 1000;        // le opzioni lette entro un giorno dalla fine della corsa sono "in tempo" (CMP-EXP-1)                     // impronte vecchie o mancanti ricalcolate per richiesta
 const CACHE_MS = 10000;
 const OPS = ['create', 'edit', 'tag', 'untag', 'resolve', 'delete'];
+const PLANNED_FROM = ['advised', 'min', 'declared']; // da dove vengono le corse previste (K8; 'declared' K9)
 const HOWS = ['office', 'marker'];
 
 // ---------------------------------------------------------------- la dichiarazione per la guardia (regola 6.1)
@@ -130,7 +131,8 @@ function cleanDef(id, d) {
     primary: OUTCOME_IDS.includes(d.primary) ? d.primary : DEFAULT_PRIMARY, primaryChanged: d.primaryChanged === true,
     delta, locked: num(d.locked) || null, t: num(d.t), rev: Math.floor(num(d.rev)),
     // le corse previste per variante (K8, regola 2.1 dello statistico, CMP-STAT-34): fissate una volta, come locked
-    ...(Number.isInteger(d.planned) && d.planned >= 1 && d.planned <= MAX_PLANNED ? { planned: d.planned, plannedFrom: d.plannedFrom === 'min' ? 'min' : 'advised' } : { planned: null, plannedFrom: null }),
+    // o dichiarate da Max alla creazione (K9, regola 2 dello statistico K9): 'declared', bloccate alla prima corsa
+    ...(Number.isInteger(d.planned) && d.planned >= 1 && d.planned <= MAX_PLANNED ? { planned: d.planned, plannedFrom: PLANNED_FROM.includes(d.plannedFrom) ? d.plannedFrom : 'advised' } : { planned: null, plannedFrom: null }),
   };
 }
 // le definizioni dalle opzioni: { id: def }, solo quelle valide, slug unici
@@ -468,7 +470,7 @@ function weightsOf(C, W, refC, refW) {
 // quando ogni variante ha MIN_N corse, è MIN_N e "non era stato pianificato". Fissato nelle opzioni (planned), come locked:
 // qui solo il calcolo, puro. → { n, from: 'advised' | 'min', frozen } o null (non ancora)
 function plannedOf(def, res) {
-  if (Number.isInteger(def.planned) && def.planned >= 1) return { n: def.planned, from: def.plannedFrom === 'min' ? 'min' : 'advised', frozen: true };
+  if (Number.isInteger(def.planned) && def.planned >= 1) return { n: def.planned, from: PLANNED_FROM.includes(def.plannedFrom) ? def.plannedFrom : 'advised', frozen: true };
   const prim = res.comparisons.map(c => c.rows.find(r => r.outcome === def.primary));
   if (!prim.length || prim.some(r => !r)) return null;
   if (prim.every(r => r.nC >= PILOT && r.nV >= PILOT && r.advised && !r.advised.wait && Number.isFinite(r.advised.shown) && r.advised.shown >= 1)) {
@@ -808,7 +810,8 @@ function describe(res, def) {
   else head.push(tr('Esito principale, scelto prima delle corse: {o}.', { o: OW[res.primary] || res.primary }));
   // le corse previste (K8, CMP-STAT-34): il verdetto si legge lì
   const pl = res.planned;
-  if (pl && pl.from === 'advised') head.push(tr('Corse previste: fissate a {n} per variante; il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
+  if (pl && pl.from === 'declared') head.push(tr('Corse previste: {n} per variante, dichiarate prima delle corse; il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
+  else if (pl && pl.from === 'advised') head.push(tr('Corse previste: fissate a {n} per variante; il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
   else if (pl) head.push(tr('Corse previste: il minimo, {n} per variante (il numero non era stato pianificato); il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
   else head.push(tr('Corse previste: si fissano quando ogni variante ha {k} corse; il verdetto si legge solo quando ogni variante le ha.', { k: PILOT }));
   const BADGE = BADGE_WORD();
@@ -1050,7 +1053,7 @@ class Experiments {
       const sch = schedule(d.id, k, Math.ceil((mine.length + 1) / (2 * k)) + 1);
       return { id: d.id, name: d.name, task: d.task, slug: d.slug, t: d.t, locked: d.locked, primary: d.primary, primaryChanged: d.primaryChanged, delta: { ...d.delta }, control: d.control,
         variants: d.variants.map(v => ({ id: v.id, name: v.name, layer: v.layer, control: v.id === d.control, marker: '[platypus-exp: ' + d.slug + ' / ' + v.name + ']', runs: mine.filter(r => r.variant === v.id).length })),
-        runs: mine.length, twice: mine.filter(r => r.twice).length, last: mine.reduce((m, r) => Math.max(m, r.t || 0), 0) || null, planned: d.planned || null, next: d.variants[sch[mine.length]].id, order: schedule(d.id, k, 2).map(i => d.variants[i].name) };
+        runs: mine.length, twice: mine.filter(r => r.twice).length, last: mine.reduce((m, r) => Math.max(m, r.t || 0), 0) || null, planned: d.planned || null, plannedFrom: d.planned ? d.plannedFrom : null, next: d.variants[sch[mine.length]].id, order: schedule(d.id, k, 2).map(i => d.variants[i].name) };
     });
     const OW = PT.OUTCOME_WORD();
     return { ok: true, experiments, runs, projects, outcomes: OUTCOME_IDS.map(id => ({ id, type: TYPE_OF[id], name: OW[id] || id })), layers: LAYERS, minN: MIN_N, maxVariants: MAX_VARIANTS, maxName: MAX_NAME, maxTask: MAX_TASK };
@@ -1188,7 +1191,8 @@ class Experiments {
         const next = cur ? JSON.parse(JSON.stringify(cur)) : { id: null, t: now, rev: 0, locked: null, primaryChanged: false, delta: {}, task: '' };
         if (j.name !== undefined || !editing) { const n = cleanName(j.name); if (!n) return fail(400, 'name'); next.name = n; }
         if (j.task !== undefined) { if (typeof j.task !== 'string') return fail(400, 'task'); next.task = cleanText(j.task, MAX_TASK) || ''; }
-        const structural = ['slug', 'variants', 'control', 'delta'].filter(k => j[k] !== undefined);
+        // le corse previste dichiarate (K9, regola 2 dello statistico K9): come le varianti, si bloccano alla prima corsa
+        const structural = ['slug', 'variants', 'control', 'delta', 'planned'].filter(k => j[k] !== undefined);
         if (locked && structural.length) return fail(409, 'locked');
         if (j.slug !== undefined) { if (typeof j.slug !== 'string' || !C.EXP_SLUG_RE.test(j.slug)) return fail(400, 'slug'); next.slug = j.slug; }
         else if (!editing) next.slug = slugOf(next.name) || null;
@@ -1224,6 +1228,12 @@ class Experiments {
             dl[k] = c;
           }
           next.delta = dl;
+        }
+        if (j.planned !== undefined) {
+          // vuoto: nessun numero dichiarato (K6 fissa il suo consiglio, CMP-STAT-34); un numero: da MIN_N in su
+          if (j.planned === null || j.planned === '') { next.planned = null; next.plannedFrom = null; }
+          else if (Number.isInteger(j.planned) && j.planned >= MIN_N && j.planned <= MAX_PLANNED) { next.planned = j.planned; next.plannedFrom = 'declared'; }
+          else return fail(400, 'planned');
         }
         const id = cur ? cur.id : this.newId(new Set(Object.keys(this.defs)));
         if (!next.slug) next.slug = 'exp-' + id.slice(0, 6);
@@ -1365,7 +1375,7 @@ function numbersOf(res) {
 
 module.exports = {
   Experiments, FIELDS, FRESH_MS, onTime, timely, settingsHash, analyse, describe, numbersOf, runRange, cleanDefs, cleanDef, cleanDelta, slugOf, setupParts, setupKey, setupHashes, lateParts, ignored, setupChanges,
-  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd, plannedOf, badgeOf, BADGE_WORD, MAX_PLANNED,
+  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd, plannedOf, badgeOf, BADGE_WORD, MAX_PLANNED, PLANNED_FROM, MIN_N,
   weightsOf, weightRow, costPerClosed, closedRuns, W_ROWS, // il peso degli strati (K7)
   SETUP_KEYS, BY_AGE, LAYERS, OUTCOME_IDS, TYPE_OF, DEFAULT_PRIMARY, MAX_VARIANTS, MAX_EXPERIMENTS, MAX_NAME, MAX_TASK, OPS, ID_RE, SID_RE, PILOT, U_HIGH, U_LOW, VERSION_GAP, Z975, Z80,
 };

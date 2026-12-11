@@ -864,5 +864,11 @@
   "Corse consigliate per variante, per vedere una differenza di {d} ({from}) 8 volte su 10, con le corse di adesso: circa {n}. Le corse previste restano {p}.": "Advised runs per variant, to see a difference of {d} ({from}) 8 times out of 10, with the runs so far: about {n}. The planned runs stay {p}.",
   "Il verdetto aspetta {n} corsa per variante.": "The verdict waits for {n} run per variant.",
   "Il verdetto aspetta {n} corse per variante.": "The verdict waits for {n} runs per variant.",
-  "Il verdetto aspetta che ogni variante abbia le corse previste.": "The verdict waits until every variant has its planned runs."
+  "Il verdetto aspetta che ogni variante abbia le corse previste.": "The verdict waits until every variant has its planned runs.",
+  "Corse previste: {n} per variante, dichiarate prima delle corse; il verdetto si legge solo quando ogni variante le ha.": "Planned runs: {n} per variant, declared before the runs; the verdict is read only when every variant has them.",
+  "Le corse previste per variante sono un numero intero, almeno 10; vuoto se non le dichiari.": "Planned runs per variant are a whole number, at least 10; leave it empty if you do not declare them.",
+  "Corse previste per variante (facoltativo; si dichiarano prima delle corse)": "Planned runs per variant (optional; declared before the runs)",
+  "Il verdetto si legge solo quando ogni variante ha queste corse. Vuoto: Platypus fissa il numero consigliato dopo le prime corse. Con il runner (npm run experiment) scrivi qui lo stesso numero di runsPerVariant.": "The verdict is read only when every variant has these runs. Empty: Platypus fixes the advised number after the first runs. With the runner (npm run experiment) write here the same number as runsPerVariant.",
+  "Corse previste per variante: {n}, dichiarate.": "Planned runs per variant: {n}, declared.",
+  "Corse previste per variante: {n}, fissate da Platypus.": "Planned runs per variant: {n}, fixed by Platypus."
 }

@@ -71,7 +71,7 @@ const FIELDS = {
   members: [MEMBER], with: [MEMBER], projects: ['hash'],
   a: 'number', b: 'number', diff: 'number', lo: 'number', hi: 'number', nA: 'number', nB: 'number', p: 'number', m: 'number',
   // un esperimento
-  experiment: 'hash', planned: 'number', plannedFrom: 'enum:advised|min', primaryChanged: 'boolean',
+  experiment: 'hash', planned: 'number', plannedFrom: 'enum:advised|min|declared', primaryChanged: 'boolean',
   variants: [{ variant: 'hash', layer: 'enum:' + LAYERS.join('|'), state: 'enum:' + STATES.join('|'), changed: 'enum:' + LAYERS.join('|'),
     a: 'number', b: 'number', diff: 'number', lo: 'number', hi: 'number', nC: 'number', nV: 'number' }],
 };

@@ -44,6 +44,7 @@
     control: tr('Il controllo non è valido.'),
     primary: tr('L\'esito principale non è valido.'),
     delta: tr('Una delle differenze che contano non è valida.'),
+    planned: tr('Le corse previste per variante sono un numero intero, almeno 10; vuoto se non le dichiari.'),
     locked: tr('L\'esperimento ha già delle corse: si possono cambiare solo il nome, il compito e l\'esito principale.'),
     experiment: tr('Questo esperimento non c\'è più: ricarica.'),
     variant: tr('Questa variante non c\'è più: ricarica.'),
@@ -212,11 +213,12 @@
 
   // il modulo per creare o cambiare un esperimento
   function newForm() {
-    return { id: null, locked: false, name: '', task: '', slug: '', primary: 'O2', delta: {}, control: 0,
+    return { id: null, locked: false, name: '', task: '', slug: '', primary: 'O2', delta: {}, control: 0, planned: '',
       variants: [{ name: 'A', layer: '' }, { name: 'B', layer: 'harness' }] };
   }
   function editForm(x) {
     return { id: x.id, locked: !!x.locked, name: x.name, task: x.task || '', slug: x.slug, primary: x.primary, delta: { ...x.delta },
+      planned: x.planned && x.plannedFrom === 'declared' ? String(x.planned) : '',
       control: Math.max(0, x.variants.findIndex(v => v.control)), variants: x.variants.map(v => ({ name: v.name, layer: v.layer || '' })) };
   }
   function formSection() {
@@ -252,6 +254,13 @@
     const sp = h('select', { 'aria-label': tr('Esito principale'), onchange: e => { f.primary = e.target.value; } }, ...outs.map(o => h('option', { value: o.id, text: o.name })));
     sp.value = f.primary;
     sec.append(h('label', { class: 'fld' }, h('span', { text: tr('Esito principale (si sceglie prima delle corse)') }), sp));
+    // le corse previste per variante (K9, regola 2 dello statistico K9): dichiarate prima, bloccate alla prima corsa
+    if (!f.locked) {
+      const pi = h('input', { type: 'number', min: String((E.data && E.data.minN) || 10), step: '1', oninput: e => { f.planned = e.target.value; } });
+      pi.value = f.planned || '';
+      sec.append(h('label', { class: 'fld' }, h('span', { text: tr('Corse previste per variante (facoltativo; si dichiarano prima delle corse)') }), pi));
+      sec.append(h('p', { class: 'dim', text: tr('Il verdetto si legge solo quando ogni variante ha queste corse. Vuoto: Platypus fissa il numero consigliato dopo le prime corse. Con il runner (npm run experiment) scrivi qui lo stesso numero di runsPerVariant.') }));
+    }
     if (!f.locked) {
       const det = h('details', null, h('summary', { text: tr('Differenze che contano (facoltative)') }));
       det.append(h('p', { class: 'dim', text: tr('Per il numero di corse consigliato. Vuoto: 20 punti per le quote, 15 per la quota dei token, il 30% della media del controllo per i tassi, un rapporto di 0,8 per tempo e costo.') }));
@@ -270,6 +279,8 @@
         b.control = f.control;
         b.delta = { ...f.delta };
         if (f.slug.trim()) b.slug = f.slug.trim();
+        const pt = String(f.planned || '').trim();
+        b.planned = pt === '' ? null : /^\d+$/.test(pt) ? Number(pt) : pt;
       }
       return f.id ? { op: 'edit', id: f.id, ...b } : { op: 'create', ...b };
     };
@@ -293,6 +304,7 @@
         h('button', { type: 'button', disabled: E.busy, onclick: () => { if (confirm(tr('Cancellare l\'esperimento «{name}»? Le sessioni restano; tornano nei loro tipi di lavoro. Non si può annullare.', { name: x.name }))) send({ op: 'delete', id: x.id }, () => { E.shown.delete(x.id); E.results.delete(x.id); E.msg = { text: tr('Esperimento cancellato.') }; }); } }, tr('CANCELLA')))));
     if (x.task) sec.append(h('p', { class: 'dim', text: x.task }));
     sec.append(h('p', { class: 'dim', text: (x.primaryChanged ? tr('Esito principale cambiato dopo le prime corse: tutti gli esiti contano come secondari.') : tr('Esito principale: {o}.', { o: outName(x.primary) })) + (x.locked ? ' ' + tr('Bloccato dal {d}.', { d: when(x.locked) }) : '') }));
+    if (x.planned) sec.append(h('p', { class: 'dim', text: x.plannedFrom === 'declared' ? tr('Corse previste per variante: {n}, dichiarate.', { n: x.planned }) : tr('Corse previste per variante: {n}, fissate da Platypus.', { n: x.planned }) }));
     const ul = h('ul', { class: 'vars' });
     for (const v of x.variants) {
       ul.append(h('li', null, h('b', { text: v.name }), h('span', { class: 'dim', text: v.control ? tr('controllo') : tr('cambia {layer}', { layer: LAYER_NAME()[v.layer] }) }),

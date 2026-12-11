@@ -605,6 +605,62 @@ async function run(ok) {
         `CMP-PRIV-6: due prime richieste che differiscono solo per il marcatore danno lo stesso livello prompt (anche P9 e i token, ${a.prompt.P2.value.tokens} e ${b.prompt.P2.value.tokens}), la stessa impronta e la stessa preparazione; nello storico solo il suo HMAC`);
     } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
   }
+
+  // K9 (regola 2 dello statistico K9): le corse previste per variante dichiarate alla creazione, bloccate alla prima corsa;
+  // K6 usa il numero dichiarato invece di fissare il suo consiglio (CMP-STAT-34 resta per gli esperimenti senza)
+  console.log('esperimenti: le corse previste dichiarate (K9)');
+  {
+    const store = mkStore('reject');
+    const fpc = store.collection('fingerprints');
+    const { x, saved } = mkX(store);
+    const V2 = [{ name: 'A' }, { name: 'B', layer: 'harness' }];
+    const bad = [9, 0, -3, 12.5, '20', 'tante', XP.MAX_PLANNED + 1, true].map(planned => x.apply({ op: 'create', name: 'Dichiarato', variants: V2, planned }));
+    ok(bad.every(r => !r.ok && r.status === 400 && r.reason === 'planned') && saved.calls === 0,
+      'corse previste dichiarate: sotto MIN_N, non intere, testo o troppe → 400 planned, niente salvato');
+    const cr = x.apply({ op: 'create', name: 'Dichiarato', variants: V2, planned: 20 });
+    const id = cr.id;
+    const l0 = x.listing().experiments.find(e => e.id === id);
+    ok(cr.ok && saved.defs[id].planned === 20 && saved.defs[id].plannedFrom === 'declared' && l0.planned === 20 && l0.plannedFrom === 'declared' &&
+      XP.cleanDef(id, saved.defs[id]).plannedFrom === 'declared' && XP.cleanDef(id, { ...saved.defs[id], plannedFrom: 'boh' }).plannedFrom === 'advised',
+      'corse previste dichiarate: alla creazione, nelle opzioni come planned con plannedFrom «declared», nel listato; una provenienza rovinata torna «advised»');
+    const e1 = x.apply({ op: 'edit', id, planned: 30 });
+    const d1 = saved.defs[id].planned;
+    const e2 = x.apply({ op: 'edit', id, planned: null });
+    const d2 = [saved.defs[id].planned, saved.defs[id].plannedFrom];
+    const e3 = x.apply({ op: 'edit', id, planned: 20 });
+    ok(e1.ok && d1 === 30 && e2.ok && d2[0] === null && d2[1] === null && e3.ok && saved.defs[id].planned === 20,
+      'corse previste dichiarate: prima della prima corsa si cambiano e si tolgono (vuoto: nessun numero dichiarato)');
+    const [VA, VB] = saved.defs[id].variants.map(v => v.id);
+    for (let i = 0; i < 12; i++) {
+      fpc.put(fpDoc('da' + i, PJ, T0 + (2 * i) * HOUR, fresh(f => { f.outcomes.O2.value = i < 3 ? 'yes' : 'no'; })));
+      fpc.put(fpDoc('db' + i, PJ, T0 + (2 * i + 1) * HOUR, fresh(f => { withJira(f); f.outcomes.O2.value = i < 9 ? 'yes' : 'no'; })));
+    }
+    for (let i = 0; i < 12; i++) { x.apply({ op: 'tag', id, sid: 'da' + i, variant: VA }); x.apply({ op: 'tag', id, sid: 'db' + i, variant: VB }); }
+    const lk = x.apply({ op: 'edit', id, planned: 40 });
+    const lk2 = x.apply({ op: 'edit', id, planned: null });
+    ok(!lk.ok && lk.status === 409 && lk.reason === 'locked' && !lk2.ok && lk2.reason === 'locked' && saved.defs[id].planned === 20 && saved.defs[id].plannedFrom === 'declared' && saved.defs[id].locked,
+      'corse previste dichiarate: bloccate alla prima corsa, come le varianti (409 locked, né cambiate né tolte)');
+    const res = await x.results(id);
+    const dD = def2({ planned: 20, plannedFrom: 'declared' });
+    const w = both(() => XP.describe(XP.analyse(dD, runsOf()), dD));
+    ok(res.ok && res.numbers.planned.n === 20 && res.numbers.planned.from === 'declared' && res.numbers.planned.frozen && saved.defs[id].planned === 20 && saved.defs[id].plannedFrom === 'declared' &&
+      res.numbers.comparisons[0].badge.state === 'running' && res.numbers.comparisons[0].badge.n === 20 && res.numbers.comparisons[0].verdict === null &&
+      res.result.head.some(h => h === 'Corse previste: 20 per variante, dichiarate prima delle corse; il verdetto si legge solo quando ogni variante le ha.') &&
+      w.en.head.some(h => h === 'Planned runs: 20 per variant, declared before the runs; the verdict is read only when every variant has them.'),
+      `corse previste dichiarate: K6 legge il verdetto a 20 (stato «in corso» con 12, nessun verdetto) e non fissa il suo consiglio al posto del numero dichiarato; «${res.result.head.find(h => /Corse previste/.test(h))}»`);
+    // senza un numero dichiarato K6 fa come prima (CMP-STAT-34): fissa il suo consiglio, una volta
+    const fz = XP.plannedOf({ planned: 20, plannedFrom: 'declared' }, { comparisons: [] });
+    const und = x.apply({ op: 'create', name: 'Senza numero', variants: V2 });
+    const dU = saved.defs[und.id];
+    const before = dU.planned;
+    const frozeU = x.freeze(dU, { planned: { n: 14, from: 'advised', frozen: false } });
+    const frozeD = x.freeze(saved.defs[id], { planned: { n: 14, from: 'advised', frozen: false } });
+    ok(fz.n === 20 && fz.from === 'declared' && fz.frozen && und.ok && before === null && frozeU && dU.planned === 14 && dU.plannedFrom === 'advised' && !frozeD,
+      'corse previste: senza numero dichiarato K6 fissa il consiglio (CMP-STAT-34); con un numero dichiarato non lo sostituisce mai');
+    // il report del giorno accetta la provenienza «declared» nella guardia
+    const DLm = req('compare/daily');
+    ok(/declared/.test(DLm.FIELDS.plannedFrom), 'corse previste dichiarate: la riga del report del giorno le dichiara nella guardia (plannedFrom: declared)');
+  }
 }
 
 // ---------------------------------------------------------------- l'API, sul motore della prova di fumo

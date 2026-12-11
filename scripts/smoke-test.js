@@ -199,6 +199,7 @@ process.on('exit', code => {
   await require('./unit-compare-patterns').run(ok); // 2.21 (K5): gli schemi di molte sessioni (p esatti, correzione su tutta la vista, simulazioni)
   await require('./unit-compare-experiments').run(ok); // 2.21 (K6): gli esperimenti (pulizia, risultati, corse consigliate, marcatore, riservatezza)
   await require('./unit-compare-office').run(ok); // 2.21 (K8): la riga del report, le corse previste, la carta d'identità e il segno, il Libro
+  await require('./unit-experiment-runner').run(ok); // 2.21 (K9): il runner degli esperimenti, con un claude finto (mai quello vero)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
