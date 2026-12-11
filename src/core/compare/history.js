@@ -406,7 +406,8 @@ class FingerprintHistory {
   // (`sessions`) o viva nell'ufficio. Le altre (archiviate mai viste, o di un progetto dimenticato) si calcolano in memoria
   // e non si scrivono (stored: false), così un confronto non riporta niente nello storico dopo "Dimentica" (CMP-COMPARE-1).
   // Le stesse regole del giro di recupero e della fine sessione, che lavorano solo su sessioni con riassunto o dell'ufficio
-  async fingerprintOf(sid, { compute = true, state = null, now = this.clock() } = {}) {
+  // store: false (K8, la carta d'identità di una sessione viva): si calcola in memoria e non si scrive, anche se Platypus la conosce
+  async fingerprintOf(sid, { compute = true, state = null, now = this.clock(), store = true } = {}) {
     if (typeof sid !== 'string' || !SID_RE.test(sid)) return { status: 'invalid', fingerprint: null };
     const doc = this.docOf(sid);
     if (doc && doc.v === F.VERSION) return { status: doc.skipped ? 'skipped' : 'stored', fingerprint: CS.fromDoc(doc) };
@@ -422,7 +423,7 @@ class FingerprintHistory {
     try { const d = this.history.store.collection('sessions').get(sid); if (d) { known = true; project = d.project || null; t = d.t || 0; } } catch {}
     const office = !!(s && s.cwd && !s.demo);
     if (office) { cwd = s.cwd; t = t || s.createdAt || 0; if (!project) { try { project = this.history.keys.keyNow(s.cwd); } catch {} } }
-    const keep = known || office;
+    const keep = (known || office) && store !== false;
     const p = this.prepare(sid, files, { project, t, cwd, live: !!(s && s.cwd) });
     if (!keep) p.keep = false;
     const fp = await this.compute(p, now);

@@ -169,6 +169,7 @@ class History {
       if (this.timer.unref) this.timer.unref();
     }
   }
+  writesOf(coll) { return (this.writes && this.writes[coll]) || 0; }
   flush() {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     if (!this.pending.size) return 0;
@@ -177,7 +178,9 @@ class History {
     // la chiave del progetto può essere arrivata da git nel frattempo
     for (const x of batch) if (x.doc.project) x.doc.project = this.keys.canonical(x.doc.project);
     const put = x => { const c = this.store.collection(x.coll); const old = x.merge ? c.get(x.doc._id) : null; c.put(old ? { ...old, ...x.doc } : x.doc); };
-    try { this.store.transaction(() => { for (const x of batch) put(x); }); return batch.length; }
+    // quante scritture per collezione (K8, CMP-OFFICE-1): il timbro delle cache che dipendono dalle impronte
+    const count = xs => { this.writes = this.writes || {}; for (const x of xs) this.writes[x.coll] = (this.writes[x.coll] || 0) + 1; };
+    try { this.store.transaction(() => { for (const x of batch) put(x); }); count(batch); return batch.length; }
     catch (e) {
       // un altro Platypus tiene il database (una compattazione, un "Dimentica"): niente va perso, si riprova tra poco
       if (isBusy(e)) {
@@ -188,7 +191,7 @@ class History {
       }
       // uno sbagliato non deve far perdere gli altri: si riprova uno per uno e si scrive nel registro chi non entra
       let n = 0, bad = 0;
-      for (const x of batch) { try { put(x); n++; } catch { bad++; } }
+      for (const x of batch) { try { put(x); n++; count([x]); } catch { bad++; } }
       this.log(`store: ${bad} documenti non salvati nello storico (${e && e.message || e})`);
       return n;
     }
@@ -205,7 +208,8 @@ class History {
   // tutta (SEC-DATA-5). Svuotarla aspetta le scritture in corso: chi risponde dopo aspetta this.forgetting.
   // kinds: i tipi di lavoro (2.21, compare/kinds.js): le sessioni e le regole del progetto escono da ogni tipo, i tipi
   // rimasti vuoti se ne vanno con il loro nome (che sta nelle opzioni)
-  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null, fingerprints = null, kinds = null, experiments = null } = {}) {
+  // daily: le righe del report giornaliero su schemi ed esperimenti (2.21, K8, compare/daily.js), anche quelle con più progetti
+  forgetProject(key, { state = null, bottega = null, stats = null, embedder = null, fingerprints = null, kinds = null, experiments = null, daily = null } = {}) {
     if (typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key)) return null;
     this.forgetGen = (this.forgetGen || 0) + 1; // chi calcola qualcosa in un thread a parte non lo salva più (CMP-PRIV-17)
     const keys = this.keys.allKeys(key);
@@ -228,6 +232,7 @@ class History {
     if (fingerprints) { try { fingerprints.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // le impronte in attesa (CMP-STORE-8)
     if (kinds) { try { removed.kinds = kinds.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // prima di forgetProject dello store: i nomi dei tipi che se ne vanno
     if (experiments) { try { removed.experiments = experiments.forget(k, sessions); } catch (e) { this.log('store: ' + e.message); } } // le corse (2.21, K6) e gli esperimenti rimasti senza, con i nomi
+    if (daily) { try { removed.daily = daily.forget(k); } catch (e) { this.log('store: ' + e.message); } } // le righe del report su schemi ed esperimenti (2.21, K8)
     this.flush();
     for (const kk of keys) removed.documents += this.store.forgetProject(kk);
     // i riassunti e le impronte delle sessioni con la chiave della cartella (scritti prima che git rispondesse) e i passi

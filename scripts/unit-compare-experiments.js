@@ -55,7 +55,9 @@ function fresh(mut) {
   return f;
 }
 const withJira = f => { f.harness.H3.value.tools = { github: 12, jira: 4 }; f.harness.H3.value.hmac = { github: 'ddddddddddddddd1', jira: 'ddddddddddddddd2' }; };
-const def2 = (o = {}) => ({ id: EXP, name: 'x', slug: 'x', variants: [{ id: IDA, name: 'A', layer: null }, { id: IDB, name: 'B', layer: 'harness' }], control: IDA, primary: 'O2', primaryChanged: false, delta: {}, rev: 0, ...o });
+const def2 = (o = {}) => ({ id: EXP, name: 'x', slug: 'x', variants: [{ id: IDA, name: 'A', layer: null }, { id: IDB, name: 'B', layer: 'harness' }], control: IDA, primary: 'O2', primaryChanged: false, delta: {}, rev: 0,
+  // K8 (CMP-STAT-34): il verdetto aspetta le corse previste; qui fissate a 10, la regola ha le sue prove in unit-compare-office.js
+  planned: 10, plannedFrom: 'advised', ...o });
 // corse alternate A, B, A, B… con O2 "yes" secondo la quota
 function runsOf({ n = 12, pa = 0.25, pb = 0.75, mutA = null, mutB = null, order = 'alt', t0 = T0 } = {}) {
   const out = [];
@@ -287,7 +289,7 @@ async function run(ok) {
     const a4 = XP.advise('O3.active', [0, 0.6, 1.2, 0.3, 0.9], [0, 0.6, 1.2, 0.3, 0.9], { stated: 0.8 });
     ok(a1.n === 107 && a1.shown === 110 && near(a1.mdd, 0.626, 0.001) && a2.pFrom === 'worst' && a2.pbar === 0.5 && a3.wait && XP.advise('O3.active', [], [], { history: { 'O3.active': { n: 25, sd: 1, mean: 3 } } }).n === XP.advisedMean(1, Math.log(1.25)) && XP.advise('O3.active', [], [], { history: { 'O3.active': { n: 19, sd: 1, mean: 3 } } }).wait && a4.sdFrom === 'runs' && a4.delta.from === 'stated' && a4.shown % 5 === 0,
       'corse consigliate: 107 → circa 110 (multipli di 5); con 10 corse per lato si vedono solo 63 punti; prima di 5 corse la quota del 50% o la varianza dello storico (≥ 20 sessioni), se no si aspetta');
-    const wa = both(() => XP.describe(XP.analyse(def2(), runsOf({ n: 3 })), def2()));
+    const wa = both(() => XP.describe(XP.analyse(def2({ planned: null }), runsOf({ n: 3 })), def2({ planned: null }))); // K8: prima che le corse previste si fissino
     ok(/The advised number appears after 5 runs per variant/.test(wa.en.comparisons[0].rows[0].advised.text) === false && /about 110/.test(wa.en.comparisons[0].rows[0].advised.text) && /50%/.test(wa.en.comparisons[0].rows[0].advised.basis) && /estimate, it changes as runs come in/.test(wa.en.comparisons[0].rows[0].advised.text),
       `corse consigliate: con 3 corse, la quota del 50% (${wa.en.comparisons[0].rows[0].advised.text})`);
     const dl = [XP.deltaOf('O2'), XP.deltaOf('O8'), XP.deltaOf('O5', undefined, 10), XP.deltaOf('O3.cost'), XP.deltaOf('O2', 15), XP.deltaOf('O3.cost', 0.7)];
@@ -373,7 +375,8 @@ async function run(ok) {
     const ed = x.apply({ op: 'edit', id, variants: [{ name: 'A' }, { name: 'C', layer: 'loop' }] });
     const ed2 = x.apply({ op: 'edit', id, name: NAME + ' 2' });
     ok(!ed.ok && ed.status === 409 && ed.reason === 'locked' && ed2.ok && saved.defs[id].name === NAME + ' 2' && !saved.defs[id].primaryChanged, 'cambia: dopo la prima corsa le varianti no (409 locked); il nome sì');
-    // i risultati dal servizio
+    // i risultati dal servizio (K8: le corse previste fissate a 10, come in def2)
+    x.defs[id].planned = 10; x.defs[id].plannedFrom = 'advised';
     const res = await x.results(id);
     ok(res.ok && res.numbers.variants.every(v => v.counted === 12) && res.numbers.comparisons[0].clean && res.numbers.comparisons[0].verdict === 'supports' && !FORBIDDEN.test(j(res.result)),
       `risultati: dalle impronte dello storico, 12 corse per variante, pulito (${res.numbers.comparisons[0].rows[0].tier})`);
@@ -453,6 +456,7 @@ async function run(ok) {
         }
       };
       for (let i = 0; i < 12; i++) put(make, i);
+      x.defs[cr.id].planned = 10; x.defs[cr.id].plannedFrom = 'advised'; // K8: le corse previste, come in def2
       for (let i = 0; i < 12; i++) { x.apply({ op: 'tag', id: cr.id, sid: 'oa' + i, variant: d.variants[0].id }); x.apply({ op: 'tag', id: cr.id, sid: 'ob' + i, variant: d.variants[1].id }); }
       return { store, x, id: cr.id };
     };
@@ -667,7 +671,7 @@ async function apiTests(ok, { port, get, core, settingsPath, withSession }) {
     'API: «Dimentica questo progetto» toglie le corse e l\'esperimento rimasto senza, con i nomi dal file; quello mai usato resta');
 }
 
-module.exports = { run, apiTests, BOOT_EXPERIMENTS };
+module.exports = { run, apiTests, BOOT_EXPERIMENTS, def2, runsOf, fresh, withJira, mkStore, mkX, fpDoc, SECRET, IDA, IDB, IDC, EXP, PJ, PJ2, T0, FORBIDDEN };
 if (require.main === module) {
   const done = require('./test-guard').untilTheEnd('unit-compare-experiments');
   let fail = 0, pass = 0;

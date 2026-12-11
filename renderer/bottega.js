@@ -46,7 +46,7 @@
 
   window.openBottega = function (sid, lessonId, opts = {}) {
     B.open = true; B.focus = lessonId || null; B.sig = ''; B.scrolled = false; B.md = null;
-    B.tab = ['feedback', 'history', 'fear'].includes(opts.tab) ? opts.tab : 'lessons'; B.fb = null; B.fbAt = 0; B.hist = null; B.histTable = false; B.find = { kind: 'file', q: '', err: false, res: null, busy: false };
+    B.tab = ['lessons', 'feedback', 'history', 'fear', 'experiments'].includes(opts.tab) ? opts.tab : 'lessons'; B.xp = null; B.fb = null; B.fbAt = 0; B.hist = null; B.histTable = false; B.find = { kind: 'file', q: '', err: false, res: null, busy: false };
     B.q = sid ? { sid } : opts.key ? { key: opts.key } : null;
     if (!B.q) return;
     el().hidden = false;
@@ -65,7 +65,7 @@
   async function load() {
     try {
       const d = await (await apiFetch('/api/bottega?' + new URLSearchParams(B.q))).json();
-      if (d && d.ok) { B.data = d; render(); if (B.tab === 'feedback') loadFeedback(); if (B.tab === 'history' && !B.hist) loadHistory(); }
+      if (d && d.ok) { B.data = d; render(); if (B.tab === 'feedback') loadFeedback(); if (B.tab === 'history' && !B.hist) loadHistory(); if (!B.xp) loadXp(); }
       else el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))}</h3>`) + `<p>${esc(tr('Nessun libro per questo progetto, per ora: nasce da solo quando l\'ufficio segue una sua sessione. Avvia claude in quella cartella e torna qui.'))}</p>`, bindClose();
     } catch {}
   }
@@ -146,7 +146,7 @@
 
   function tabsHtml() {
     const tab = (k, label) => `<button data-tab="${k}" class="${B.tab === k ? 'on' : ''}">${esc(label)}</button>`;
-    return `<div class="tabs">${tab('lessons', tr('LEZIONI'))}${tab('fear', tr('PAURE'))}${tab('feedback', tr('FEEDBACK'))}${tab('history', tr('STORIA'))}</div>`;
+    return `<div class="tabs">${tab('lessons', tr('LEZIONI'))}${tab('fear', tr('PAURE'))}${tab('feedback', tr('FEEDBACK'))}${tab('history', tr('STORIA'))}${tab('experiments', B.xp && B.xp.list ? tr('ESPERIMENTI · {n}', { n: B.xp.list.length }) : tr('ESPERIMENTI'))}</div>`;
   }
   function bindTabs() {
     for (const b of el().querySelectorAll('[data-tab]')) b.onclick = () => {
@@ -156,7 +156,60 @@
       if (B.tab === 'feedback') loadFeedback();
       if (B.tab === 'history') loadHistory();
       if (B.tab === 'fear') loadFear();
+      if (B.tab === 'experiments') loadXp();
     };
+  }
+
+  // ---- scheda ESPERIMENTI (2.21, K8): gli esperimenti con corse in questo progetto, per data dell'ultima corsa (mai per
+  // esito, regola 4.2 dello statistico). Qui si leggono; si creano e si cambiano da ESPERIMENTI nell'archivio. Lo stato di
+  // ogni variante contro il controllo e la frase dell'esito principale vengono dal motore (K6), niente di nuovo
+  async function loadXp() {
+    const at = Date.now();
+    let list = null, none = 0;
+    try {
+      const d = await (await apiFetch('/api/experiments')).json();
+      if (d && d.ok) {
+        const key = B.data && B.data.key;
+        const mine = d.experiments.filter(x => d.runs.some(r => r.experiment === x.id && r.project === key));
+        mine.sort((a, b) => (b.last || 0) - (a.last || 0) || (a.id < b.id ? -1 : 1));
+        none = d.experiments.filter(x => !x.runs).length;
+        const res = await Promise.all(mine.slice(0, 20).map(x => apiFetch('/api/experiments?id=' + encodeURIComponent(x.id)).then(r => r.json()).catch(() => null)));
+        list = mine.slice(0, 20).map((x, i) => ({ x, r: res[i] && res[i].ok ? res[i].result : null }));
+      }
+    } catch {}
+    B.xp = list ? { at, list, none } : { at, error: true };
+    if (B.open && B.data) { B.sig = ''; render(); }
+  }
+  function xpCard({ x, r }) {
+    const LN = { prompt: tr('PROMPT'), context: tr('CONTESTO'), harness: tr('HARNESS'), loop: tr('LOOP') };
+    const vars = x.variants.map(v => v.name + ' ' + (v.control ? tr('controllo') : tr('cambia {layer}', { layer: LN[v.layer] || v.layer }))).join(', ');
+    const runs = trn('{n} corsa', '{n} corse', x.runs, { n: x.runs }) + ' (' + x.variants.map(v => v.runs).join(' · ') + ')';
+    const cmps = r ? r.comparisons : [];
+    const badges = cmps.map(c => `<b class="xb" title="${esc(c.title)}">${esc(c.name)}: ${esc(c.badge ? c.badge.text : '')}</b>`).join(' ');
+    const prim = cmps.map(c => { const p = c.rows.find(y => y.primary) || c.rows[0]; return p ? (cmps.length > 1 ? c.name + ': ' : '') + p.text : ''; }).filter(Boolean);
+    const next = x.variants.find(v => v.id === x.next);
+    const few = cmps.some(c => c.badge && c.badge.state === 'few') || !cmps.length;
+    // il nome prima, gli stati delle varianti sotto (uno per riga se non stanno insieme): a 560 px il nome non si spezza tra le etichette
+    return `<div class="lesson xp"><div class="lt">${esc(x.name)}</div>${badges ? `<div class="xbs">${badges}</div>` : ''}` +
+      `<div class="ld">${esc(vars)} · ${esc(runs)}${x.last ? ' · ' + esc(tr('ultima corsa {d}', { d: day(x.last) })) : ''}</div>` +
+      prim.map(t => `<div class="ftx">${esc(t)}</div>`).join('') +
+      (few && next ? `<div class="ld">${esc(tr('Prossima corsa consigliata: {v}, con il marcatore', { v: next.name }))} <code>${esc(next.marker)}</code></div>` : '') +
+      (!r ? `<div class="ld">${esc(tr('I risultati non si sono potuti leggere adesso.'))}</div>` : '') +
+      `<div class="la"><button data-xshow="${esc(x.id)}">${esc(tr('APRI I RISULTATI'))}</button></div></div>`;
+  }
+  function renderXp() {
+    const d = B.data, x = B.xp;
+    const body = !x ? `<p class="dim">${esc(tr('Carico gli esperimenti…'))}</p>`
+      : x.error ? `<p class="dim">${esc(tr('Gli esperimenti non si possono leggere adesso.'))}</p>`
+      : x.list.length ? x.list.map(xpCard).join('')
+      : `<p>${esc(tr('Nessun esperimento con corse in questo progetto. Un esperimento è lo stesso compito ripetuto con varianti che cambiano un livello solo. Crealo da ESPERIMENTI nell\'archivio; poi, a ogni corsa, scrivi da solo su una riga della prima richiesta il marcatore della variante, per esempio {example}, oppure usa ESPERIMENTO sulla bacheca della sessione.', { example: '[platypus-exp: mio-esperimento / B]' }))}</p><div class="la"><button data-xopen="1">${esc(tr('APRI ESPERIMENTI'))}</button></div>`;
+    const none = x && x.none ? `<p class="dim">${esc(trn('{n} esperimento senza corse, per ora: lo trovi in ESPERIMENTI nell\'archivio.', '{n} esperimenti senza corse, per ora: li trovi in ESPERIMENTI nell\'archivio.', x.none, { n: x.none }))}</p>` : '';
+    el().innerHTML = panelHead(`<h3>${esc(tr('LIBRO DELLA BOTTEGA'))} · ${esc(d.name)}</h3>`) + tabsHtml() +
+      `<p class="honest">${esc(tr('Gli esperimenti con corse in questo progetto, dall\'ultima corsa. Qui si leggono; si creano e si cambiano da ESPERIMENTI nell\'archivio.'))}</p>` +
+      `<div class="list xps">${body}${none}</div>`;
+    bindClose(); bindTabs();
+    for (const b of el().querySelectorAll('[data-xshow]')) b.onclick = () => { if (window.openExperiments) openExperiments({ show: b.dataset.xshow }); };
+    for (const b of el().querySelectorAll('[data-xopen]')) b.onclick = () => { if (window.openExperiments) openExperiments(); };
   }
 
   // ---- scheda STORIA (S12): come vanno le sessioni del progetto, settimana per settimana
@@ -377,11 +430,12 @@
   function render() {
     const d = B.data;
     const fbTab = B.tab === 'feedback';
-    const sig = JSON.stringify([B.fear && B.fear.at, B.hist && B.hist.at, B.histTable, B.find.res && B.find.res.at, B.find.busy, d.lessons.map(l => [l.id, l.count, l.pinned, l.ignored, l.level]), d.learning, B.showObs, B.showIgnored, B.focus, B.md, d.mute, B.tab, B.fb && [B.fb.length, B.fb[0] && B.fb[0].id, B.fb.map(e => e.outcome).join()]]);
+    const sig = JSON.stringify([B.xp && B.xp.at, B.fear && B.fear.at, B.hist && B.hist.at, B.histTable, B.find.res && B.find.res.at, B.find.busy, d.lessons.map(l => [l.id, l.count, l.pinned, l.ignored, l.level]), d.learning, B.showObs, B.showIgnored, B.focus, B.md, d.mute, B.tab, B.fb && [B.fb.length, B.fb[0] && B.fb[0].id, B.fb.map(e => e.outcome).join()]]);
     if (sig === B.sig) return;
     B.sig = sig;
     if (B.tab === 'history') return renderHistory();
     if (B.tab === 'fear') return renderFear();
+    if (B.tab === 'experiments') return renderXp();
     const live = window.sessions ? new Set(sessions().filter(s => !s.demo).map(s => s.id)) : new Set();
     const isDemo = window.sessions && sessions().some(s => s.demo && s.cwd === d.cwd);
     const lessons = d.lessons.filter(l => !l.ignored && l.level === 'lesson');

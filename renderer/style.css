@@ -372,6 +372,9 @@ body.tiny .podlabel small { display: none; }
 #archive td { color: var(--ink); }
 #archive td.when { color: var(--green); }
 #archive .acts { display: flex; gap: var(--sp-4); }
+/* il segno HARNESS CAMBIATO sotto la data (2.21, K8, CMP-UX-17): una parola, colore neutro (mai rosa: non è un allarme) */
+#archive td.when .hsign { display: block; margin-top: var(--sp-4); min-height: 24px; padding: var(--sp-4); font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; color: var(--black); background: var(--lgrey); box-shadow: none; white-space: nowrap; }
+#archive td.when .hsign:hover, #archive td.when .hsign:focus-visible { background: var(--yellow); }
 #archive code { font-family: 'PS2P'; font-size: var(--fs-8); color: var(--green); }
 #archive td.proj .live { background: var(--green); }
 
@@ -675,6 +678,11 @@ body.tiny .podlabel small { display: none; }
 #bottega .lt b { margin-right: var(--sp-4); }
 #bottega .lt b.ok { background: var(--green); } #bottega .lt b.pin { background: var(--yellow); } #bottega .lt b.off { background: var(--dgrey); color: var(--ink); }
 #bottega .ld { color: var(--dim); margin: var(--sp-2) 0; }
+/* lo stato di una variante nella scheda ESPERIMENTI (K8): neutro, nessun colore dice meglio o peggio */
+/* K8: lo stato di ogni variante nel Libro, sotto il nome; neutro, mai un colore che giudica */
+#bottega .xbs { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-4) 0; }
+#bottega .xbs b.xb { display: inline-block; font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; padding: var(--sp-4); background: var(--bg2); color: var(--ink); white-space: nowrap; }
+#bottega .xp .ftx { color: var(--ink); margin: var(--sp-4) 0 0; overflow-wrap: anywhere; }
 #bottega .ev { margin: var(--sp-8) 0; padding-left: var(--sp-16); list-style: square; }
 #bottega .ev li { overflow-wrap: anywhere; }
 #bottega .ev .w, #bottega .fbrow .w { color: var(--yellow); }
@@ -933,6 +941,13 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 @media (max-width: 520px) { #board .c-busy { display: none; } }
 /* l'archivio a 800 px scorreva di lato in italiano: via l'origine nelle finestre strette */
 @media (max-width: 900px) { #archive .c-kind { display: none; } }
+/* a 560 px le azioni della riga andavano fuori vista, dietro uno scorrimento orizzontale (CMP-UX-16): vanno a capo, stesso
+   ordine e stessi nomi */
+@media (max-width: 600px) {
+  #archive td.acts { flex-wrap: wrap; white-space: normal; min-width: 172px; }
+  #archive td.when, #archive td.when .hsign { white-space: normal; }
+  #archive td.when .hsign { line-height: 12px; }
+}
 /* in una finestra bassa la colonna dei piani non ci stava (ARCHIVIO fuori vista a 800×500): pulsanti senza la riga del nome */
 @media (max-height: 560px) { #elevator { gap: var(--sp-4); padding: var(--sp-4); } #elevator button small { display: none; } #elevator .disp { padding: var(--sp-4) 0; } }
 /* la mappa in una finestra stretta: ogni asse ha la sua riga, così il menu si legge intero (UI-I18N-6) */
@@ -978,6 +993,11 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 #compare .bad { color: var(--pink); }
 #compare .warn { color: var(--black); background: var(--pink); padding: var(--sp-4) var(--sp-8); }
 #compare .wait { color: var(--ink); border: var(--bw-2) dashed var(--lav); padding: var(--sp-8); }
+/* la carta d'identità (K8): una riga per livello; il segno nella stessa cornice tratteggiata dell'attesa, non in rosa */
+#compare .card .cl { margin: var(--sp-4) 0; overflow-wrap: anywhere; }
+#compare .card .cl b { margin-right: var(--sp-4); }
+#compare .card .sign { margin-top: var(--sp-8); }
+#compare .card .sign p { margin: var(--sp-4) 0; }
 #compare h4 { margin: var(--sp-16) 0 var(--sp-4); }
 #compare h4 .dim { font-family: 'VT'; font-size: var(--fs-16); }
 #compare .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); margin: var(--sp-8) 0; }

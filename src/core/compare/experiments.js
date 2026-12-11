@@ -59,6 +59,7 @@ const Z975 = 1.95996, Z80 = 0.84162;
 const U_HIGH = 0.8, U_LOW = 0.2;            // l'ordine a blocchi (regola 4.1)
 const VERSION_GAP = 0.5;                     // la quota di una versione di Claude Code: 50 punti (regola 1.7)
 const PILOT = 5;                             // corse per variante per stimare la varianza (regola 3.2)
+const MAX_PLANNED = 100000;                  // le corse previste per variante (K8): un numero intero, al massimo questo
 const HISTORY_MIN = 2 * MIN_N, HISTORY_SCAN = 200;
 const ID_RE = /^[0-9a-f]{16}$/;
 const SID_RE = /^[A-Za-z0-9._:-]{1,120}$/;   // come compare/history.js e kinds.js
@@ -128,6 +129,8 @@ function cleanDef(id, d) {
     id, name, task: cleanText(d.task, MAX_TASK) || '', slug, variants, control,
     primary: OUTCOME_IDS.includes(d.primary) ? d.primary : DEFAULT_PRIMARY, primaryChanged: d.primaryChanged === true,
     delta, locked: num(d.locked) || null, t: num(d.t), rev: Math.floor(num(d.rev)),
+    // le corse previste per variante (K8, regola 2.1 dello statistico, CMP-STAT-34): fissate una volta, come locked
+    ...(Number.isInteger(d.planned) && d.planned >= 1 && d.planned <= MAX_PLANNED ? { planned: d.planned, plannedFrom: d.plannedFrom === 'min' ? 'min' : 'advised' } : { planned: null, plannedFrom: null }),
   };
 }
 // le definizioni dalle opzioni: { id: def }, solo quelle valide, slug unici
@@ -457,6 +460,38 @@ function weightsOf(C, W, refC, refW) {
   return { setup, rows, cpc };
 }
 
+// ---------------------------------------------------------------- le corse previste e lo stato (K8)
+// Le corse previste per variante (regola 2.1 dello statistico K8, CMP-STAT-34): letto dopo ogni corsa, il verdetto di K6
+// sbaglia il 6–22% delle volte su esperimenti nulli; letto a un numero fissato prima, il 2–5%. Il numero è quello
+// consigliato per l'esito principale (il più grande tra i confronti con il controllo), la prima volta che esiste con
+// almeno PILOT corse per variante (la varianza delle corse pilota è messa insieme, cieca alla differenza); se non esiste
+// quando ogni variante ha MIN_N corse, è MIN_N e "non era stato pianificato". Fissato nelle opzioni (planned), come locked:
+// qui solo il calcolo, puro. → { n, from: 'advised' | 'min', frozen } o null (non ancora)
+function plannedOf(def, res) {
+  if (Number.isInteger(def.planned) && def.planned >= 1) return { n: def.planned, from: def.plannedFrom === 'min' ? 'min' : 'advised', frozen: true };
+  const prim = res.comparisons.map(c => c.rows.find(r => r.outcome === def.primary));
+  if (!prim.length || prim.some(r => !r)) return null;
+  if (prim.every(r => r.nC >= PILOT && r.nV >= PILOT && r.advised && !r.advised.wait && Number.isFinite(r.advised.shown) && r.advised.shown >= 1)) {
+    return { n: Math.min(MAX_PLANNED, Math.max(...prim.map(r => r.advised.shown))), from: 'advised', frozen: false };
+  }
+  if (prim.every(r => r.nC >= MIN_N && r.nV >= MIN_N)) return { n: MIN_N, from: 'min', frozen: false };
+  return null;
+}
+// lo stato di una variante contro il controllo, per il Libro (regola 4.1): il primo che vale vince
+//   unclean (anche la versione di Claude Code, o il livello dichiarato senza cambi) → blocked → few (l'esito principale
+//   sotto MIN_N da una parte) → running (k di N previste: nessuna parola di verdetto) → supports → confirm → none
+function badgeOf(c, planned, primaryId) {
+  if (c.ready && (!c.clean || c.nothing)) return { state: 'unclean' };
+  if (c.ready && c.blocked) return { state: 'blocked' };
+  const p = c.rows.find(r => r.outcome === primaryId);
+  if (!c.ready || !p || p.tier === 'few') return { state: 'few' };
+  const k = Math.min(p.nC, p.nV);
+  if (!planned || k < planned.n) return { state: 'running', k, n: planned ? planned.n : null };
+  if (p.tier === 'supports') return { state: 'supports' };
+  if (p.tier === 'confirm' || p.tier === 'sofar') return { state: 'confirm' };
+  return { state: 'none' };
+}
+
 // ---------------------------------------------------------------- l'analisi (pura, senza lingua)
 // def: la definizione; runs: [{ sid, variant, t, how, state ('ok' | 'running' | 'twice' | 'skipped' | 'old' | 'missing' |
 // 'pending'), fp, recomputed, settings (l'istantanea delle opzioni o null), at (quando è stata calcolata l'impronta) }];
@@ -587,16 +622,29 @@ function analyse(def, runs, { history = {} } = {}) {
   const bp = X.bh(sec.map(r => r.cell.p), Q);
   sec.forEach((r, i) => { r.pass = bp[i]; });
   res.family = { primary: k1, secondary: sec.length };
-  // i gradini (regola 2.5): supports (la frase dell'esperimento) | confirm (da confermare) | none (nessuna differenza chiara)
+  // le corse previste per variante (K8, regola 2.1, CMP-STAT-34): il verdetto si legge solo lì, non dopo ogni corsa
+  res.planned = plannedOf(def, res);
+  // i gradini (regola 2.5): supports (la frase dell'esperimento) | sofar (una differenza finora: il verdetto aspetta le
+  // corse previste, K8) | confirm (da confermare) | none (nessuna differenza chiara)
   for (const c of res.comparisons) {
     for (const r of c.rows) {
       if (!r.cell) { r.tier = 'few'; continue; }
       const excludes0 = r.cell.lo > 0 || r.cell.hi < 0;
       if (!r.pass || !excludes0) { r.tier = 'none'; continue; }
-      r.tier = r.primary && c.ready && c.clean && !c.partlyChecked && !c.nothing && !c.blocked ? 'supports' : 'confirm';
+      if (!(r.primary && c.ready && c.clean && !c.partlyChecked && !c.nothing && !c.blocked)) { r.tier = 'confirm'; continue; }
+      r.tier = res.planned && Math.min(r.nC, r.nV) >= res.planned.n ? 'supports' : 'sofar';
+    }
+    // CMP-OFFICE-5: prima delle corse previste l'esito principale non ha nessun gradino di verdetto, nemmeno "nessuna
+    // differenza chiara" o "da confermare": aspetta, in qualsiasi direzione (sofarDiff: c'è una differenza finora)
+    for (const r of c.rows) {
+      if (!r.primary || !r.cell || r.tier === 'few') continue;
+      if (res.planned && Math.min(r.nC, r.nV) >= res.planned.n) continue;
+      r.sofarDiff = r.tier === 'sofar' || r.tier === 'confirm';
+      r.tier = 'sofar';
     }
     const p = c.rows.find(r => r.primary);
     c.verdict = p && p.tier === 'supports' ? 'supports' : null;
+    c.badge = badgeOf(c, res.planned, def.primary);
   }
   // il prossimo nell'ordine consigliato
   const k = def.variants.length;
@@ -619,6 +667,8 @@ const STATE_WORD = () => ({
   missing: tr('nessuna impronta (il transcript non c\'è più, o la sessione è appena finita)'),
   pending: tr('impronta non ancora calcolata (al massimo {n} per volta): riapri i risultati per calcolarne altre', { n: MAX_RECOMPUTE }),
 });
+// le parole dello stato di una variante (K8, regola 4.1): le stesse dei gradini di K6, più non pulito e a blocchi
+const BADGE_WORD = () => ({ unclean: tr('NON PULITO'), blocked: tr('CORSE A BLOCCHI'), few: tr('DATI INSUFFICIENTI'), supports: tr('SOSTIENE UNA DIFFERENZA'), confirm: tr('DA CONFERMARE'), none: tr('NESSUNA DIFFERENZA CHIARA') });
 const TAIL = () => tr('Le corse non sono state assegnate a caso e le condizioni possono cambiare tra una corsa e l\'altra; quello che Platypus non misura non è controllato.');
 const when = t => { try { return new Date(t).toLocaleString(i18n.localeTag(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 const day = t => { try { return new Date(t).toLocaleDateString(i18n.localeTag(), { day: 'numeric', month: 'short' }); } catch { return ''; } };
@@ -638,7 +688,7 @@ function deltaText(type, dl) {
   if (type === 'rate') return dl.from === 'default' ? tr('il 30% della media del controllo ({v} ogni 100 azioni)', { v: D.nf({ maximumFractionDigits: 1 }).format(dl.delta) }) : sizeText(type, dl.delta);
   return tr('un rapporto di {r}', { r: D.nf({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(dl.ratio || Math.exp(-dl.delta)) });
 }
-function advisedText(a, cmpName, nC, nV) {
+function advisedText(a, cmpName, nC, nV, planned = null) {
   if (!a) return null;
   const out = {};
   const dt = deltaText(a.type, a.delta);
@@ -646,7 +696,10 @@ function advisedText(a, cmpName, nC, nV) {
   if (a.wait || a.shown === null || a.shown === undefined) {
     out.text = a.delta ? tr('Il numero di corse consigliato compare dopo {k} corse per variante.', { k: PILOT }) : tr('Il numero di corse consigliato compare dopo {k} corse per variante (serve la media del controllo).', { k: PILOT });
   } else {
-    out.text = tr('Corse consigliate per variante, per vedere una differenza di {d} ({from}) 8 volte su 10: circa {n}. È una stima, cambia con le corse che arrivano.', { d: dt, from, n: a.shown });
+    // fissate le corse previste (K8, CMP-OFFICE-5): il numero di adesso si dice, ma le corse previste non cambiano più
+    out.text = planned && planned.frozen
+      ? tr('Corse consigliate per variante, per vedere una differenza di {d} ({from}) 8 volte su 10, con le corse di adesso: circa {n}. Le corse previste restano {p}.', { d: dt, from, n: a.shown, p: planned.n })
+      : tr('Corse consigliate per variante, per vedere una differenza di {d} ({from}) 8 volte su 10: circa {n}. È una stima, cambia con le corse che arrivano.', { d: dt, from, n: a.shown });
     out.n = a.shown; out.raw = a.n;
     if (a.type === 'prop') out.basis = a.pFrom === 'runs' ? tr('con la quota vista nelle corse') : tr('con la quota più prudente (50%), finché ogni variante non ha {k} corse', { k: PILOT });
     else out.basis = a.sdFrom === 'runs' ? tr('con la variabilità vista nelle corse') : tr('con la variabilità delle sessioni del progetto, finché ogni variante non ha {k} corse', { k: PILOT });
@@ -753,6 +806,12 @@ function describe(res, def) {
   const head = [tr('Esperimento: le corse le hai fatte e messe tu, una variante alla volta. Qui una differenza si può legare al livello che la variante cambia, se l\'esperimento è pulito.')];
   if (res.primaryChanged) head.push(tr('L\'esito principale è cambiato dopo le prime corse: tutti gli esiti contano come secondari, e nessuno dà la frase dell\'esperimento.'));
   else head.push(tr('Esito principale, scelto prima delle corse: {o}.', { o: OW[res.primary] || res.primary }));
+  // le corse previste (K8, CMP-STAT-34): il verdetto si legge lì
+  const pl = res.planned;
+  if (pl && pl.from === 'advised') head.push(tr('Corse previste: fissate a {n} per variante; il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
+  else if (pl) head.push(tr('Corse previste: il minimo, {n} per variante (il numero non era stato pianificato); il verdetto si legge solo quando ogni variante le ha.', { n: pl.n }));
+  else head.push(tr('Corse previste: si fissano quando ogni variante ha {k} corse; il verdetto si legge solo quando ogni variante le ha.', { k: PILOT }));
+  const BADGE = BADGE_WORD();
   const warnings = [];
   const variants = res.variants.map(v => {
     const out = { id: v.id, name: v.name, control: v.control, layer: v.layer,
@@ -814,16 +873,25 @@ function describe(res, def) {
         row.diff = PT.interval(cl);
         if (r.tier === 'supports') {
           row.text = tr('L\'esperimento sostiene una differenza con la variante {v} ({only}): {a} contro {b}, {diff}, n = {nc} contro {nv}.', { v: name, only: ONLY[c.layer], a: PT.fmtValue(cl, r.cell.b), b: PT.fmtValue(cl, r.cell.a), diff: PT.interval(cl), nc: r.nC, nv: r.nV });
+        } else if (r.tier === 'sofar') {
+          // CMP-STAT-34: prima delle corse previste nessun verdetto, nemmeno se l'intervallo esclude lo 0
+          // CMP-OFFICE-5: in qualsiasi direzione; "una differenza finora" solo quando c'è
+          row.text = r.sofarDiff === false
+            ? (pl ? trn('Il verdetto aspetta {n} corsa per variante.', 'Il verdetto aspetta {n} corse per variante.', pl.n, { n: pl.n }) : tr('Il verdetto aspetta che ogni variante abbia le corse previste.'))
+            : (pl ? trn('Una differenza finora; il verdetto aspetta {n} corsa per variante.', 'Una differenza finora; il verdetto aspetta {n} corse per variante.', pl.n, { n: pl.n })
+              : tr('Una differenza finora; il verdetto aspetta che ogni variante abbia le corse previste.'));
         } else if (r.tier === 'confirm') {
           row.text = r.primary ? tr('Una differenza, da confermare con un esperimento nuovo: le condizioni per dire di più non ci sono tutte.') : tr('Una differenza, da confermare con un esperimento nuovo (un esito secondario).');
         } else row.text = tr('Nessuna differenza chiara.');
       }
-      if (r.advised) row.advised = advisedText(r.advised, name, r.nC, r.nV);
+      if (r.advised) row.advised = advisedText(r.advised, name, r.nC, r.nV, pl);
       o.rows.push(row);
     }
     // il peso degli strati (K7): sotto un titolo suo, dopo le righe della famiglia
     if (c.ready && c.weights) o.weights = weightsText(c.weights, ctlName, name);
     o.verdict = c.verdict;
+    // lo stato per il Libro (K8, regola 4.1): una parola, mai un colore
+    o.badge = { state: c.badge.state, text: c.badge.state === 'running' ? (c.badge.n ? tr('IN CORSO: {k} DI {n} CORSE PREVISTE', { k: c.badge.k, n: c.badge.n }) : tr('IN CORSO: {k} CORSE', { k: c.badge.k })) : BADGE[c.badge.state] };
     return o;
   });
   const foot = [
@@ -982,14 +1050,15 @@ class Experiments {
       const sch = schedule(d.id, k, Math.ceil((mine.length + 1) / (2 * k)) + 1);
       return { id: d.id, name: d.name, task: d.task, slug: d.slug, t: d.t, locked: d.locked, primary: d.primary, primaryChanged: d.primaryChanged, delta: { ...d.delta }, control: d.control,
         variants: d.variants.map(v => ({ id: v.id, name: v.name, layer: v.layer, control: v.id === d.control, marker: '[platypus-exp: ' + d.slug + ' / ' + v.name + ']', runs: mine.filter(r => r.variant === v.id).length })),
-        runs: mine.length, twice: mine.filter(r => r.twice).length, next: d.variants[sch[mine.length]].id, order: schedule(d.id, k, 2).map(i => d.variants[i].name) };
+        runs: mine.length, twice: mine.filter(r => r.twice).length, last: mine.reduce((m, r) => Math.max(m, r.t || 0), 0) || null, planned: d.planned || null, next: d.variants[sch[mine.length]].id, order: schedule(d.id, k, 2).map(i => d.variants[i].name) };
     });
     const OW = PT.OUTCOME_WORD();
     return { ok: true, experiments, runs, projects, outcomes: OUTCOME_IDS.map(id => ({ id, type: TYPE_OF[id], name: OW[id] || id })), layers: LAYERS, minN: MIN_N, maxVariants: MAX_VARIANTS, maxName: MAX_NAME, maxTask: MAX_TASK };
   }
 
   // ---------------------------------------------------------------- i risultati (GET /api/experiments?id=)
-  async results(id) {
+  // opts.recompute: quante impronte ricalcolare al massimo (il giro del report, K8, ne chiede 0: legge solo lo storico)
+  async results(id, { recompute } = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return fail(400, 'experiment');
     const def = this.defs[id];
     if (!def) return fail(404, 'experiment');
@@ -997,7 +1066,7 @@ class Experiments {
     const fps = this.history.store.collection('fingerprints');
     const CS = require('./store');
     const V = this.version();
-    let budget = this.recompute, secret = null;
+    let budget = Number.isInteger(recompute) && recompute >= 0 ? recompute : this.recompute, secret = null;
     try { secret = this.secretOf(); } catch {}
     const runs = [];
     const fill = [];
@@ -1056,7 +1125,17 @@ class Experiments {
     }
     const history = this.historyOf(def, runs);
     const res = analyse(def, runs, { history });
+    this.freeze(def, res);
     return { ok: true, id, rev: def.rev || 0, result: describe(res, def), numbers: numbersOf(res) };
+  }
+  // le corse previste (K8, regola 2.1): la prima volta che esistono si fissano nelle opzioni, come locked, e non cambiano più
+  freeze(def, res) {
+    const p = res.planned;
+    if (!p || p.frozen || def.planned) return false;
+    def.planned = p.n; def.plannedFrom = p.from;
+    p.frozen = true;
+    this.saveDefs();
+    return true;
   }
   // la variabilità di un esito nelle sessioni del progetto delle corse (regola 3.2: prima di 5 corse per variante),
   // solo per l'esito principale e solo se è una media
@@ -1271,12 +1350,14 @@ class Experiments {
 // i numeri di un risultato per le prove e per K8 (solo numeri e id, nessuna parola)
 function numbersOf(res) {
   return {
-    tagged: res.tagged, primary: res.primary, primaryChanged: res.primaryChanged, family: res.family,
+    tagged: res.tagged, primary: res.primary, declaredPrimary: res.declaredPrimary, primaryChanged: res.primaryChanged, family: res.family,
     variants: res.variants.map(v => ({ id: v.id, all: v.all, usable: v.usable, counted: v.counted.length, deviating: v.deviating.length, ref: v.ref ? v.ref.sid : null, versions: v.versions })),
     leftOut: res.leftOut.map(x => ({ sid: x.sid, why: x.why })),
     late: Object.keys(res.late),
-    comparisons: res.comparisons.map(c => ({ variant: c.variant, ready: c.ready, clean: !!c.clean, partly: !!c.partlyChecked, nothing: c.nothing, notClean: c.notClean.map(n => n.layer), versionBad: !!(c.versionGap && c.versionGap.bad), U: c.U === undefined ? null : c.U, blocked: !!c.blocked, verdict: c.verdict,
-      rows: c.rows.map(r => ({ outcome: r.outcome, primary: r.primary, nC: r.nC, nV: r.nV, tier: r.tier, pass: !!r.pass, p: r.cell ? r.cell.p : null, diff: r.cell ? r.cell.diff : null, advised: r.advised ? { n: r.advised.n === undefined ? null : r.advised.n, shown: r.advised.shown === undefined ? null : r.advised.shown, wait: !!r.advised.wait } : null })),
+    planned: res.planned ? { n: res.planned.n, from: res.planned.from, frozen: !!res.planned.frozen } : null,
+    comparisons: res.comparisons.map(c => ({ variant: c.variant, layer: c.layer, badge: c.badge, ready: c.ready, clean: !!c.clean, partly: !!c.partlyChecked, nothing: c.nothing, notClean: c.notClean.map(n => n.layer), versionBad: !!(c.versionGap && c.versionGap.bad), U: c.U === undefined ? null : c.U, blocked: !!c.blocked, verdict: c.verdict,
+      rows: c.rows.map(r => ({ outcome: r.outcome, type: r.type, unit: r.unit, primary: r.primary, nC: r.nC, nV: r.nV, tier: r.tier, pass: !!r.pass, p: r.cell ? r.cell.p : null, diff: r.cell ? r.cell.diff : null,
+      a: r.cell ? r.cell.a : null, b: r.cell ? r.cell.b : null, lo: r.cell ? r.cell.lo : null, hi: r.cell ? r.cell.hi : null, advised: r.advised ? { n: r.advised.n === undefined ? null : r.advised.n, shown: r.advised.shown === undefined ? null : r.advised.shown, wait: !!r.advised.wait } : null })),
       weights: c.weights || null })),
     next: res.next,
   };
@@ -1284,7 +1365,7 @@ function numbersOf(res) {
 
 module.exports = {
   Experiments, FIELDS, FRESH_MS, onTime, timely, settingsHash, analyse, describe, numbersOf, runRange, cleanDefs, cleanDef, cleanDelta, slugOf, setupParts, setupKey, setupHashes, lateParts, ignored, setupChanges,
-  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd,
+  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd, plannedOf, badgeOf, BADGE_WORD, MAX_PLANNED,
   weightsOf, weightRow, costPerClosed, closedRuns, W_ROWS, // il peso degli strati (K7)
   SETUP_KEYS, BY_AGE, LAYERS, OUTCOME_IDS, TYPE_OF, DEFAULT_PRIMARY, MAX_VARIANTS, MAX_EXPERIMENTS, MAX_NAME, MAX_TASK, OPS, ID_RE, SID_RE, PILOT, U_HIGH, U_LOW, VERSION_GAP, Z975, Z80,
 };

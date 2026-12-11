@@ -16,6 +16,7 @@
 //   fingerprints l'impronta di ogni sessione (2.21): numeri, flag, nomi e hash per livello      365 giorni
 //   kinds        i tipi di lavoro (2.21): id, versione, sessioni, regole come hash; mai i nomi   come le sessioni (sotto)
 //   experiment_runs le corse degli esperimenti (2.21): id generati, preparazione come HMAC        365 giorni, come le sessioni
+//   daily_lines  le righe del report giornaliero sugli schemi e sugli esperimenti (2.21, K8)   365 giorni, come le impronte
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
@@ -25,6 +26,7 @@ const { fail, isPlain } = require('./common');
 const fingerprint = require('../compare/store');
 const kinds = require('../compare/kinds');
 const experiments = require('../compare/experiments');
+const dailyLines = require('../compare/daily');
 
 const DAY = 86400000;
 const NUM = { '*': 'number' };
@@ -167,7 +169,7 @@ const COLLECTIONS = {
     // stretti: number, boolean, name, hash, relpath, enum. Le mappe con chiavi libere sono elenchi di coppie { k, v }
     fields: fingerprint.FIELDS,
     // mk: l'HMAC del marcatore di un esperimento (K6), che gli esperimenti cercano per riconoscere le loro corse
-    indexes: [['project', 't'], 'mk'],
+    indexes: [['project', 't'], 'mk', 't'], // t da solo: il segno per l'archivio legge le impronte più recenti di tutti i progetti (K8, CMP-OFFICE-1)
     retention: { days: 365 },
   },
   kinds: {
@@ -189,6 +191,17 @@ const COLLECTIONS = {
     // La conservazione segue le sessioni, come le impronte (regola 6.3: almeno quanto le impronte)
     fields: experiments.FIELDS,
     indexes: ['experiment', 'sid'],
+    retention: { days: 365 },
+  },
+  daily_lines: {
+    // _id: "p:<tipo>:<rev>:<HMAC della riga e dell'esito>" o "e:<esperimento>"; t: quando è stata scritta. Le righe del
+    // REPORT GIORNALIERO (2.21, K8): l'id del tipo (o dell'esperimento e delle varianti), la rev, l'esito, gli elementi
+    // come nomi già ammessi nelle impronte (modelli, server MCP, skill, percorsi relativi, valori di elenchi chiusi) e i
+    // numeri. Mai il nome di un tipo o di un esperimento scritto da Max: si legge dalle opzioni quando il report si mostra
+    // (CMP-UX-21, CMP-PRIV-5). I campi sono in compare/daily.js (FIELDS). project: il primo dei progetti; "Dimentica"
+    // passa comunque da compare/daily.js, che guarda anche `projects`. La conservazione segue le impronte
+    fields: dailyLines.FIELDS,
+    indexes: ['day', 'kind'],
     retention: { days: 365 },
   },
   daily: {

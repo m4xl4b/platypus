@@ -40,6 +40,8 @@
 //   POST /api/kinds          {op: create|assign|unassign|rename|merge|split, kind, kinds, sessions, name}
 //   GET  /api/compare        {a, b, compute}  CONFRONTA due sessioni (2.21, K4): che cosa è cambiato per livello, gli esiti
 //                            affiancati, una frase prudente; le impronte che mancano si calcolano (compute=0: solo lettura)
+//                            {card, compute}  la carta d'identità di una sessione e il segno HARNESS CAMBIATO (K8);
+//                            {signs}  le sessioni dell'archivio con il segno, solo dalle impronte già nello storico (K8)
 //   GET  /api/patterns       {kind | project, rev, n, last}  gli SCHEMI (2.21, K5): elementi contro esiti in molte sessioni,
 //                            con la correzione per molti confronti; niente si salva
 //   GET  /api/experiments    {id}  gli ESPERIMENTI (2.21, K6): senza id le definizioni e le corse, con id i risultati
@@ -77,6 +79,8 @@ const { Kinds, cleanNames: cleanKindNames, SID_RE: CMP_SID_RE } = require('./com
 const { Experiments, cleanDefs: cleanExperimentDefs } = require('./compare/experiments');
 const compareDiff = require('./compare/diff');
 const comparePatterns = require('./compare/patterns');
+const { Daily } = require('./compare/daily');
+const { Cards } = require('./compare/card');
 const { Ledger, inputSha } = require('./ledger');
 const sessionReport = require('./session-report');
 const { buildDemo: buildDemoParcels } = require('./parcel/demo');
@@ -142,11 +146,14 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   state.on('step', (s, a, step) => { try { history.recordStep(s, a, step); } catch {} });
   state.on('risk', (s, a, step) => { try { history.recordRisk(s, a, step, displayName(a)); } catch {} }); // le azioni rischiose (2.14)
   // prima il pacco di ogni chiamata (2.19, C9: parcel/history.js), che dà i suoi numeri per sessione al riassunto
+  let dailyLines = null; // le righe del report giornaliero su schemi ed esperimenti (2.21, K8): sotto, con gli SCHEMI
   const summaryTimer = setInterval(() => {
     try { parcelHistory.sweep(state); } catch {}
     try { ledger.sweep(state); } catch {}
     try { history.summarize(state, { counts: sessionCounts }); } catch {}
     try { fingerprints.sweep(state); } catch {} // dopo il riassunto: l'impronta legge la sessione dallo storico
+    // dopo le impronte: un giro al più ogni 5 minuti, una vista alla volta, mai nel percorso degli eventi (K8)
+    try { if (dailyLines) dailyLines.sweep().catch(() => {}); } catch {}
   }, 60000);
   summaryTimer.unref && summaryTimer.unref();
   const stats = new Stats(state, { store: history.store }); // nello storico, collezione daily
@@ -326,6 +333,26 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     onChange: () => { kinds.invalidate(); patterns.invalidate(); },
     log: msg => console.error('[platypus] ' + msg),
   });
+  // le righe del REPORT GIORNALIERO su schemi ed esperimenti (2.21, K8): solo id, chiavi e numeri nello storico; i nomi
+  // si leggono dalle opzioni quando il report si mostra
+  dailyLines = new Daily({
+    history, kinds, patterns, experiments: cmpExperiments,
+    secret: () => compareKey || (compareKey = secret.loadCompareKey(secretDir)),
+    log: msg => console.error('[platypus] ' + msg),
+  });
+  patterns.notedOf = (kindId, rev) => dailyLines.notedFor(kindId, rev); // "notata nel report del …" negli SCHEMI
+  // i nomi per le righe del report: dalle opzioni e dai progetti, al momento
+  function dailyNames() {
+    let src = new Map();
+    try { src = new Map(kinds.kinds().map(k => [k.id, k.source])); } catch {}
+    return {
+      kind: id => kinds.nameOf(id),
+      kindSource: id => src.get(id) || null,
+      project: key => { try { const p = history.store.collection('projects').get(key); return p && typeof p.name === 'string' ? p.name : null; } catch { return null; } },
+      experiment: id => { const d = cmpExperiments.defs[id]; return d ? { name: d.name, variants: Object.fromEntries(d.variants.map(v => [v.id, v.name])) } : null; },
+      changed: (id, rev) => kinds.changedSince(id, rev),
+    };
+  }
   // per le viste di K4: l'impronta di una sessione dallo storico, calcolata se manca o è vecchia (una Promise). Due
   // richieste per la stessa sessione mentre si calcola aspettano lo stesso calcolo
   const fpInflight = new Map();
@@ -336,6 +363,15 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     fpInflight.set(sid, p);
     return p;
   }
+  // la CARTA D'IDENTITÀ di una sessione e il segno HARNESS CAMBIATO (2.21, K8): GET /api/compare?card=<sid> e ?signs=1
+  const cards = new Cards({
+    history,
+    // una sessione viva si calcola in memoria e non si scrive (regola 3.5 dello statistico K8: "finora")
+    fingerprintOf: (sid, o) => (o.store === false ? fingerprints.fingerprintOf(sid, { compute: o.compute, state, store: false }) : fingerprintOf(sid, { compute: o.compute })),
+    experimentOf: sid => (cmpExperiments ? cmpExperiments.experimentOf(sid) : null),
+    liveOf: sid => { const s = state.sessions.get(sid); return !!(s && !s.ended && !s.demo); },
+    projectOf: sid => { const s = state.sessions.get(sid); return s && s.cwd && !s.demo ? history.keys.keyNow(s.cwd) : null; },
+  });
   // CONFRONTA due sessioni (2.21, K4): GET /api/compare?a=&b=&compute=0|1. Gli errori sono codici, mai l'ingresso;
   // in uscita solo quello che tengono le impronte (numeri, flag, nomi, etichette) e le parole di compare/diff.js
   async function compareSessions(q) {
@@ -1298,9 +1334,21 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         r.fear = fear.reportDay(ds || history.store, end.getTime() - 86400000, end.getTime());
         if (ds) r.fear.demo = true;
       } catch { r.trend = null; }
+      // le righe su schemi ed esperimenti (2.21, K8), con i nomi di adesso; mai con la demo accesa (non sono suoi)
+      try { r.lines = demoHistory() ? null : dailyLines.report(r.day, dailyNames()); } catch { r.lines = null; }
       return json(res, 200, r);
     }
     if (url.pathname === '/api/compare') {
+      // la carta d'identità di una sessione (K8); il segno per l'archivio, solo dalle impronte già nello storico
+      if (url.searchParams.has('signs')) { try { history.flush(); } catch {} cards.signs().then(b => json(res, 200, b), () => json(res, 500, { ok: false, reason: 'store' })); return; }
+      if (url.searchParams.has('card')) {
+        const sid = url.searchParams.get('card') || '';
+        const live = state.sessions.get(sid);
+        if (live && live.demo) return json(res, 409, { ok: false, reason: 'demo' });
+        try { history.flush(); } catch {}
+        cards.card(sid, { compute: url.searchParams.get('compute') !== '0' }).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+        return;
+      }
       compareSessions(url.searchParams).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
@@ -1441,7 +1489,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
 
   // "Dimentica questo progetto" con tutto quello che il motore ha in memoria
   // gli SCHEMI in memoria (K5) si buttano: un progetto dimenticato non resta nemmeno nei numeri
-  function forgetProject(key) { patterns.invalidate(); const r = history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds, experiments: cmpExperiments }); patterns.invalidate(); return r; }
+  function forgetProject(key) { patterns.invalidate(); const r = history.forgetProject(key, { state, bottega, stats, embedder, fingerprints, kinds, experiments: cmpExperiments, daily: dailyLines }); cards.invalidate(); patterns.invalidate(); return r; }
 
   // lo storico per la sezione ARCHIVIO delle opzioni: dove sta, quanto pesa, per quanto tiene, che cosa ha tolto
   // l'ultima volta, le copie di sicurezza accanto, i progetti che conosce (per "Dimentica")
@@ -1463,7 +1511,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     };
   }
 
-  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, patterns, compareExperiments: cmpExperiments, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
+  return { limits: LIMITS, state, history, historyReady: () => historyReady, retention, forgetProject, sessionCounts, stats, notify: notifier, bottega, parcels, parcelHistory, ledger, fingerprints, fingerprintOf, kinds, patterns, compareExperiments: cmpExperiments, dailyLines, cards, embedder, learnLive, feedbackStats, feedbackLog, feedbackGate, feedbackSaid: () => feedbackSaid.slice(), judgeFeedback, feedbackPending, demo, server, ready, stop, port, newSession, newTicket, base: base || claudeDir(), hooks: {
     install: () => hooks.install({ port, base, dir: secretDir }),
     uninstall: () => hooks.uninstall({ base }),
     status: () => hooks.status({ base }),

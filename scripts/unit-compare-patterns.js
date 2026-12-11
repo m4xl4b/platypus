@@ -568,7 +568,7 @@ async function apiTests(ok, { port, get, core, withSession }) {
   core.kinds.invalidate();
 }
 
-module.exports = { run, apiTests };
+module.exports = { run, apiTests, rng, simKind, matrix };
 if (require.main === module) {
   const done = require('./test-guard').untilTheEnd('unit-compare-patterns');
   let fail = 0, pass = 0;

@@ -105,7 +105,7 @@ async function run(ok) {
     const fields = COLLECTIONS.fingerprints.fields;
     const types = typesOf(fields);
     ok([...types].sort().join() === 'boolean,enum,hash,name,number,relpath', `schema: solo numeri, flag, nomi, hash, percorsi relativi corti ed elenchi chiusi (${[...types].sort().join()})`);
-    ok(COLLECTIONS.fingerprints.retention.days === 365 && j(COLLECTIONS.fingerprints.indexes) === '[["project","t"],"mk"]' && fields.mk === 'hash' && !('marker' in fields) && fields.v === 'number' && fields.source === 'enum:code|cowork' && fields.skipped === 'enum:too-big|error|timeout',
+    ok(COLLECTIONS.fingerprints.retention.days === 365 && j(COLLECTIONS.fingerprints.indexes) === '[["project","t"],"mk","t"]' && fields.mk === 'hash' && !('marker' in fields) && fields.v === 'number' && fields.source === 'enum:code|cowork' && fields.skipped === 'enum:too-big|error|timeout',
       'schema: 365 giorni, indice progetto e tempo e quello dell\'HMAC del marcatore (mk, K6); versione, fonte, skipped; il marcatore non c\'è (CMP-PRIV-13)');
     ok(Object.entries(F.IDS).every(([l, ids]) => j(Object.keys(fields[l]).sort()) === j(ids.slice().sort())), 'schema: ogni caratteristica del catalogo ha il suo campo, nessuna in più');
     // gli elenchi chiusi copiati in store.js sono quelli degli estrattori

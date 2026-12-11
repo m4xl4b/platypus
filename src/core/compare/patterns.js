@@ -718,8 +718,8 @@ function describe(res, scope = {}) {
     if (c.tier === 'none') return o;
     o.tierText = TIER[c.tier]; o.tierTag = TAG[c.tier]; o.tierRest = REST[c.tier];
     o.together = together(r);
-    // per K8 (CMP-STAT-14, -17): una chiave stabile per riga e revisione del tipo, solo sulle righe che spiccano. K8 dirà
-    // "una pista da provare con un esperimento" una volta per (riga, rev), mai "significativo"
+    // per K8 (CMP-STAT-14, -17): una chiave stabile per riga e revisione del tipo, solo sulle righe che spiccano. Il report
+    // giornaliero (compare/daily.js) la annuncia una volta per (riga, esito, rev), mai "significativo"
     if (c.tier === 'stands') o.lead = { element: c.row, outcome: c.outcome, kindId: scope.scope === 'kind' ? scope.id || null : null, rev: scope.scope === 'kind' ? scope.rev || 0 : null };
     return o;
   };
@@ -851,6 +851,8 @@ class Patterns {
     this.cache = new Map();    // chiave → res
     this.inflight = new Map(); // chiave → Promise di res
     this.gen = 0;              // sale con invalidate: un calcolo partito prima non entra nella cache
+    // K8: (tipo, rev) → (riga, esito) → il giorno del report che l'ha annunciata, o null (compare/daily.js notedFor)
+    this.notedOf = null;
   }
   invalidate() { this.cache.clear(); this.inflight.clear(); this.gen++; }
   compute(sc) {
@@ -880,7 +882,14 @@ class Patterns {
     let changed = null;
     if (sc.scope.scope === 'kind' && q.rev !== undefined) changed = this.ctx.kinds.changedSince(sc.scope.id, q.rev);
     if (sc.scope.scope === 'project' && q.n !== undefined) changed = q.n !== sc.scope.n || (q.last !== undefined && q.last !== sc.scope.lastT);
-    return { status: 200, body: { ok: true, scope: { ...sc.scope, hideFirst: sc.hideFirst }, enough: res.enough, n: res.n, minPatterns: MIN_PATTERNS, changed, result: describe(res, sc.scope), ms: Date.now() - t0 } };
+    const result = describe(res, sc.scope);
+    // K8 (regola 1.4 dello statistico): una riga già annunciata nel report giornaliero lo dice, con il giorno
+    if (sc.scope.scope === 'kind' && result.enough && typeof this.notedOf === 'function') {
+      let at = null;
+      try { at = this.notedOf(sc.scope.id, sc.scope.rev || 0); } catch {}
+      if (at) for (const o of result.outcomes) for (const r of o.rows) if (r.lead) { const day = at(r.lead.element, r.lead.outcome); if (day) r.noted = tr('Notata nel report giornaliero del {date}.', { date: dateOf(Date.parse(day + 'T12:00:00')) }); }
+    }
+    return { status: 200, body: { ok: true, scope: { ...sc.scope, hideFirst: sc.hideFirst }, enough: res.enough, n: res.n, minPatterns: MIN_PATTERNS, changed, result, ms: Date.now() - t0 } };
   }
 }
 // i parametri di GET /api/patterns: un ambito solo, id di 16 cifre esadecimali; rev, n, last interi

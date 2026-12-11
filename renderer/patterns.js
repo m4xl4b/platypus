@@ -210,6 +210,8 @@
     // il gradino: l'etichetta corta, poi il resto della frase (le parole dello statistico e della revisione, intere)
     if (x.tier !== 'none') li.append(h('p', { class: 'tier' }, h('span', { class: 'tag', text: x.tierTag || x.tier }), x.tierRest ? ' ' + x.tierRest : null));
     for (const t of x.together || []) li.append(h('p', { class: 'dim tog', text: t }));
+    // già annunciata nel report giornaliero (K8, una volta per riga, esito e revisione del tipo)
+    if (x.noted) li.append(h('p', { class: 'dim noted', text: x.noted }));
     return li;
   }
 })();

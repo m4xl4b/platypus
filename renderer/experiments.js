@@ -1,6 +1,7 @@
 // Gli ESPERIMENTI (2.21, K6 di docs/plans/2.21-session-comparison.md): un compito, più varianti, più corse per variante;
 // ogni variante cambia un livello solo rispetto al controllo. Si apre con openExperiments() dall'archivio (accanto ai
-// TIPI DI LAVORO) oppure openExperiments({ tag: sid }) da una sessione, per metterla come corsa di un esperimento.
+// TIPI DI LAVORO) oppure openExperiments({ tag: sid }) da una sessione, per metterla come corsa di un esperimento, oppure
+// openExperiments({ show: id }) dal Libro (K8), con i risultati di quell'esperimento già aperti.
 // Legge GET /api/experiments (le definizioni e le corse), GET /api/experiments?id= (i risultati, con le parole del
 // motore: compare/experiments.js) e manda le operazioni a POST /api/experiments.
 // I nomi, il compito, lo slug e i nomi delle varianti stanno solo nelle opzioni di Platypus (CMP-PRIV-5): qui arrivano
@@ -31,7 +32,8 @@
   // ---------------------------------------------------------------- le parole
   const LAYER_NAME = () => ({ prompt: tr('PROMPT'), context: tr('CONTESTO'), harness: tr('HARNESS'), loop: tr('LOOP') });
   const HOW = () => ({ office: tr('dall\'ufficio'), marker: tr('con il marcatore') });
-  const TIER = () => ({ supports: tr('SOSTIENE UNA DIFFERENZA'), confirm: tr('DA CONFERMARE'), none: tr('NESSUNA DIFFERENZA CHIARA'), few: tr('DATI INSUFFICIENTI') });
+  // sofar (K8, CMP-STAT-34): una differenza prima delle corse previste, nessuna parola di verdetto
+  const TIER = () => ({ supports: tr('SOSTIENE UNA DIFFERENZA'), sofar: tr('FINORA'), confirm: tr('DA CONFERMARE'), none: tr('NESSUNA DIFFERENZA CHIARA'), few: tr('DATI INSUFFICIENTI') });
   const REASON = () => ({
     op: tr('Richiesta non valida.'),
     name: tr('Dai un nome all\'esperimento.'),
@@ -64,12 +66,14 @@
       for (const sib of n.parentElement.children) if (sib !== n && !sib.inert && sib.tagName !== 'SCRIPT') { sib.inert = true; inerted.push(sib); }
     }
   }
-  // opts: { tag: sid } per mettere una sessione in un esperimento
+  // opts: { tag: sid } per mettere una sessione in un esperimento; { show: id } per aprire i risultati di uno (dal Libro, K8)
   window.openExperiments = function (opts) {
     if (!E.open) before = document.activeElement;
     E.open = true; E.error = null; E.msg = null; E.form = null;
     E.tag = opts && typeof opts.tag === 'string' && opts.tag ? { sid: opts.tag, exp: '', variant: '' } : null;
     E.toTop = true; // si apre dall'inizio: con una sessione da mettere, la sua sezione è la prima (CMP-EXP-3)
+    E.showId = opts && typeof opts.show === 'string' && /^[0-9a-f]{16}$/.test(opts.show) ? opts.show : null;
+    if (E.showId) E.shown.add(E.showId);
     const el = box();
     el.hidden = false;
     el.setAttribute('role', 'dialog');
@@ -158,6 +162,8 @@
     el.append(body);
     body.scrollTop = E.toTop ? 0 : scroll;
     E.toTop = false;
+    // aperto dal Libro su un esperimento: la sua sezione in vista, una volta
+    if (E.showId) { const sec = body.querySelector('[data-exp="' + E.showId + '"]'); if (sec) { sec.scrollIntoView({ block: 'start' }); E.showId = null; } }
   }
   const expById = id => (E.data ? E.data.experiments.find(x => x.id === id) : null);
   const runOf = sid => (E.data ? E.data.runs.find(r => r.sid === sid) : null);
@@ -275,7 +281,7 @@
 
   // un esperimento: le varianti con il marcatore, le corse, i risultati
   function expSection(x) {
-    const sec = h('section', { class: 'exp' + (E.shown.has(x.id) ? ' open' : '') });
+    const sec = h('section', { class: 'exp' + (E.shown.has(x.id) ? ' open' : ''), 'data-exp': x.id });
     const outName = id => { const o = ((E.data && E.data.outcomes) || []).find(y => y.id === id); return o ? o.name : id; };
     sec.append(h('div', { class: 'top' },
       h('span', { class: 'name', text: x.name }),

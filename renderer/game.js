@@ -167,7 +167,7 @@ function toast(msg, ok = true) {
 // REPORT sulla bacheca del piano (2.20, P6): chi ha approvato che cosa in questa sessione; Cowork resta fuori
 function sessionReportButton(s) { return s && s.kind !== 'cowork' && window.openSessionReport ? '<button data-do="sreport" title="' + esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare')) + '">' + tr('REPORT') + '</button>' : ''; }
 // CONFRONTA sulla bacheca del piano (2.21, K4): questa sessione con un'altra, scelta poi da un elenco (compare.js)
-function compareButton(s) { return s && !s.demo && window.openCompare ? '<button data-do="compare" title="' + esc(tr('Confronta questa sessione con un\'altra: che cosa è cambiato in prompt, contesto, harness e loop, e gli esiti')) + '">' + tr('CONFRONTA') + '</button>' : ''; }
+function compareButton(s) { return s && !s.demo && window.openCompare ? '<button data-do="compare" title="' + esc(tr('La carta d\'identità della sessione e il confronto con un\'altra')) + '">' + tr('CONFRONTA') + '</button>' : ''; }
 // ESPERIMENTO sulla bacheca del piano (2.21, K6): mettere questa sessione come corsa di un esperimento (experiments.js)
 function experimentButton(s) { return s && !s.demo && s.kind !== 'cowork' && window.openExperiments ? '<button data-do="experiment" title="' + esc(tr('Metti questa sessione come corsa di un esperimento')) + '">' + tr('ESPERIMENTO') + '</button>' : ''; }
 function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
@@ -370,16 +370,19 @@ function updateVcr() {
 
 // ================================================================ archivio
 let archiveData = null, archiveT = 0, archiveSig = '';
+// il segno HARNESS CAMBIATO (2.21, K8): sessione → la precedente del progetto, solo dalle impronte già nello storico
+let harnessSign = {};
 async function refreshArchive(force) {
   if (!force && archiveData && Date.now() - archiveT < 10000) return renderArchive();
   archiveT = Date.now();
   try { archiveData = await (await apiFetch('/api/archive')).json(); } catch { archiveData = []; }
+  try { const g = await (await apiFetch('/api/compare?signs=1')).json(); harnessSign = g && g.ok && g.signs && typeof g.signs === 'object' ? g.signs : {}; } catch { harnessSign = {}; }
   renderArchive();
 }
 function dur(ms) { const m = Math.round(ms / 60000); return m < 60 ? tr('{m} min', { m }) : tr('{h} h {mm}', { h: Math.floor(m / 60), mm: p2(m % 60) }); }
 function renderArchive() {
   const list = Array.isArray(archiveData) ? archiveData : [];
-  const sig = JSON.stringify(list.map(x => [x.key, x.end, x.live, x.title, x.workflows]));
+  const sig = JSON.stringify([list.map(x => [x.key, x.end, x.live, x.title, x.workflows]), harnessSign]);
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
@@ -392,7 +395,9 @@ function renderArchive() {
     list.map(x => {
       const kind = x.kind || 'unknown';
       const name = kind === 'cowork' ? (x.title || x.project) : x.project;
-      return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
+      // il segno sotto la data (CMP-UX-17): a 560 px nella cella del progetto si tagliava; parole, mai solo un colore
+      const hs = x.id && !x.live && harnessSign[x.id] && window.openCompare ? `<button type="button" class="hsign" data-do="hsign" data-prev="${esc(harnessSign[x.id])}" aria-label="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}" title="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}">${tr('HARNESS CAMBIATO')}</button>` : '';
+      return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${hs}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
@@ -400,7 +405,7 @@ function renderArchive() {
         (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
         `<button data-do="folder">${tr('CARTELLA')}</button>` +
         (kind !== 'cowork' && x.id ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') +
-        (x.id && window.openCompare ? `<button data-do="compare" title="${esc(tr('Confronta con un\'altra sessione: scegli la seconda nell\'elenco che si apre'))}">${tr('CONFRONTA')}</button>` : '') +
+        (x.id && window.openCompare ? `<button data-do="compare" title="${esc(tr('La carta d\'identità della sessione e il confronto con un\'altra'))}">${tr('CONFRONTA')}</button>` : '') +
         (kind !== 'cowork' && x.id && window.openExperiments ? `<button data-do="experiment" title="${esc(tr('Metti questa sessione come corsa di un esperimento'))}">${tr('ESPERIMENTO')}</button>` : '') + '</td></tr>';
     }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
@@ -420,6 +425,8 @@ function renderArchive() {
     if (sr) sr.onclick = () => window.openSessionReport && openSessionReport(row.dataset.sid);
     const cm = row.querySelector('[data-do=compare]');
     if (cm) cm.onclick = () => window.openCompare && openCompare(row.dataset.sid); // CONFRONTA (2.21, K4)
+    const hsb = row.querySelector('[data-do=hsign]');
+    if (hsb) hsb.onclick = () => window.openCompare && openCompare(hsb.dataset.prev, row.dataset.sid); // la precedente e questa (K8)
     const ex = row.querySelector('[data-do=experiment]');
     if (ex) ex.onclick = () => window.openExperiments && openExperiments({ tag: row.dataset.sid }); // ESPERIMENTO (2.21, K6)
   }

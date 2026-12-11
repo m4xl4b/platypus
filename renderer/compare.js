@@ -16,7 +16,7 @@
   const LOCALE = (window.AO_I18N && AO_I18N.locale) || 'it-IT';
   const PAGE = 50; // sessioni per volta nell'elenco della scelta
   const LAYERS = ['prompt', 'context', 'harness', 'loop'];
-  const X = { open: false, suspended: false, a: null, b: null, archive: null, kinds: null, data: null, error: null, loading: false, waiting: null, filter: '', shown: PAGE, seq: 0, gone: null };
+  const X = { card: null, open: false, suspended: false, a: null, b: null, archive: null, kinds: null, data: null, error: null, loading: false, waiting: null, filter: '', shown: PAGE, seq: 0, gone: null };
   const box = () => $('#compare');
 
   function h(tag, attrs, ...kids) {
@@ -96,7 +96,7 @@
     X.open = true; X.suspended = false; X.a = a; X.b = b && b !== a ? b : null; X.data = null; X.error = null; X.filter = ''; X.shown = PAGE;
     show();
     loadArchive();
-    if (X.b) load(); else render();
+    if (X.b) load(); else { loadCard(a); render(); }
   };
   window.closeCompare = function () {
     X.open = false; X.suspended = false; X.seq++;
@@ -195,7 +195,7 @@
   function head() {
     return h('header', { class: 'phead' },
       h('h3', { text: tr('CONFRONTA') }),
-      X.b ? h('button', { type: 'button', class: 'rl', title: tr('Scegli un\'altra seconda sessione'), onclick: () => { X.b = null; X.data = null; X.error = null; X.seq++; stopWaiting(); render(); } }, tr('CAMBIA LA SECONDA')) : null,
+      X.b ? h('button', { type: 'button', class: 'rl', title: tr('Scegli un\'altra seconda sessione'), onclick: () => { X.b = null; X.data = null; X.error = null; X.seq++; stopWaiting(); loadCard(X.a); render(); } }, tr('CAMBIA LA SECONDA')) : null,
       h('button', { type: 'button', class: 'x', 'aria-label': tr('Chiudi'), title: tr('Chiudi'), onclick: () => closeCompare() }, 'X'));
   }
   function render() {
@@ -228,8 +228,55 @@
     return tr('Calcolo l\'impronta di {who}: leggo il transcript, senza toccarlo. Un transcript grande può richiedere un minuto. {s} s', { who, s });
   }
 
+  // ---- la carta d'identità della prima sessione e il segno HARNESS CAMBIATO (2.21, K8): in cima alla scelta. Solo la
+  // preparazione, numeri e nomi; il segno dalla sessione precedente del progetto, con le parti non controllate
+  async function loadCard(sid) {
+    if (X.card && X.card.sid === sid && (X.card.data || X.card.loading)) return;
+    const c = X.card = { sid, loading: true, data: null, error: null };
+    let j = null;
+    try { j = await (await apiFetch('/api/compare?' + new URLSearchParams({ card: sid, compute: '1' }))).json(); } catch {}
+    if (X.card !== c) return;
+    c.loading = false;
+    if (j && j.ok) c.data = j; else c.error = j && j.reason === 'demo' ? 'demo' : 'error';
+    if (X.open && !X.suspended && !X.b) render();
+  }
+  function cardSection() {
+    const c = X.card;
+    if (!c || c.sid !== X.a) return null;
+    if (c.error === 'demo') return null; // la demo: nessuna carta
+    const sec = h('section', { class: 'layer card' });
+    if (c.loading) { sec.append(h('p', { class: 'wait', role: 'status', text: tr('Leggo la carta d\'identità della sessione: se l\'impronta manca la calcolo dal transcript, senza toccarlo.') })); return sec; }
+    if (c.error || !c.data) { sec.append(h('p', { class: 'dim', text: tr('La carta d\'identità non si può leggere adesso.') })); return sec; }
+    const d = c.data;
+    if (d.why) { sec.append(h('p', { class: 'dim', text: d.why === 'skipped' ? tr('Carta d\'identità: l\'impronta di questa sessione non è stata calcolata.') : d.why === 'cowork' ? tr('Carta d\'identità: non per le sessioni Cowork.') : tr('Carta d\'identità: l\'impronta non c\'è ancora.') })); return sec; }
+    sec.append(h('h4', { text: d.card.head }));
+    if (d.card.live) sec.append(h('p', { class: 'dim', text: d.card.live }));
+    for (const L of d.card.layers) {
+      const p = h('p', { class: 'cl' }, h('b', { text: L.name }), ' ');
+      if (!L.items.length) p.append(h('span', { class: 'dim', text: L.empty }));
+      L.items.forEach((it, i) => { if (i) p.append(' · '); p.append(it.text); if (it.letter) p.append(' ', labelMark(it)); }); // la lettera con la sua parola, come in CONFRONTA (CMP-OFFICE-6)
+      sec.append(p);
+    }
+    sec.append(h('p', { class: 'dim', text: d.card.legend }));
+    const sg = d.sign;
+    if (sg && sg.text) {
+      const t = sg.text;
+      if (t.none) sec.append(h('p', { class: 'dim', text: t.none }));
+      else {
+        const box2 = h('div', { class: sg.changed ? 'wait sign' : 'sign' });
+        if (t.head) box2.append(h('p', { text: t.head }));
+        if (t.lines && t.lines.length) { const ul = h('ul', { class: 'lines' }); for (const l of t.lines) ul.append(h('li', { text: l })); box2.append(ul); }
+        for (const x of [t.more, t.version, t.notChecked, t.fallback]) if (x) box2.append(h('p', { class: 'dim', text: x }));
+        if (d.prev) box2.append(h('div', { class: 'bar' }, h('button', { type: 'button', onclick: () => openCompare(d.prev.sid, d.sid) }, tr('CONFRONTA CON LA PRECEDENTE'))));
+        sec.append(box2);
+      }
+    }
+    return sec;
+  }
   // ---- la scelta della seconda sessione
   function pickView(body) {
+    const cs = cardSection();
+    if (cs) body.append(cs);
     const first = info(X.a);
     const k0 = kindOfSid(X.a);
     body.append(h('p', { class: 'honest' }, tr('Prima sessione: '), h('b', { text: titleOf(X.a) }),
