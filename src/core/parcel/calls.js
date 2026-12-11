@@ -584,6 +584,13 @@ function analyse(S, opts = {}) {
     c.input = input; c.tools = tools;
     c.compact = !!groups[k].boundary;
     c.cost = prices.costOf(c.model, c.u, tbl);
+    // il costo per categoria (2.21, K7): le categorie nell'ordine del prompt (parte fissa, memoria, contesto ereditato di
+    // un fork, i blocchi, poi quello che il transcript non spiega) contro lettura, scrittura e ingresso nuovo della cache,
+    // ai prezzi di costOf; più l'uscita. La somma è c.cost (la divisione è una stima, il totale no)
+    const segs = [['fixed', fixed], ['memory', memory], ['history-text', inherited]];
+    for (const bix of order) { const b = blocks[bix]; segs.push([inputCat(b), b.tokens]); }
+    segs.push(['reminders', unseen]);
+    c.costBy = costSplit(c, segs, tbl);
     // l'affitto: la posizione di ogni blocco nel prompt dice se è stato letto dalla cache, scritto o nuovo
     const total = c.total, rEnd = c.u.cr, wEnd = rEnd + c.u.cw;
     const scale = sum > 0 ? total / Math.max(sum + unseen, 1) : 1;
@@ -604,6 +611,29 @@ function analyse(S, opts = {}) {
     error, thinking: { mode: thinkingMode, evidence: thinkingEvidence, measured: calls.some(c => c.u.think != null) },
     fork: !!S.forkRef, inherited, fixedChars,
   };
+}
+
+// il costo di una chiamata diviso per categoria: segs [[categoria, token]] nell'ordine del prompt, portati al totale
+// misurato; la parte che cade in cache_read costa come lettura, in cache_creation come scrittura (5 minuti e un'ora nella
+// proporzione della chiamata), il resto come ingresso nuovo. → { categoria: dollari, output: dollari }
+function costSplit(c, segs, tbl) {
+  const p = prices.priceOf(c.model, tbl);
+  const out = {};
+  if (!p || !c.u) return out;
+  const raw = segs.reduce((s, x) => s + (x[1] > 0 ? x[1] : 0), 0);
+  const scale = raw > 0 ? c.total / raw : 0;
+  const cr = c.u.cr || 0, cw = c.u.cw || 0, cw1h = Math.min(c.u.cw1h || 0, cw);
+  const wRate = cw > 0 ? ((cw - cw1h) * p.cacheWrite5m + cw1h * p.cacheWrite1h) / cw : 0;
+  let pos = 0;
+  for (const [cat, n] of segs) {
+    if (!(n > 0)) continue;
+    const len = n * scale, a = pos, z = pos + len;
+    pos = z;
+    const read = overlap(a, z, 0, cr), write = overlap(a, z, cr, cr + cw), fresh = Math.max(0, len - read - write);
+    out[cat] = (out[cat] || 0) + (read * p.cacheRead + write * wRate + fresh * p.input) / 1e6;
+  }
+  out.output = (c.u.out || 0) * p.output / 1e6;
+  return out;
 }
 
 function sumChars(c, cat, blocks, lines) { const acc = {}; for (const li of c.lines) for (const bix of lines[li].b) if (blocks[bix].cat === cat) tk.addChars(acc, blocks[bix].chars); return acc; }

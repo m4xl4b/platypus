@@ -53,6 +53,7 @@ const LAYERS = ['prompt', 'context', 'harness', 'loop', 'outcomes'];
 const SOURCES = ['code', 'cowork'];
 const SKIPPED = ['too-big', 'error', 'timeout'];
 const HARNESS_IDS = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9'];
+const C11_GROUPS = ['fixed', 'memory', 'toolResults', 'prompt', 'other'];                                                // context.js C11 (K7)
 
 // ---------------------------------------------------------------- lo schema
 // un nodo: un tipo della guardia (stringa), oppure { $: 'obj', f } · { $: 'list', of } · { $: 'pairs', k, v } · { $: 'map', k, v }
@@ -101,6 +102,11 @@ const LAYER_SCHEMA = {
     C8: nums(INPUT_CATS),
     C9: N,
     C10: nums(['cacheReadRate', 'shapes', 'cwAfterChange', 'deferredLoaded']),
+    // K7: quanto pesa ogni strato. I server MCP con il nome come in H3 (nameOr: server-<hash> se non è un nome)
+    C11: obj({
+      calls: N, fixed0: N, memory0: N, fixedChars0: N, servers0: pairs(NAME, N), fixedGrowth: N,
+      carried: nums(C11_GROUPS), inputTotal: N, produced: nums(['toolResults', 'prompt']), costBy: nums([...C11_GROUPS, 'output']),
+    }),
   },
   harness: {
     H1: obj({ models: pairs(NAME, N), effort: pairs(NAME, en(EFFORTS)) }),
@@ -134,7 +140,7 @@ const LAYER_SCHEMA = {
     O8: nums(['bad', 'total']),
     O9: nums(['files3', 'maxEdits', 'reverts', 'maxVersion']),
     O10: N,
-    O11: N,
+    O11: nums(['per100', 'errors', 'calls']), // K7: con il denominatore (CMP-STAT-31)
   },
 };
 
@@ -237,5 +243,5 @@ function fromDoc(doc) {
 module.exports = {
   FIELDS, LAYER_SCHEMA, toDoc, fromDoc, skippedDoc, specOf,
   // gli elenchi chiusi, per le prove che li confrontano con quelli degli estrattori
-  LISTS: { ORIGINS, LANGS, MEMORY_ROLES, FILL_LIMITS, EFFORTS, PERM_MODES, HOOK_EVENTS, CLASSES, RUNNERS, GUARD_MODES, ENTRYPOINTS, DECISION_SOURCES, DECISION_REASONS, KINDS, CERTAINTY, ROLES, ENDINGS, VERIFIED, COST_SOURCES, LAYERS, SOURCES, SKIPPED },
+  LISTS: { C11_GROUPS, ORIGINS, LANGS, MEMORY_ROLES, FILL_LIMITS, EFFORTS, PERM_MODES, HOOK_EVENTS, CLASSES, RUNNERS, GUARD_MODES, ENTRYPOINTS, DECISION_SOURCES, DECISION_REASONS, KINDS, CERTAINTY, ROLES, ENDINGS, VERIFIED, COST_SOURCES, LAYERS, SOURCES, SKIPPED },
 };

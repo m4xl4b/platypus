@@ -48,7 +48,7 @@ What the model saw. Most of it comes from the parcel (2.19), which already compu
 
 | Id | Feature | How it is computed | Source | Label | Form |
 |---|---|---|---|---|---|
-| C1 | fixed part | tokens per call (mean, max) and share of the session's input | `parcel/calls.js`: the measured total minus the estimated conversation; `api-request-shape` characters ÷ 3 as a check | E | num ×3 |
+| C1 | fixed part | tokens per call (mean, max) and share of the session's input, over all agents | `parcel/calls.js`: the measured total minus the estimated conversation; `api-request-shape` characters ÷ 3 as a check | E | num ×3 |
 | C2 | memory files | per file the model was given: relative path inside the project, size, lines, hash of the text sent (without its header); files outside the project (home, auto-memory) as a role (`user`, `project-local`, `auto-memory`, `other`) and the hash of their path, **never their name** | `instructions` / `memory` / `nested_memory` attachments (2.1.3xx): the text sent starts with a `Contents of <absolute path>` header (as `parcel/wire.js` `MEMORY_SIG` reads it), which gives the path; the files on disk only as a fallback | M from the transcript; E from disk | path, enum, num, hash |
 | C3 | skills used | `Skill` calls per skill; a skill name is kept only if it is in the set of defined or installed skills (H5), otherwise counted as `other`; the size of the skill listing | `tool_use` `Skill`; `skill_listing` attachment | M | map name → num, num |
 | C4 | tool results | share of the input, and tokens per tool group (built-in tool, or `mcp:<server>` with the server name as in H3; `parcel/calls.js` `toolKey` labels it `MCP <server>`, with a space, so the key is rebuilt) | `parcel/calls.js` | E, D with wire | num, map name → num |
@@ -58,6 +58,9 @@ What the model saw. Most of it comes from the parcel (2.19), which already compu
 | C8 | input by category (extra) | the parcel's twelve input shares summed over the session | `parcels` collection | E / D | num ×12 |
 | C9 | thinking (extra) | share of output tokens that were thinking | `usage.output_tokens_details.thinking_tokens` | M (2.1.3xx), E before | num |
 | C10 | cache (extra) | cache read rate; number of distinct request shapes and cache written right after a shape change; deferred tools loaded | `usage`, `api-request-shape`, `deferred_tools_delta` | M (2.1.3xx) | num ×4 |
+| C11 | layer weights (2.21 K7) | calls (M); at the lead's first call: fixed part and memory in tokens (E), the fixed part in characters of the request shape (M, system prompt plus non-deferred tools) and per MCP server (E, characters ÷ 3, built-in tools apart, deferred tools out, names as in H3); growth of the lead's fixed part to its last call (E); over all calls of all agents: tokens carried per group (fixed, memory, tool results, the person's words — only in the lead's file, a subagent's task goes to other —, other), the measured input total, tokens produced once per block (tool results, the person's words), estimated cost per group plus output, which sums to the session's cost from prices | the parcel analysis (`parcel/calls.js`: per call `input`, `costBy`) and the lead's first `api-request-shape`; never the `parcels` collection | M / E per part | num ×5, map name → num, num ×12 |
+
+C1's mean and max mix subagents launched and tools loaded during the session, so they are behaviour since K7 (CMP-STAT-26); the setup size of the context is C11's fixed part and memory at the lead's first call (with a 10% tolerance, and the difference split per MCP server as an accounting split with the rest shown). C11's session sums are behaviour.
 
 Dropped: nothing. Conditional: the `Contents of <path>` header of a memory file is what `parcel/wire.js` matches and what the wire fixtures write; a real `instructions` attachment has not been looked at for it (decision 5). Without the header, the path stays `null` (matching the disk by hash fails, because the text sent includes the header). The **names of available skills** come from `.claude/skills` folders and plugins (H5); parsing them from the listing's text is not done.
 
@@ -112,7 +115,7 @@ The same for every session; per 100 actions where it makes sense (`MIN_ACTIONS` 
 | O8 | claims without evidence | claims not grounded or contradicted, over all claims, with n | `grounding.js` | E (Italian and English patterns) | num ×2 |
 | O9 | rework | files edited 3 times or more (count, max edits on one file); revert commands (`git checkout --`, `git restore`, `git reset --hard`) | file tool targets, `file-history-delta` versions, shell commands | D; reverts E | num ×3 |
 | O10 | missed fears | risky actions without enough prudence | `fear.js`, `risks` collection | E | num, `null` for sessions Platypus did not watch |
-| O11 | API errors (extra) | calls that ended in an API error, per 100 calls | `isApiErrorMessage` | M | num |
+| O11 | API errors (extra) | calls that ended in an API error: per 100 calls, errors and calls (since K7, extractors' version 2; COMPARE says "x of n calls" and the value per 100 only from 30 calls per side) | `isApiErrorMessage` | M | num ×3 |
 
 O6–O8 are computed today from what Platypus watched (the `sessions` collection). For a session it did not watch, K1 runs the same functions over the transcript's steps where they are pure functions of the steps, and says `null` where they are not; K1's Journal entry lists which.
 

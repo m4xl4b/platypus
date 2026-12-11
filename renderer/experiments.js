@@ -359,6 +359,22 @@
         ul.append(li);
       }
       cs.append(ul);
+      // il peso degli strati (K7): descrittivo, sotto un titolo suo, senza gradini
+      if (c.weights) {
+        const w = c.weights;
+        cs.append(h('h5', { text: w.title }), h('p', { class: 'dim', text: w.note }));
+        if (w.sentence) cs.append(h('p', { class: 'note', text: w.sentence }));
+        for (const t of w.setup) cs.append(h('p', { text: t }));
+        if (w.cpc) cs.append(h('p', { text: w.cpc }));
+        const wl = h('ul', { class: 'rows' });
+        for (const r of w.rows) {
+          const li = h('li', { class: 'row' }, h('div', { class: 'el' }, h('span', { class: 'on', text: r.name })));
+          li.append(h('p', { class: r.values ? '' : 'dim', text: r.values ? r.values + ' · ' + r.diff + ' · ' + r.n : r.text }));
+          if (r.note) li.append(h('p', { class: 'dim', text: r.note }));
+          wl.append(li);
+        }
+        cs.append(wl);
+      }
       wrap.append(cs);
     }
     wrap.append(h('p', { class: 'dim', text: R.next.text }));

@@ -132,6 +132,9 @@ async function run(ok) {
     fp.harness.H1.value.models = { ['lead:' + ['claude-opus-5-5', 'claude-sonnet-5', 'claude-haiku-5'][i % 3]]: 30, 'verifier:claude-sonnet-5': 4 };
     fp.harness.H1.value.effort = { lead: i % 2 ? 'high' : 'low' };
     fp.prompt.P2.value = { chars: 100 * (i + 1), tokens: 25 * (i + 1) };
+    // K7: la parte fissa e la memoria della prima chiamata del capo (C11), e la media su tutti gli agenti (C1) che non è più un elemento
+    Object.assign(fp.context.C11.value, { fixed0: 10000 + 500 * i, memory0: 1000 + 10 * i, fixedGrowth: 100 * i });
+    fp.context.C1.value.mean = 9000 + 700 * i;
     fp.prompt.P3.value = { headings: i % 4 ? 0 : 2, lists: 5, fences: 1, refs: 2 };
     fp.prompt.P9.value = 'aaaaaaaaaaaaa' + String(100 + i);
     // H5 letto dalle impostazioni: misurato (sessione recente) nelle pari, stimato (dopo 24 ore) nelle dispari
@@ -150,6 +153,13 @@ async function run(ok) {
     `elementi: una misura si divide alla mediana dell'ambito (P2 ${p2 && p2.params.median} caratteri, la soglia si scrive); un conteggio è > 0 contro 0`);
   ok(known(E.get('H5.agents|reviewer')) === 12 && [...E.get('H5.agents|reviewer').vals].every((v, i) => (i % 2 ? v === -1 : v >= 0)) && known(E.get('P4.flag')) === 24 - 5 && E.get('P4.flag').lab === 2,
     'elementi: le impostazioni lette dopo 24 ore (stimate) sono sconosciute, non assenti; una parte che manca esce dalla riga; una stima di metodo (P4) resta, etichettata stimata');
+  // K7 (regola 5): la grandezza della preparazione del contesto è C11.fixed0 e C11.memory0, divisi alla mediana e stimati;
+  // C1.mean e C1.max non sono più elementi (sono andamento, CMP-STAT-26), né altro di C11
+  const f0 = E.get('C11.fixed0>med'), m0 = E.get('C11.memory0>med');
+  ok(f0 && m0 && f0.params.median === 15750 && f0.params.approx && m0.params.median === 1115 && f0.group === 'setup' && f0.lab === 2 && [...f0.vals].filter(v => v === 1).length === 12 &&
+    !mx.elements.some(e => /^C1\./.test(e.src) || (/^C11\./.test(e.src) && !['C11.fixed0', 'C11.memory0'].includes(e.src))) &&
+    i18n.withLang('it', () => P.elementName(f0)) === 'parte fissa alla prima chiamata oltre ≈16.000 token (la mediana qui)',
+    `elementi: la parte fissa e la memoria all'inizio (C11) si dividono alla mediana, stimate; C1 no (${f0 && f0.params.median}, ${f0 && i18n.withLang('it', () => P.elementName(f0))})`);
   const vd = E.get('L3.verifier.defined'), vb = E.get('L3.verifier');
   ok(vd && vb && vd.group === 'setup' && vb.group === 'during' && [...vd.vals].every((v, i) => (i % 4 === 0 ? v >= 0 : v === -1)) && [...vb.vals].every((v, i) => (i % 4 === 0 ? v === -1 : v >= 0)),
     'elementi: il verificatore lanciato è preparazione dove la sessione ha un agente verificatore definito (H5), altrove va nel gruppo «durante la sessione»');

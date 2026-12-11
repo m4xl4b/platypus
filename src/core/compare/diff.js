@@ -42,7 +42,7 @@ const { tr, trn } = i18n;
 const LAYERS = ['prompt', 'context', 'harness', 'loop'];
 const IDS = {
   prompt: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9', 'P10'],
-  context: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'],
+  context: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11'],
   harness: ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9', 'H10'],
   loop: ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7'],
 };
@@ -58,9 +58,10 @@ const reasonOf = (f, part) => (f && f.value == null ? f.reason : (part && ((isRe
 
 // ---------------------------------------------------------------- i confronti
 // la tolleranza: quando due numeri sono "diversi" (vedi LE REGOLE)
-const TOL = { rel: 0.10, floor: { num: 1, est: 1, share: 0.01, rate: 0.1 }, exact: { share: 0.005, rate: 0.05 } };
+// (usd: dollari stimati, K7 C11.costBy: diversi da un centesimo e dal 10%)
+const TOL = { rel: 0.10, floor: { num: 1, est: 1, share: 0.01, rate: 0.1, usd: 0.01 }, exact: { share: 0.005, rate: 0.05 } };
 function sig2(n) { return !Number.isFinite(n) || n === 0 ? n : Number(n.toPrecision(2)); }
-const NUM_TYPES = new Set(['num', 'est', 'share', 'rate']);
+const NUM_TYPES = new Set(['num', 'est', 'share', 'rate', 'usd']);
 const numType = t => NUM_TYPES.has(t);
 function numSame(type, x, y, label) {
   const d = Math.abs(y - x);
@@ -106,7 +107,7 @@ const PARTS = {
   L7: [[null, 'num']],
 };
 const SPECIAL_PARTS = {
-  C2: ['file'], H1: ['models', 'effort'], H3: ['servers', 'tools', 'toolList', 'unloaded'],
+  C2: ['file'], C11: ['fixed0', 'memory0', 'fixedGrowth', 'carried', 'produced', 'costBy'], H1: ['models', 'effort'], H3: ['servers', 'tools', 'toolList', 'unloaded'],
   H4: ['handlers', 'commands', 'ours', 'ran', 'failed', 'stopped'], H5: ['agents', 'skills', 'agentFile', 'skillFile'],
   L3: ['verifier', 'count', 'parallel', 'forks', 'teams', 'roles', 'types'],
 };
@@ -119,10 +120,14 @@ const S = 'setup', B = 'behaviour', VERIFIER = 'setup-if-defined', AT_START = 's
 const NATURE = {
   'P1.typed': B, 'P1.queued': B, 'P2.chars': S, 'P2.tokens': S, 'P3.headings': S, 'P3.lists': S, 'P3.fences': S, 'P3.refs': S,
   'P4.flag': S, 'P4.count': S, P5: S, P6: B, 'P7.asked': B, 'P7.answered': B, 'P7.exitPlan': B, P8: B, P9: S, P10: B,
-  'C1.mean': S, 'C1.max': S, 'C1.share': B, 'C2.file': AT_START, 'C3.calls': B, 'C3.by': B, 'C3.listingChars': S, 'C4.share': B,
+  // C1.mean e C1.max mescolano i sottoagenti e gli strumenti caricati durante: andamento; la parte fissa della
+  // preparazione è C11.fixed0, la prima chiamata del capo (K7, CMP-STAT-26)
+  'C1.mean': B, 'C1.max': B, 'C1.share': B, 'C2.file': AT_START, 'C3.calls': B, 'C3.by': B, 'C3.listingChars': S, 'C4.share': B,
   'C5.per100Calls': B, 'C5.perBlock': B, 'C6.count': B, 'C6.auto': B, 'C6.manual': B, 'C6.meanPreTokens': B,
   'C7.max': B, 'C7.p90': B, 'C7.limit': B, C8: B, C9: B,
   'C10.cacheReadRate': B, 'C10.shapes': B, 'C10.cwAfterChange': B, 'C10.deferredLoaded': B,
+  // K7 (regole 2.1, 3.1, 3.2): per chiamata del capo all'inizio è preparazione; per sessione è andamento
+  'C11.fixed0': S, 'C11.memory0': S, 'C11.fixedGrowth': B, 'C11.carried': B, 'C11.produced': B, 'C11.costBy': B,
   'H1.models': S, 'H1.effort': S, 'H2.default': S, 'H2.last': B, 'H2.changes': B,
   'H3.servers': S, 'H3.tools': S, 'H3.toolList': S, 'H3.unloaded': S,
   'H4.handlers': S, 'H4.commands': S, 'H4.ours': S, 'H4.ran': B, 'H4.failed': B, 'H4.stopped': B,
@@ -305,7 +310,35 @@ function subagents(id, fa, fb, out) {
   comparePart(id, fa, fb, 'types', 'set', out);
 }
 
-const SPECIAL = { C2: memoryFiles, H1: models, H3: mcp, H4: hooks, H5: defined, L3: subagents };
+// C11 (K7): la parte fissa e la memoria della prima chiamata del capo (preparazione); la crescita della parte fissa, i
+// token portati e prodotti e il costo per gruppo nella sessione (andamento). Una differenza della parte fissa, se tutte e
+// due le parti registrano la forma della richiesta, si divide per server MCP: una divisione contabile, con il resto
+// scritto (regola 3.1, CMP-STAT-29), mai il perché di un esito
+function weights(id, fa, fb, out) {
+  const n0 = out.changes.length;
+  comparePart(id, fa, fb, 'fixed0', 'est', out);
+  if (out.changes.length > n0) out.changes[out.changes.length - 1].split = fixedSplit(fa.value, fb.value);
+  comparePart(id, fa, fb, 'memory0', 'est', out);
+  comparePart(id, fa, fb, 'fixedGrowth', 'est', out);
+  comparePart(id, fa, fb, 'carried', 'map:est', out);
+  comparePart(id, fa, fb, 'produced', 'map:est', out);
+  comparePart(id, fa, fb, 'costBy', 'map:usd', out);
+}
+// la divisione della differenza della parte fissa (B − A) per server MCP: { available: false } senza la forma da una
+// delle due parti; altrimenti i server che cambiano (dal più grande), solo da una parte o no, e il resto (prompt di
+// sistema, strumenti di serie, elenchi; può essere negativo: la parte fissa è una stima, i server caratteri ÷ 3)
+function fixedSplit(va, vb) {
+  const sa = isRecord(va) && isRecord(va.servers0) ? va.servers0 : null, sb = isRecord(vb) && isRecord(vb.servers0) ? vb.servers0 : null;
+  if (!sa || !sb || !Number.isFinite(va.fixed0) || !Number.isFinite(vb.fixed0)) return { available: false };
+  const n = x => (Number.isFinite(x) ? x : 0);
+  const servers = [...new Set([...Object.keys(sa), ...Object.keys(sb)])].sort()
+    .map(k => ({ name: k, a: n(sa[k]), b: n(sb[k]), d: n(sb[k]) - n(sa[k]), only: !(k in sa) ? 'b' : !(k in sb) ? 'a' : null }))
+    .filter(x => x.d !== 0).sort((x, y) => Math.abs(y.d) - Math.abs(x.d) || (x.name < y.name ? -1 : 1));
+  const total = vb.fixed0 - va.fixed0;
+  return { available: true, total, servers, rest: total - servers.reduce((s, x) => s + x.d, 0) };
+}
+
+const SPECIAL = { C2: memoryFiles, C11: weights, H1: models, H3: mcp, H4: hooks, H5: defined, L3: subagents };
 
 // una caratteristica: { changes, none }; se manca da una parte sola è "non misurata" per intero
 function compareFeature(id, fa, fb) {
@@ -342,7 +375,8 @@ const OUTCOME_ROWS = [
   ['O8', 'bad', 'ratio'],
   ['O9', 'files3', 'count'], ['O9', 'maxEdits', 'count'], ['O9', 'reverts', 'count'],
   ['O10', null, 'count'],
-  ['O11', null, 'rate'],
+  // K7 (regola 6.1, CMP-STAT-31): "x su n chiamate", e ogni 100 chiamate solo da RATE_MIN chiamate per parte
+  ['O11', 'per100', 'calls'],
 ];
 // i conteggi che si leggono anche ogni 100 azioni (sessioni lunghe e corte); O5 è già ogni 100 azioni. Un valore ogni 100
 // azioni si dà solo da RATE_MIN azioni per parte: con 5 azioni un solo evento fa 20 ogni 100 (intervallo 4–62)
@@ -362,6 +396,10 @@ function outcomeSide(f, part, unit) {
     out.share = out.of ? v / out.of : null;
   }
   if (unit === 'money') { out.subscription = f.value.subscription === true; out.source = f.value.source || null; }
+  if (unit === 'calls') {
+    out.errors = Number.isFinite(f.value.errors) ? f.value.errors : null;
+    out.of = Number.isFinite(f.value.calls) ? f.value.calls : null;
+  }
   return out;
 }
 function outcomes(a, b) {
@@ -376,8 +414,10 @@ function outcomes(a, b) {
     if (A.value === null && B.value === null) { neither.push(key); continue; } // si dice in una riga, sotto
     const row = { id, part, unit, a: A, b: B, label: weakest(A.label, B.label) };
     if (PER_100_ACTIONS.has(key)) { row.actions = { a: actA, b: actB }; row.few = { a: !enough(actA), b: !enough(actB) }; }
+    if (unit === 'calls') { row.calls = { a: A.value === null ? null : A.of, b: B.value === null ? null : B.of }; row.few = { a: !enough(row.calls.a), b: !enough(row.calls.b) }; }
     if (A.value !== null && B.value !== null) {
       if (unit === 'enum') row.same = A.value === B.value;
+      else if (unit === 'calls') { if (!row.few.a && !row.few.b) row.diff = B.value - A.value; }
       else if (unit === 'ratio') { if (A.share !== null && B.share !== null) row.diff = B.share - A.share; } // in punti della quota
       else if (PER_100_ACTIONS.has(key)) { if (!row.few.a && !row.few.b) row.diff = B.value - A.value; }
       else if (Number.isFinite(A.value) && Number.isFinite(B.value)) row.diff = B.value - A.value;
@@ -467,6 +507,8 @@ const CLASS_WORD = () => ({ test: tr('test'), lint: tr('lint'), typecheck: tr('c
 const FB_WORD = () => ({ sessionLessons: tr('lezioni della sessione'), elder: tr('il Nonno'), loop: tr('giri a vuoto'), stale: tr('ricordi scaduti'), claims: tr('affermazioni senza prove'), drift: tr('deriva'), fear: tr('paura'), contextDiet: tr('dieta del contesto') });
 const ROLE_WORD = () => ({ review: tr('revisore'), implement: tr('esecutore'), explore: tr('esplorazione'), other: tr('altro') });
 const MEM_ROLE = () => ({ project: tr('del progetto'), 'project-local': tr('locale del progetto'), 'auto-memory': tr('memoria automatica'), user: tr('dell\'utente'), other: tr('altro'), unknown: tr('sconosciuto') });
+// i gruppi di C11 (K7): le categorie dell'ingresso del pacco in cinque, più l'uscita per il costo
+const GROUP_WORD = () => ({ fixed: tr('parte fissa'), memory: tr('memoria'), toolResults: tr('risultati degli strumenti'), prompt: tr('parole della persona'), other: tr('il resto (storia, promemoria, altri agenti)'), output: tr('uscita') });
 const DECISION_WORD = () => ({ config: tr('regola'), user_temporary: tr('persona, una volta'), user_permanent: tr('persona, per sempre'), hook: tr('hook'), rule: tr('regola'), classifier: tr('classificatore'), mode: tr('modo'), safetyCheck: tr('controllo di sicurezza'), subcommandResults: tr('sottocomandi'), other: tr('altro') });
 
 // il nome di una parte (con la chiave, per le mappe)
@@ -480,7 +522,7 @@ function partName(c) {
     P5: tr('lingua della prima richiesta'), P6: tr('correzioni probabili'),
     'P7.asked': tr('domande dell\'agente alla persona'), 'P7.answered': tr('domande con risposta'), 'P7.exitPlan': tr('piani proposti (ExitPlanMode)'),
     P8: tr('interruzioni'), P9: tr('testo della prima richiesta'),
-    'C1.mean': tr('parte fissa per chiamata (media, token)'), 'C1.max': tr('parte fissa per chiamata (massimo, token)'), 'C1.share': tr('parte fissa sull\'ingresso'),
+    'C1.mean': tr('parte fissa per chiamata, tutti gli agenti (media, token)'), 'C1.max': tr('parte fissa per chiamata, tutti gli agenti (massimo, token)'), 'C1.share': tr('parte fissa sull\'ingresso'),
     'C3.calls': tr('chiamate alle skill'), 'C3.listingChars': tr('elenco delle skill (caratteri)'),
     'C4.share': tr('risultati degli strumenti sull\'ingresso'),
     'C5.per100Calls': tr('affitto dei blocchi (token ogni 100 chiamate)'), 'C5.perBlock': tr('affitto medio di un blocco (token)'),
@@ -488,6 +530,8 @@ function partName(c) {
     'C7.max': tr('riempimento massimo del contesto'), 'C7.p90': tr('riempimento del contesto (90° percentile)'), 'C7.limit': tr('limite del contesto'),
     C9: tr('ragionamento sull\'uscita'),
     'C10.cacheReadRate': tr('ingresso letto dalla cache'), 'C10.shapes': tr('forme diverse della richiesta'), 'C10.cwAfterChange': tr('cache scritta dopo un cambio di forma (token)'), 'C10.deferredLoaded': tr('strumenti differiti caricati'),
+    'C11.fixed0': tr('parte fissa per chiamata all\'inizio, capo (token)'), 'C11.memory0': tr('memoria per chiamata all\'inizio, capo (token)'),
+    'C11.fixedGrowth': tr('parte fissa cresciuta durante la sessione, capo (token)'),
     'H2.default': tr('modo dei permessi predefinito'), 'H2.last': tr('modo dei permessi alla fine'), 'H2.changes': tr('cambi del modo dei permessi'),
     'H3.servers': tr('server MCP'), 'H3.unloaded': tr('server MCP configurati e non caricati'),
     'H4.ours': tr('hook di Platypus'), 'H4.ran': tr('hook partiti'), 'H4.failed': tr('hook falliti'), 'H4.stopped': tr('volte che un hook ha fermato l\'agente'),
@@ -509,6 +553,9 @@ function partName(c) {
     case 'P10': return tr('turni che vengono da {origin}', { origin: ORIGIN_WORD()[k] || k });
     case 'C3.by': return tr('chiamate alla skill {name}', { name: k });
     case 'C8': return tr('ingresso: {cat}', { cat: CAT_WORD()[k] || k });
+    case 'C11.carried': return tr('token portati nella sessione: {what}', { what: GROUP_WORD()[k] || k });
+    case 'C11.produced': return tr('token prodotti nella sessione: {what}', { what: GROUP_WORD()[k] || k });
+    case 'C11.costBy': return tr('costo stimato: {what}', { what: GROUP_WORD()[k] || k });
     case 'H1.models': return k === 'lead' ? tr('modello del capo') : tr('modello di {agent}', { agent: k });
     case 'H1.effort': return k === 'lead' ? tr('effort del capo') : tr('effort di {agent}', { agent: k });
     case 'H3.tools': return tr('server MCP {name}', { name: k });
@@ -537,6 +584,7 @@ function fmtValue(type, v, fam) {
     case 'est': return '≈' + nf({ maximumFractionDigits: 0 }).format(sig2(v));
     case 'share': return nf({ style: 'percent', maximumFractionDigits: 0 }).format(v);
     case 'rate': return nf({ maximumFractionDigits: 1 }).format(v);
+    case 'usd': return '≈' + usd(v);
     case 'flag': return v ? tr('sì') : tr('no');
     case 'presence': return v ? tr('presente') : tr('assente');
     case 'name': return String(v);
@@ -547,6 +595,8 @@ function fmtValue(type, v, fam) {
   return String(v);
 }
 const minus = '−';
+// dollari con le cifre che servono: una parte di una sessione può valere qualche decimo di centesimo
+const usd = v => i18n.money(v, Math.abs(v) >= 1 ? 2 : Math.abs(v) >= 0.01 ? 3 : 4);
 function signed(n, s) { return (n > 0 ? '+' : n < 0 ? minus : '') + s; }
 const points = d => { const p = Math.round(d * 100); return trn('{n} punto', '{n} punti', Math.abs(p), { n: signed(p, nf({ maximumFractionDigits: 0 }).format(Math.abs(p))) }); };
 // la differenza B − A; di una stima, la differenza vera arrotondata (non la differenza di due arrotondamenti)
@@ -554,6 +604,7 @@ function fmtDelta(type, a, b, label) {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   const d = b - a;
   if (type === 'share') return points(d);
+  if (type === 'usd') return signed(d, '≈' + usd(Math.abs(d)));
   if (type === 'est' || (label === 'estimated' && type === 'num' && Math.abs(d) >= 100)) return signed(d, '≈' + nf({ maximumFractionDigits: 0 }).format(sig2(Math.abs(d))));
   return signed(d, nf({ maximumFractionDigits: type === 'rate' ? 1 : 2 }).format(Math.abs(d)));
 }
@@ -596,14 +647,31 @@ function changeText(c, sides = null) {
   if (c.id === 'H3' && c.part === 'tools') return tr('{name}: {a} → {b} strumenti', { name, a: fmtValue('num', c.a), b: fmtValue('num', c.b) });
   const a = fmtValue(c.type, c.a), b = fmtValue(c.type, c.b);
   const delta = numType(c.type) ? fmtDelta(c.type, c.a, c.b, c.label) : null;
-  return delta ? tr('{name}: {a} → {b} ({delta})', { name, a, b, delta }) : tr('{name}: {a} → {b}', { name, a, b });
+  const line = delta ? tr('{name}: {a} → {b} ({delta})', { name, a, b, delta }) : tr('{name}: {a} → {b}', { name, a, b });
+  if (c.id === 'C11' && c.part === 'fixed0') return line + '; ' + splitText(c.split, sides);
+  return line;
+}
+// la divisione della differenza della parte fissa per server MCP (K7, regola 3.1): una divisione contabile, con il resto
+// scritto; "solo in B" quando il server c'è da una parte sola. Al più quattro server per nome, gli altri insieme
+const SPLIT_MAX = 4;
+function splitText(s, sides = null) {
+  if (!s || !s.available) return tr('la divisione per server MCP non c\'è (Claude Code più vecchio: la forma della richiesta non è registrata da tutte e due le parti)');
+  const d = x => fmtDelta('est', 0, x, 'estimated');
+  const side = w => (w === 'a' ? (sides ? sides.a : 'A') : (sides ? sides.b : 'B'));
+  const shown = s.servers.slice(0, SPLIT_MAX).map(x => (x.only
+    ? tr('gli strumenti di {server} {d} (solo in {side})', { server: x.name, d: d(x.d), side: side(x.only) })
+    : tr('gli strumenti di {server} {d}', { server: x.name, d: d(x.d) })));
+  const more = s.servers.slice(SPLIT_MAX);
+  if (more.length) shown.push(trn('{n} altro server {d}', 'altri {n} server {d}', more.length, { n: more.length, d: d(more.reduce((t, x) => t + x.d, 0)) }));
+  if (!shown.length) return tr('nessun server MCP cambia: la differenza è tutta nel resto (prompt di sistema, strumenti di serie, elenchi)');
+  return tr('di cui {parts}; il resto {rest} (prompt di sistema, strumenti di serie, elenchi)', { parts: listOf(shown), rest: d(s.rest) });
 }
 // la riga di una caratteristica non misurata da una parte
 const FEATURE_WORD = () => ({
   P1: tr('messaggi della persona'), P2: tr('lunghezza della prima richiesta'), P3: tr('struttura della prima richiesta'), P4: tr('vincoli e criteri di accettazione'), P5: tr('lingua della prima richiesta'),
   P6: tr('correzioni probabili'), P7: tr('domande dell\'agente'), P8: tr('interruzioni'), P9: tr('testo della prima richiesta'), P10: tr('origine dei turni'),
   C1: tr('parte fissa'), C2: tr('file di memoria'), C3: tr('skill usate'), C4: tr('risultati degli strumenti'), C5: tr('affitto dei blocchi'), C6: tr('compattazioni'), C7: tr('riempimento del contesto'),
-  C8: tr('ingresso per categoria'), C9: tr('ragionamento'), C10: tr('cache'),
+  C8: tr('ingresso per categoria'), C9: tr('ragionamento'), C10: tr('cache'), C11: tr('peso degli strati'),
   H1: tr('modelli ed effort'), H2: tr('modo dei permessi'), H3: tr('server MCP'), H4: tr('hook'), H5: tr('agenti e skill definiti'), H6: tr('test e lint'), H7: tr('feedback e guardia di Platypus'),
   H8: tr('versione di Claude Code'), H9: tr('plugin'), H10: tr('decisioni sui permessi'),
   L1: tr('forma del lavoro'), L2: tr('autonomia'), L3: tr('sottoagenti'), L4: tr('piano con caselle'), L5: tr('iterazioni'), L6: tr('come è finita'), L7: tr('condizioni di arresto'),
@@ -614,6 +682,7 @@ const GLOSS = () => ({
   C5: tr('affitto dei blocchi: i token che un blocco del contesto costa per ogni chiamata in cui viaggia, finché una compattazione non lo toglie'),
   C6: tr('compattazione: Claude Code riassume la conversazione quando il contesto si riempie'),
   C10: tr('cache: la parte dell\'ingresso già vista nella chiamata prima, che costa meno'),
+  C11: tr('peso degli strati: i token che ogni parte porta (stime dal pacco). Per chiamata del capo all\'inizio è preparazione; sommati sulla sessione è andamento'),
   H1: tr('effort: quanto ragiona il modello prima di rispondere, un\'impostazione di Claude Code'),
   H3: tr('MCP: server esterni che danno all\'agente strumenti in più'),
   H4: tr('hook: comandi che Claude Code lancia da solo in certi momenti (prima di uno strumento, alla fine di un turno…)'),
@@ -635,7 +704,7 @@ const OUTCOME_WORD = () => ({
   'O6.loops': tr('insistenze (lo stesso errore di nuovo)'), 'O6.stuck': tr('segni di blocco'), 'O6.flaky': tr('esiti instabili'),
   O7: tr('sorprese'), 'O8.bad': tr('affermazioni senza prove'),
   'O9.files3': tr('file modificati 3 volte o più'), 'O9.maxEdits': tr('modifiche al file più toccato'), 'O9.reverts': tr('comandi che annullano modifiche'),
-  O10: tr('paure mancate'), O11: tr('chiamate finite in un errore dell\'API ogni 100'),
+  O10: tr('paure mancate'), 'O11.per100': tr('chiamate finite in un errore dell\'API'),
 });
 function durText(ms) {
   const m = Math.round(Math.abs(ms) / 60000);
@@ -645,6 +714,13 @@ const pct = v => nf({ style: 'percent', maximumFractionDigits: 0 }).format(v);
 function outcomeValue(row, s, few) {
   if (s.empty) return '—';
   if (s.value === null) return tr('non misurato');
+  // O11 (K7): sempre "x su n chiamate"; ogni 100 solo da RATE_MIN chiamate
+  if (row.unit === 'calls') {
+    const of = s.of === null || s.of === undefined ? null : s.of;
+    if (of === null || s.errors === null) return nf({ maximumFractionDigits: 1 }).format(s.value);
+    const base = trn('{n} su {of} chiamata', '{n} su {of} chiamate', of, { n: nf().format(s.errors), of: nf().format(of) });
+    return few ? base : tr('{base} ({v} ogni 100)', { base, v: nf({ maximumFractionDigits: 1 }).format(s.value) });
+  }
   if (few) return tr('troppo poche azioni');
   switch (row.unit) {
     case 'duration': return durText(s.value);
@@ -661,13 +737,14 @@ function outcomeDiff(row) {
   if (row.unit === 'ratio') return points(row.diff);
   if (row.unit === 'duration') return signed(row.diff, durText(row.diff));
   if (row.unit === 'money') return signed(row.diff, i18n.money(Math.abs(row.diff)));
+  if (row.unit === 'calls') return tr('{v} ogni 100 chiamate', { v: signed(row.diff, nf({ maximumFractionDigits: 1 }).format(Math.abs(row.diff))) });
   return signed(row.diff, nf({ maximumFractionDigits: row.unit === 'rate' ? 1 : 2 }).format(Math.abs(row.diff)));
 }
 // la nota sotto il nome di un esito: il denominatore di ogni valore ogni 100, e che cosa conta O4
 function outcomeNote(row, key) {
   const n = v => (v === null || v === undefined ? '?' : nf().format(v));
   if (row.actions) return tr('su A {a} · B {b} azioni; un valore da circa {min} azioni per parte', { a: n(row.actions.a), b: n(row.actions.b), min: RATE_MIN });
-  if (key === 'O11') return tr('ogni 100 chiamate a Claude; il numero delle chiamate non è nell\'impronta');
+  if (row.calls) return tr('su A {a} · B {b} chiamate a Claude; ogni 100 da circa {min} chiamate per parte', { a: n(row.calls.a), b: n(row.calls.b), min: RATE_MIN });
   if (key === 'O4.total') return tr('comprende le correzioni probabili e le interruzioni');
   return null;
 }
@@ -762,4 +839,5 @@ function describe(d, opts = {}) {
 
 module.exports = { diff, describe, kindRelation, readingText, kindSentence, LAYERS, IDS, PARTS, SPECIAL_PARTS, NATURE, OUTCOME_ROWS, TOL, RATE_MIN, partsOf, natureOf, atStart, planExisted, sig2,
   ENUMS, FB_WORD, CLASS_WORD, MEM_ROLE, LABEL_WORD, LETTER, durText, nf, // le parole dei valori, anche per gli SCHEMI (K5)
-  FEATURE_WORD, changeText }; // e per gli ESPERIMENTI (K6)
+  FEATURE_WORD, changeText, // e per gli ESPERIMENTI (K6)
+  fixedSplit, splitText, GROUP_WORD, fmtDelta, fmtValue, partName }; // e per il peso degli strati negli ESPERIMENTI (K7)

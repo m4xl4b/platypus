@@ -43,6 +43,10 @@ function base() {
       C3: f({ calls: 2, by: { 'tdd': 2 }, listingChars: 3100 }), C4: f({ share: 0.31, tokens: { Read: 9000 } }, E), C5: f({ per100Calls: 9220, perBlock: 44 }, E),
       C6: f({ count: 1, auto: 1, manual: 0, meanPreTokens: 150000 }), C7: f({ max: 0.71, p90: 0.6, limit: 'inferred' }, E),
       C8: f({ fixed: 0.62, memory: 0.05, 'tool-results': 0.31, 'your-prompt': 0.02 }, E), C9: f(0.2), C10: f({ cacheReadRate: 0.9, shapes: 2, cwAfterChange: 30000, deferredLoaded: 3 }),
+      // K7: il peso degli strati (la prima chiamata del capo, poi le somme della sessione)
+      C11: f({ calls: 40, fixed0: 12000, memory0: 1100, fixedChars0: 36000, servers0: { github: 4600 }, fixedGrowth: 800,
+        carried: { fixed: 520000, memory: 44000, toolResults: 260000, prompt: 9000, other: 70000 }, inputTotal: 903000, produced: { toolResults: 30000, prompt: 900 },
+        costBy: { fixed: 0.4, memory: 0.03, toolResults: 0.9, prompt: 0.02, other: 0.15, output: 1.0 } }, E, { labels: { calls: M, fixed0: E, memory0: E, fixedChars0: M, servers0: E, fixedGrowth: E, carried: E, inputTotal: M, produced: E, costBy: E } }),
     },
     harness: {
       H1: f({ models: { 'lead:claude-opus-5-5': 40, 'verifier:claude-sonnet-5': 6 }, effort: { lead: 'high' } }),
@@ -63,7 +67,7 @@ function base() {
     outcomes: {
       O1: f({ todosDone: 0, releases: 1, boxesTicked: 3 }, Dv), O2: f('yes', Dv), O3: f({ wallMs: 40 * 60000, activeMs: 30 * 60000, costUSD: 2.5, source: 'cost-state', subscription: false }, M),
       O4: f({ answered: 2, userRejected: 0, corrections: 1, answers: 1, interruptions: 0, total: 4 }, E), O5: f({ per100: 5, byGroup: {} }), O6: f({ loops: 0, stuck: 0, flaky: 0 }, E),
-      O7: f(1, E), O8: f({ bad: 1, total: 6 }, E), O9: f({ files3: 1, maxEdits: 4, reverts: 0 }, E), O10: none('not-watched'), O11: f(0),
+      O7: f(1, E), O8: f({ bad: 1, total: 6 }, E), O9: f({ files3: 1, maxEdits: 4, reverts: 0 }, E), O10: none('not-watched'), O11: f({ per100: 0, errors: 0, calls: 40 }),
     },
     harnessHash: { hash: '1234567890abcdef', elements: { H1: '1234567890abcde1' } },
     errors: {},
@@ -97,11 +101,13 @@ function run(ok) {
     ok(D.natureOf('L3', 'verifier', { verifierDefined: true }) === 'setup' && D.natureOf('L3', 'verifier', {}) === 'behaviour' && D.natureOf('H4', 'ran') === 'behaviour' && D.natureOf('H4', 'handlers') === 'setup',
       'NATURE: il verificatore è preparazione solo se è definito (H5); gli hook partiti sono andamento, quelli configurati preparazione');
   }
-  // la tabella intera, scritta qui (CMP-COMPARE-2): ogni cambio di natura è un cambio visibile di questa prova
+  // la tabella intera, scritta qui (CMP-COMPARE-2): ogni cambio di natura è un cambio visibile di questa prova.
+  // K7 (CMP-STAT-26): C1.mean e C1.max passano all'andamento (mescolano i sottoagenti lanciati e gli strumenti caricati
+  // durante); la parte fissa della preparazione è C11.fixed0, la prima chiamata del capo, con C11.memory0
   {
     const SNAP = {
-      setup: 'P2.chars P2.tokens P3.headings P3.lists P3.fences P3.refs P4.flag P4.count P5 P9 C1.mean C1.max C3.listingChars H1.models H1.effort H2.default H3.servers H3.tools H3.toolList H3.unloaded H4.handlers H4.commands H4.ours H5.agents H5.skills H5.agentFile H5.skillFile H6.available H6.runner H7.feedback H7.guard H8.version H8.entrypoint H9.defined H9.enabled L1.kind',
-      behaviour: 'P1.typed P1.queued P6 P7.asked P7.answered P7.exitPlan P8 P10 C1.share C3.calls C3.by C4.share C5.per100Calls C5.perBlock C6.count C6.auto C6.manual C6.meanPreTokens C7.max C7.p90 C7.limit C8 C9 C10.cacheReadRate C10.shapes C10.cwAfterChange C10.deferredLoaded H2.last H2.changes H4.ran H4.failed H4.stopped H6.ran H9.used H9.other H10.source H10.subagents L1.certainty L2.actions L2.perMessage L3.count L3.parallel L3.forks L3.teams L3.roles L3.types L4.board L4.ticked L4.open L5.turnsEnded L5.fixCycles L6 L7',
+      setup: 'P2.chars P2.tokens P3.headings P3.lists P3.fences P3.refs P4.flag P4.count P5 P9 C3.listingChars C11.fixed0 C11.memory0 H1.models H1.effort H2.default H3.servers H3.tools H3.toolList H3.unloaded H4.handlers H4.commands H4.ours H5.agents H5.skills H5.agentFile H5.skillFile H6.available H6.runner H7.feedback H7.guard H8.version H8.entrypoint H9.defined H9.enabled L1.kind',
+      behaviour: 'P1.typed P1.queued P6 P7.asked P7.answered P7.exitPlan P8 P10 C1.mean C1.max C1.share C3.calls C3.by C4.share C5.per100Calls C5.perBlock C6.count C6.auto C6.manual C6.meanPreTokens C7.max C7.p90 C7.limit C8 C9 C10.cacheReadRate C10.shapes C10.cwAfterChange C10.deferredLoaded C11.fixedGrowth C11.carried C11.produced C11.costBy H2.last H2.changes H4.ran H4.failed H4.stopped H6.ran H9.used H9.other H10.source H10.subagents L1.certainty L2.actions L2.perMessage L3.count L3.parallel L3.forks L3.teams L3.roles L3.types L4.board L4.ticked L4.open L5.turnsEnded L5.fixCycles L6 L7',
       'setup-if-at-start': 'C2.file',
       'setup-if-defined': 'L3.verifier',
       'setup-if-existed': 'L4.plan L4.pathHash',
@@ -154,7 +160,7 @@ function run(ok) {
       `diff: due impronte uguali → nessuna riga, nessun livello diverso; H7 che manca da tutte e due non si conta (${j(d.reading)})`);
     ok(out.reading.sentences[0] === 'Stesso tipo di lavoro: Rifattorizzazioni.' && /La preparazione sembra la stessa/.test(out.reading.sentences[1]) && /anche durante il lavoro non differisce niente/.test(out.reading.sentences[1]) && /dal compito, dal caso o da quello che Platypus non misura/.test(out.reading.sentences[2]),
       `lettura: stesso tipo, con il nome; la preparazione sembra la stessa; "il compito, il caso, quello che Platypus non misura" (${j(out.reading.sentences)})`);
-    ok(out.outcomes.every(o => /^0( min|,00 \$| punti)?$/.test(o.diff) || o.diff === 'uguale') && out.outcomes.find(o => o.id === 'O2').diff === 'uguale' && !out.outcomes.some(o => o.id === 'O10') && j(out.neither) === '["paure mancate"]',
+    ok(out.outcomes.every(o => /^0( min|,00 \$| punti| ogni 100 chiamate)?$/.test(o.diff) || o.diff === 'uguale') && out.outcomes.find(o => o.id === 'O2').diff === 'uguale' && !out.outcomes.some(o => o.id === 'O10') && j(out.neither) === '["paure mancate"]',
       `esiti: due impronte uguali → differenza 0 senza segno (o "uguale"); un esito che manca da tutte e due (O10) si dice in una riga a parte (${j(out.outcomes.map(o => o.diff))})`);
   }
   // gli esempi del piano, uno per livello: tutti di preparazione
@@ -292,9 +298,9 @@ function run(ok) {
     const mean = (fp, v) => { fp.context.C1.value.mean = v; };
     ok(at(12499, 12501, mean).layers.context.lines.length === 0 && at(10600, 11400, mean).layers.context.lines.length === 0 && at(10400, 10600, mean).layers.context.lines.length === 0,
       'stime: 12.499 e 12.501 uguali; 10.600 e 11.400 (7%) uguali, come 10.400 e 10.600: sotto il 10% del più grande non conta');
-    const big = at(14000, 16000, (fp, v) => { fp.context.C1.value.max = v; }).layers.context.setupLines.map(l => l.text);
-    ok(big.includes('parte fissa per chiamata (massimo, token): ≈14.000 → ≈16.000 (+≈2.000)'), `stime: 14.000 → 16.000 (12,5%) conta, con la differenza vera arrotondata e il separatore delle migliaia (${j(big)})`);
-    const six = at(14000, 14600, (fp, v) => { fp.context.C1.value.max = v; }).layers.context.lines.length;
+    const big = at(14000, 16000, (fp, v) => { fp.context.C11.value.fixed0 = v; }).layers.context.setupLines.map(l => l.text);
+    ok(big.some(t => t.startsWith('parte fissa per chiamata all\'inizio, capo (token): ≈14.000 → ≈16.000 (+≈2.000); ')), `stime: 14.000 → 16.000 (12,5%) conta, con la differenza vera arrotondata e il separatore delle migliaia (${j(big)})`);
+    const six = at(14000, 14600, (fp, v) => { fp.context.C11.value.fixed0 = v; }).layers.context.lines.length;
     const tok = i18n.withLang('it', () => D.describe(D.diff(A, (() => { const b = clone(A); b.prompt.P2.value = { chars: 901, tokens: 221 }; return b; })())));
     ok(six === 0 && j(tok.layers.prompt.lines.map(l => l.text)) === j(['lunghezza della prima richiesta (caratteri): 900 → 901 (+1)']), 'conteggi misurati esatti (+1 carattere si vede), token stimati no; 600 su 14.600 non conta');
     const share = at(0.6249, 0.6251, (fp, v) => { fp.context.C9.value = v; }).layers.context.lines.length;
@@ -389,6 +395,58 @@ function run(ok) {
       } catch (e) { errs++; }
     }
     ok(fps.length > 30 && pairs > 100 && !errs && !leaks && !words, `fixture: ${fps.length} impronte vere, ${pairs} coppie in due lingue; ${errs} errori, ${leaks} con un hash, ${words} con parole vietate`);
+  }
+  // ---------------------------------------------------------------- K7: il peso degli strati e O11 (regola 3 dello statistico)
+  {
+    const ctx = (o, l) => o.layers.context[l].map(x => x.text);
+    // CMP-STAT-26: un sottoagente lanciato solo in B alza la parte fissa media e massima su tutti gli agenti (C1), non quella
+    // del capo all'inizio (C11.fixed0): è andamento, la preparazione del contesto resta la stessa
+    {
+      const B = clone(A); B.context.C1.value.mean = 20000; B.context.C1.value.max = 31000;
+      const d = D.diff(A, B);
+      ok(d.layers.context.changes.length === 2 && d.layers.context.changes.every(c => c.id === 'C1' && c.nature === 'behaviour') && !d.reading.changed.includes('context') && d.layers.context.setup.changed.length === 0,
+        `CMP-STAT-26: un sottoagente in più (C1.mean, C1.max) è andamento, il contesto non cambia (${j(d.layers.context.changes.map(c => c.id + '.' + c.part + ':' + c.nature))})`);
+      const B2 = clone(A); B2.context.C11.value.fixed0 = 16000;
+      const d2 = D.diff(A, B2);
+      ok(d2.layers.context.changes.some(c => c.id === 'C11' && c.part === 'fixed0' && c.nature === 'setup') && d2.reading.changed.includes('context'), 'CMP-STAT-26: la parte fissa della prima chiamata del capo (C11.fixed0) è preparazione');
+    }
+    // la tolleranza delle stime anche per la memoria all'inizio: 1100 → 1150 (4%) uguale, 1100 → 1300 (15%) conta
+    {
+      const at = v => { const B = clone(A); B.context.C11.value.memory0 = v; return D.diff(A, B).layers.context.changes.filter(c => c.id === 'C11'); };
+      ok(at(1150).length === 0 && at(1300).length === 1 && at(1300)[0].nature === 'setup', 'C11.memory0: una stima, sotto il 10% del più grande non conta; sopra è preparazione');
+    }
+    // la divisione contabile della parte fissa per server MCP (regola 3.1): "di cui", con il resto; solo in B
+    {
+      const B = clone(A);
+      Object.assign(B.context.C11.value, { fixed0: 21100, servers0: { github: 4600, jira: 4100, linear: 400 } });
+      const d = D.diff(A, B);
+      const sp = d.layers.context.changes.find(c => c.id === 'C11' && c.part === 'fixed0').split;
+      ok(sp.available && sp.total === 9100 && j(sp.servers.map(x => [x.name, x.d, x.only])) === j([['jira', 4100, 'b'], ['linear', 400, 'b']]) && sp.rest === 4600,
+        `C11: la divisione per server: jira +4100 e linear +400 solo in B, github uguale fuori, il resto 4600 (${j(sp)})`);
+      const o = both(() => D.describe(d));
+      ok(ctx(o.it, 'setupLines').includes('parte fissa per chiamata all\'inizio, capo (token): ≈12.000 → ≈21.000 (+≈9.100); di cui gli strumenti di jira +≈4.100 (solo in B) e gli strumenti di linear +≈400 (solo in B); il resto +≈4.600 (prompt di sistema, strumenti di serie, elenchi)') &&
+        ctx(o.en, 'setupLines').includes('fixed part per call at the start, lead (tokens): ≈12,000 → ≈21,000 (+≈9,100); of which tools of jira +≈4,100 (only in B) and tools of linear +≈400 (only in B); the rest +≈4,600 (system prompt, built-in tools, listings)') && !FORBIDDEN.test(j([ctx(o.it, 'setupLines'), ctx(o.en, 'setupLines')])),
+        `C11: "di cui" per server e il resto, in due lingue, senza parole di causa (${j(ctx(o.en, 'setupLines'))})`);
+      const C = clone(B); delete C.context.C11.value.servers0;
+      const oc = both(() => D.describe(D.diff(A, C)));
+      ok(/; per-server split not available \(older Claude Code/.test(ctx(oc.en, 'setupLines')[0]) && /; la divisione per server MCP non c'è/.test(ctx(oc.it, 'setupLines')[0]), 'C11: senza la forma della richiesta da una parte la divisione per server non c\'è, e si dice');
+      // il costo per gruppo e i token portati sono andamento
+      const E2 = clone(A); E2.context.C11.value.costBy.fixed = 0.6; E2.context.C11.value.carried.toolResults = 400000;
+      const de = D.diff(A, E2);
+      const oe = both(() => D.describe(de));
+      ok(de.layers.context.changes.length === 2 && de.layers.context.changes.every(c => c.nature === 'behaviour') && !de.reading.changed.includes('context') &&
+        ctx(oe.it, 'behaviourLines').includes('costo stimato: parte fissa: ≈0,400 $ → ≈0,600 $ (+≈0,200 $)'), `C11: costo per gruppo e token portati sono andamento (${j(ctx(oe.it, 'behaviourLines'))})`);
+    }
+    // O11 (CMP-STAT-31): sempre "x su n chiamate"; ogni 100 e la differenza solo da 30 chiamate per parte
+    {
+      const B = clone(A); B.outcomes.O11.value = { per100: 5, errors: 2, calls: 40 };
+      const r = both(() => D.describe(D.diff(A, B)).outcomes.find(o => o.id === 'O11'));
+      ok(r.it.a === '0 su 40 chiamate (0 ogni 100)' && r.it.b === '2 su 40 chiamate (5 ogni 100)' && r.it.diff === '+5 ogni 100 chiamate' && r.en.b === '2 of 40 calls (5 per 100)' && /calls to Claude/.test(r.en.note),
+        `O11: da 30 chiamate per parte il valore ogni 100 e la differenza (${j(r.it)})`);
+      const C = clone(A); C.outcomes.O11.value = { per100: 10, errors: 2, calls: 20 };
+      const q = i18n.withLang('it', () => D.describe(D.diff(A, C)).outcomes.find(o => o.id === 'O11'));
+      ok(q.b === '2 su 20 chiamate' && q.diff === null && q.a === '0 su 40 chiamate (0 ogni 100)', `O11: sotto le 30 chiamate solo "x su n", nessuna differenza (${j(q)})`);
+    }
   }
 }
 

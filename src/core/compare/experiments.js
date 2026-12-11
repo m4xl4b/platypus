@@ -250,9 +250,12 @@ function settingsHash(secret, fp) {
   }
   return C.hmac(secret, 'settings\n' + canonical(o));
 }
-// un cambio del diff che non conta per la pulizia: letto dalle opzioni dopo il tempo, o la versione di Claude Code
+// un cambio del diff che non conta per la pulizia: letto dalle opzioni dopo il tempo, la versione di Claude Code, o il
+// peso degli strati (C11, K7 regola 4.1: una stima, la misura del trattamento e non la sua causa; H3, H5 e H9 prendono già
+// esatte le cose che lo fanno cambiare)
 function ignored(c) {
   if (c.id === 'H8' && c.part === 'version') return true;
+  if (c.id === 'C11') return true;
   const k = BY_AGE[c.id];
   if (k === undefined || c.label !== 'estimated') return false;
   return k === null || k.includes(c.part);
@@ -358,6 +361,102 @@ function advise(id, vc, vv, { stated, history } = {}) {
   return { type: t, n, shown: n === null ? null : Math.max(MIN_N, ceil5(n)), delta: dl, sd, sdFrom, mdd: SE(sd) };
 }
 
+// ---------------------------------------------------------------- il peso degli strati (K7, regola 4 dello statistico)
+// Righe DESCRITTIVE, sotto un titolo loro, fuori dalla famiglia di Holm e di BH e senza gradini (regola 4.4): sono
+// meccanismi, o funzioni di O2 e di O3.cost che nella famiglia ci sono già. Sempre con l'intervallo (CMP-STAT-28).
+//   - la preparazione (fixed0, memory0, regola 4.1): la misura del trattamento, non un esito: per variante dalla corsa di
+//     riferimento, B − A senza intervallo; il minimo e il massimo delle corse se si allargano oltre il 10%. La differenza
+//     della parte fissa si divide per server MCP dai riferimenti (D.fixedSplit: contabile, con il resto, regola 4.5);
+//   - l'andamento (token portati e prodotti, costo per gruppo, crescita della parte fissa, regola 4.2): per variante la
+//     media geometrica, il rapporto con il controllo e l'intervallo di Welch sui logaritmi (come O3.cost); una corsa con 0
+//     → la differenza delle medie (Welch) per quella riga;
+//   - il costo per corsa chiusa con prove (regola 4.3, CMP-STAT-27): CPC = Σ costo / numero di corse con O2 sì, tra le
+//     corse con O2 sì o no (le altre fuori, contate); il rapporto con il controllo e l'intervallo exp(L ± t(min n − 1)·se)
+//     con se² = Σ var(u)/n, u_i = c_i/c̄ − s_i/p̂ (il metodo delta; .review/2.21/k7s/ratio.js, ratio2.js).
+const W_SETUP = ['fixed0', 'memory0'];
+const W_GROUPS = ['fixed', 'memory', 'toolResults', 'prompt', 'other'];
+const W_ROWS = [
+  ...[...W_GROUPS, 'output'].map(g => ({ key: 'costBy.' + g, unit: 'usd' })),
+  ...W_GROUPS.map(g => ({ key: 'carried.' + g, unit: 'tokens' })),
+  { key: 'produced.toolResults', unit: 'tokens' }, { key: 'produced.prompt', unit: 'tokens' },
+  { key: 'fixedGrowth', unit: 'tokens' },
+];
+const fin = x => typeof x === 'number' && Number.isFinite(x);
+const c11 = fp => { const f = fp && fp.context && fp.context.C11; return has(f) && isRecord(f.value) ? f.value : null; };
+function partOf(v, key) {
+  if (!v) return null;
+  const [a, b] = key.split('.');
+  const x = b === undefined ? v[a] : isRecord(v[a]) ? v[a][b] : undefined;
+  return fin(x) ? x : null;
+}
+// una riga di andamento: vc, vv i valori delle corse contate del controllo e della variante
+function weightRow(vc, vv) {
+  const out = { nC: vc.length, nV: vv.length };
+  if (vc.length < MIN_N || vv.length < MIN_N) return { ...out, few: true };
+  if (vc.some(x => x <= 0) || vv.some(x => x <= 0)) {
+    const r = X.meanDiff(vv, vc, { t: true });
+    return { ...out, mode: 'abs', a: r.m2, b: r.m1, diff: r.diff, lo: r.lo, hi: r.hi };
+  }
+  const r = X.meanDiff(vv.map(Math.log), vc.map(Math.log), { t: true });
+  return { ...out, mode: 'ratio', a: Math.exp(r.m2), b: Math.exp(r.m1), ratio: Math.exp(r.diff), lo: Math.exp(r.lo), hi: Math.exp(r.hi) };
+}
+// il costo per corsa chiusa con prove di due varianti. c, v: [{ cost, closed }] (corse con O2 sì o no e il costo)
+function costPerClosed(c, v) {
+  const side = list => {
+    const n = list.length, closed = list.filter(x => x.closed).length;
+    const cbar = n ? list.reduce((s, x) => s + x.cost, 0) / n : 0, p = n ? closed / n : 0;
+    if (!(n >= 2) || !(cbar > 0) || !(p > 0)) return { n, closed, cpc: null };
+    const u = list.map(x => x.cost / cbar - (x.closed ? 1 : 0) / p);
+    const m = u.reduce((s, x) => s + x, 0) / n;
+    const vu = u.reduce((s, x) => s + (x - m) ** 2, 0) / (n - 1);
+    return { n, closed, cpc: cbar / p, se2: vu / n };
+  };
+  const C0 = side(c), V0 = side(v);
+  const out = { nC: C0.n, nV: V0.n, closedC: C0.closed, closedV: V0.closed };
+  if (C0.n < MIN_N || V0.n < MIN_N) return { ...out, few: true };
+  if (!C0.closed || !V0.closed) return { ...out, noneClosed: !C0.closed && !V0.closed ? 'both' : !C0.closed ? 'control' : 'variant' };
+  if (C0.cpc === null || V0.cpc === null) return { ...out, zero: true }; // nessun costo da una parte (0 dollari): nessun rapporto
+  const L = Math.log(V0.cpc / C0.cpc), se = Math.sqrt(C0.se2 + V0.se2), df = Math.min(C0.n, V0.n) - 1;
+  const q = X.tQuantile(0.975, df);
+  return { ...out, cpcC: C0.cpc, cpcV: V0.cpc, ratio: Math.exp(L), lo: Math.exp(L - q * se), hi: Math.exp(L + q * se), se, df };
+}
+// le corse per il costo per corsa chiusa: { list, left } (left: le corse senza O2 sì/no o senza costo, lasciate fuori)
+function closedRuns(runs) {
+  const list = [];
+  let left = 0;
+  for (const r of runs) {
+    const o2 = r.fp && r.fp.outcomes && r.fp.outcomes.O2, o3 = r.fp && r.fp.outcomes && r.fp.outcomes.O3;
+    const cost = has(o3) && fin(o3.value.costUSD) && o3.value.costUSD >= 0 ? o3.value.costUSD : null;
+    if (has(o2) && (o2.value === 'yes' || o2.value === 'no') && cost !== null) list.push({ cost, closed: o2.value === 'yes' ? 1 : 0 });
+    else left++;
+  }
+  return { list, left };
+}
+// il peso degli strati di un confronto: C, W le varianti (corse contate), refC, refW le corse di riferimento
+function weightsOf(C, W, refC, refW) {
+  const rc = c11(refC.fp), rw = c11(refW.fp);
+  const setup = {};
+  for (const k of W_SETUP) {
+    const spread = list => {
+      const vs = list.map(r => partOf(c11(r.fp), k)).filter(fin);
+      if (!vs.length) return null;
+      const lo = Math.min(...vs), hi = Math.max(...vs);
+      return { n: vs.length, min: lo, max: hi, spread: hi - lo > D.TOL.rel * Math.max(Math.abs(lo), Math.abs(hi)) };
+    };
+    const a = partOf(rc, k), b = partOf(rw, k);
+    setup[k] = { a, b, diff: fin(a) && fin(b) ? b - a : null, runsC: spread(C.counted), runsV: spread(W.counted) };
+  }
+  setup.split = fin(setup.fixed0.diff) ? D.fixedSplit(rc, rw) : null;
+  const rows = W_ROWS.map(R => {
+    const vals = list => list.map(r => partOf(c11(r.fp), R.key)).filter(fin);
+    return { key: R.key, unit: R.unit, ...weightRow(vals(C.counted), vals(W.counted)) };
+  });
+  const cc = closedRuns(C.counted), cv = closedRuns(W.counted);
+  // nessuna corsa con O2 sì o no da tutte e due le parti (un progetto senza test): niente riga (regola 4.3)
+  const cpc = !cc.list.length && !cv.list.length ? null : { ...costPerClosed(cc.list, cv.list), leftC: cc.left, leftV: cv.left };
+  return { setup, rows, cpc };
+}
+
 // ---------------------------------------------------------------- l'analisi (pura, senza lingua)
 // def: la definizione; runs: [{ sid, variant, t, how, state ('ok' | 'running' | 'twice' | 'skipped' | 'old' | 'missing' |
 // 'pending'), fp, recomputed, settings (l'istantanea delle opzioni o null), at (quando è stata calcolata l'impronta) }];
@@ -460,6 +559,8 @@ function analyse(def, runs, { history = {} } = {}) {
       for (const k of new Set([...Object.keys(C0.versions), ...Object.keys(W.versions)])) { const g = Math.abs(share(C0.versions, nC)(k) - share(W.versions, nW)(k)); if (g > gap) { gap = g; at = k; } }
       cmp.versionGap = { gap, version: at, bad: gap >= VERSION_GAP };
       cmp.refs = { control: refC.name, variant: refW.name };
+      // il peso degli strati (K7): descrittivo, fuori dalla famiglia e dai gradini
+      cmp.weights = weightsOf(C0, W, refC, refW);
       cmp.clean = !cmp.notClean.length && !cmp.versionGap.bad;
       cmp.partlyChecked = cmp.partly.length > 0 || cmp.late.length > 0;
       cmp.U = orderIndex(C0.counted.map(r => r.t || 0), W.counted.map(r => r.t || 0));
@@ -576,6 +677,74 @@ function runRange(names) {
 // le righe di un cambio, con i nomi dei due lati al posto di A e B
 const changeLines = (list, sides) => list.map(c => D.changeText(c, sides));
 
+// ---------------------------------------------------------------- il peso degli strati, a parole (K7)
+// Mai "perché" per un esito: "di cui" solo per la divisione contabile della parte fissa (D.splitText), con il resto
+// un rapporto con le parole delle righe degli esiti: "1,24 volte (95% da 1,19 a 1,30 volte)" (CMP-PARCEL-4)
+const ratioText = r => PT.interval({ type: 'log', diff: Math.log(r.ratio), lo: Math.log(r.lo), hi: Math.log(r.hi) });
+function weightsText(w, ctl, name) {
+  const sides = { a: ctl, b: name };
+  const tok = v => D.fmtValue('est', v), dTok = x => D.fmtDelta('est', 0, x, 'estimated');
+  const val = (unit, v) => (unit === 'usd' ? D.fmtValue('usd', v) : tok(v));
+  const dVal = (unit, x) => D.fmtDelta(unit === 'usd' ? 'usd' : 'est', 0, x, 'estimated');
+  const s = w.setup;
+  const setup = [];
+  // una differenza entro il 10% del più grande (la tolleranza delle stime di COMPARE) non si divide per server
+  const within = x => Math.abs(x.diff) <= D.TOL.rel * Math.max(Math.abs(x.a), Math.abs(x.b));
+  const moved = fin(s.fixed0.diff) && !within(s.fixed0);
+  if (fin(s.fixed0.diff)) {
+    const t = tr('Parte fissa per chiamata all\'inizio, capo: {c} {a} · {v} {b} ({d} token, stima)', { c: ctl, a: tok(s.fixed0.a), v: name, b: tok(s.fixed0.b), d: dTok(s.fixed0.diff) });
+    setup.push(t + (moved ? '; ' + D.splitText(s.split, sides) : tr('; uguale entro il 10%')) + '.');
+  }
+  if (fin(s.memory0.diff)) setup.push(tr('Memoria per chiamata all\'inizio, capo: {c} {a} · {v} {b} ({d} token, stima).', { c: ctl, a: tok(s.memory0.a), v: name, b: tok(s.memory0.b), d: dTok(s.memory0.diff) }));
+  const WHAT = { fixed0: tr('la parte fissa all\'inizio'), memory0: tr('la memoria all\'inizio') };
+  const spread = [];
+  for (const k of W_SETUP) for (const [who, x] of [[ctl, s[k].runsC], [name, s[k].runsV]]) {
+    if (x && x.spread) spread.push(tr('{what} di {v} va da {min} a {max} tra le corse', { what: WHAT[k], v: who, min: tok(x.min), max: tok(x.max) }));
+  }
+  if (setup.length) setup.push(spread.length ? cap(listOf(spread)) + '.' : tr('Uguali in tutte le corse di ciascuna variante, entro il 10%: è la misura di quello che la variante cambia, non un esito.'));
+  const rows = w.rows.map(r => {
+    const [part, key] = r.key.includes('.') ? r.key.split('.') : [r.key, undefined];
+    const row = { key: r.key, name: partNameOf(part, key), n: tr('n = {c} contro {v}', { c: r.nC, v: r.nV }) };
+    if (r.few) row.text = tr('Dati insufficienti: servono almeno {min} corse per variante.', { min: MIN_N });
+    else if (r.mode === 'ratio') { row.values = tr('{c} {a} · {v} {b}', { c: ctl, a: val(r.unit, r.a), v: name, b: val(r.unit, r.b) }); row.diff = ratioText(r); }
+    else {
+      row.values = tr('{c} {a} · {v} {b}', { c: ctl, a: val(r.unit, r.a), v: name, b: val(r.unit, r.b) });
+      row.diff = tr('{d} (95% {lo} … {hi})', { d: dVal(r.unit, r.diff), lo: dVal(r.unit, r.lo), hi: dVal(r.unit, r.hi) });
+      row.note = tr('una corsa con 0: la differenza delle medie al posto del rapporto');
+    }
+    return row;
+  });
+  let cpc = null, cpcShort = null;
+  const c = w.cpc;
+  if (c) {
+    if (c.few) { cpc = tr('Costo per corsa chiusa con prove: dati insufficienti (servono almeno {min} corse per variante con l\'esito «chiusa con prove» sì o no: {c} {nc}, {v} {nv}).', { min: MIN_N, c: ctl, nc: c.nC, v: name, nv: c.nV }); cpcShort = tr('dati insufficienti'); }
+    else if (c.noneClosed) {
+      cpc = c.noneClosed === 'both' ? tr('Costo per corsa chiusa con prove: nessuna corsa di {c} né di {v} ha chiuso il compito con prove.', { c: ctl, v: name })
+        : tr('Costo per corsa chiusa con prove: nessuna corsa di {v} ha chiuso il compito con prove.', { v: c.noneClosed === 'control' ? ctl : name });
+      cpcShort = c.noneClosed === 'both' ? tr('nessuna corsa chiusa con prove') : tr('nessuna corsa di {v} chiusa con prove', { v: c.noneClosed === 'control' ? ctl : name });
+    } else if (c.zero) { cpc = tr('Costo per corsa chiusa con prove: non si calcola (costo zero da una parte).'); cpcShort = tr('non si calcola'); }
+    else {
+      cpc = tr('Costo per corsa chiusa con prove: {c} {a} · {v} {b}; {r}, n = {nc} contro {nv}.', { c: ctl, a: i18n.money(c.cpcC), v: name, b: i18n.money(c.cpcV), r: ratioText(c), nc: c.nC, nv: c.nV });
+      cpcShort = ratioText(c);
+    }
+    const left = (c.leftC || 0) + (c.leftV || 0);
+    if (left) cpc += ' ' + trn('{n} corsa senza «chiusa con prove» sì o no (o senza costo) lasciata fuori.', '{n} corse senza «chiusa con prove» sì o no (o senza costo) lasciate fuori.', left, { n: left });
+  }
+  // la frase per la persona (l'esempio del piano, onesto): la divisione contabile e il costo con il suo intervallo
+  const bits = [];
+  if (moved) bits.push(tr('la parte fissa alla prima chiamata {d} token (stima), {split}', { d: dTok(s.fixed0.diff), split: D.splitText(s.split, sides) }));
+  if (cpcShort) bits.push(tr('costo per corsa chiusa con prove {cpc}', { cpc: cpcShort }));
+  const sentence = bits.length ? tr('{v}: {bits}.', { v: name, bits: bits.join('; ') }) : null;
+  return {
+    title: tr('Dove vanno i token (descrittivo)'),
+    note: tr('Righe descrittive: fuori dalle correzioni per molti confronti e senza gradini. Dicono quanto pesa ogni parte, non che cosa ha fatto la differenza negli esiti. Valori tipici: medie geometriche delle corse contate, rapporto con {c}; intervalli al 95%.', { c: ctl }),
+    sentence, setup, rows, cpc,
+  };
+}
+const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+// il nome di una riga del peso degli strati (le stesse parole di COMPARE)
+const partNameOf = (part, key) => D.partName({ id: 'C11', part, key });
+
 // res (analyse), def → le parole per la pagina
 function describe(res, def) {
   const OW = PT.OUTCOME_WORD(), ON = PT.OUTCOME_NOTE();
@@ -652,6 +821,8 @@ function describe(res, def) {
       if (r.advised) row.advised = advisedText(r.advised, name, r.nC, r.nV);
       o.rows.push(row);
     }
+    // il peso degli strati (K7): sotto un titolo suo, dopo le righe della famiglia
+    if (c.ready && c.weights) o.weights = weightsText(c.weights, ctlName, name);
     o.verdict = c.verdict;
     return o;
   });
@@ -1105,7 +1276,8 @@ function numbersOf(res) {
     leftOut: res.leftOut.map(x => ({ sid: x.sid, why: x.why })),
     late: Object.keys(res.late),
     comparisons: res.comparisons.map(c => ({ variant: c.variant, ready: c.ready, clean: !!c.clean, partly: !!c.partlyChecked, nothing: c.nothing, notClean: c.notClean.map(n => n.layer), versionBad: !!(c.versionGap && c.versionGap.bad), U: c.U === undefined ? null : c.U, blocked: !!c.blocked, verdict: c.verdict,
-      rows: c.rows.map(r => ({ outcome: r.outcome, primary: r.primary, nC: r.nC, nV: r.nV, tier: r.tier, pass: !!r.pass, p: r.cell ? r.cell.p : null, diff: r.cell ? r.cell.diff : null, advised: r.advised ? { n: r.advised.n === undefined ? null : r.advised.n, shown: r.advised.shown === undefined ? null : r.advised.shown, wait: !!r.advised.wait } : null })) })),
+      rows: c.rows.map(r => ({ outcome: r.outcome, primary: r.primary, nC: r.nC, nV: r.nV, tier: r.tier, pass: !!r.pass, p: r.cell ? r.cell.p : null, diff: r.cell ? r.cell.diff : null, advised: r.advised ? { n: r.advised.n === undefined ? null : r.advised.n, shown: r.advised.shown === undefined ? null : r.advised.shown, wait: !!r.advised.wait } : null })),
+      weights: c.weights || null })),
     next: res.next,
   };
 }
@@ -1113,5 +1285,6 @@ function numbersOf(res) {
 module.exports = {
   Experiments, FIELDS, FRESH_MS, onTime, timely, settingsHash, analyse, describe, numbersOf, runRange, cleanDefs, cleanDef, cleanDelta, slugOf, setupParts, setupKey, setupHashes, lateParts, ignored, setupChanges,
   advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd,
+  weightsOf, weightRow, costPerClosed, closedRuns, W_ROWS, // il peso degli strati (K7)
   SETUP_KEYS, BY_AGE, LAYERS, OUTCOME_IDS, TYPE_OF, DEFAULT_PRIMARY, MAX_VARIANTS, MAX_EXPERIMENTS, MAX_NAME, MAX_TASK, OPS, ID_RE, SID_RE, PILOT, U_HIGH, U_LOW, VERSION_GAP, Z975, Z80,
 };

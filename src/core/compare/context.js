@@ -13,18 +13,26 @@
 // PRIVACY. Esce solo: numeri, flag, valori di elenchi chiusi, nomi (isName), percorsi RELATIVI al progetto per i file di
 // memoria dentro il progetto, e hash HMAC. Un file di memoria fuori dal progetto ha un ruolo e l'hash del percorso,
 // mai il nome. Il testo di una memoria, di una skill, di un risultato non si tiene mai: si conta o si manda in hash.
+//
+// C11 (K7, regole 1–2 dello statistico, .review/2.21/statistician-k7-2026-12-11.md): quanto pesa ogni strato, dalla
+// stessa analisi del pacco (nessuna lettura in più, mai dalla collezione `parcels`). La PREPARAZIONE si misura sulla
+// prima chiamata del capo (fixed0, memory0, servers0: quello che ogni chiamata porta per come è stata preparata, qualunque
+// sia il numero di chiamate); l'ANDAMENTO è della sessione intera, di tutti gli agenti (carried, produced, costBy,
+// fixedGrowth): i token portati per chiamata crescono con la storia, quindi una media per chiamata seguirebbe la
+// lunghezza della sessione (CMP-STAT-32). I token e i soldi restano separati: costBy è in dollari e porta la cache.
 
 const fs = require('fs');
 const path = require('path');
 const { Parcels } = require('../parcel');
 const calls = require('../parcel/calls');
+const wire = require('../parcel/wire');
 const history = require('../parcel/history');
 const models = require('../models');
 const { feat, none, M, D, E, isName, nameOr, closedName, hmac, isRecord, textOf } = require('./common');
 const { defined } = require('./defined');
 
 const LAYER = 'context';
-const IDS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10'];
+const IDS = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11'];
 
 const MEMORY_TYPES = new Set(['instructions', 'memory', 'nested_memory']);
 const MAX_FILES = 100;            // i file di memoria tenuti (CMP-PRIV-1: elenchi sotto i 200 della guardia)
@@ -32,6 +40,16 @@ const MAX_GROUPS = 100;           // i gruppi di strumenti tenuti
 const MAX_SKILLS = 100;
 const MAX_SET = 20000;            // un tetto agli insiemi che crescono con la sessione
 const MAX_DISK = 2 * 1024 * 1024; // un file di memoria su disco più grande non si legge
+const MAX_SHAPES = 64;            // le forme del capo tenute (solo lunghezze) per C11
+const MAX_SERVERS = 100;          // i server MCP tenuti in C11.servers0 (come H3)
+// C11: i gruppi dell'ingresso (regola 1.2): le dodici categorie del pacco in cinque
+const GROUPS = ['fixed', 'memory', 'toolResults', 'prompt', 'other'];
+const GROUP_OF = { fixed: 'fixed', memory: 'memory', 'tool-results': 'toolResults', 'your-prompt': 'prompt' };
+// le parole della persona solo nel file del capo: nel file di un sottoagente la prima riga utente è il compito che gli dà il
+// capo (il pacco la mette in your-prompt, senza origin), e va nel resto (CMP-PARCEL-1)
+const groupOf = (k, isMain) => (k === 'your-prompt' && !isMain ? 'other' : GROUP_OF[k] || 'other');
+const MCP_RE = /^mcp__(.+?)__(.+)$/; // come H3 (compare/harness.js)
+const groupZero = () => Object.fromEntries(GROUPS.map(g => [g, 0]));
 // l'intestazione di un file di memoria nel testo che parte: "Contents of <percorso assoluto>[ (descrizione)]:" da sola su una riga
 const HEADER = /^[ \t]*Contents of ([^\n]{1,400}?)(?: \([^)\n]{0,200}\))?:[ \t]*\r?$/gm;
 
@@ -121,6 +139,7 @@ function create(ctx) {
   const curShape = new Map();        // aid → ultimo shapeHash visto
   let sawOwn = false;                // una riga del principale col sessionId del file: sessione ripresa se ci sono anche righe di altre
   const seenIds = new Set();
+  const mainShapes = new Map();      // C11: shapeHash → { sys, tools } delle forme del capo (solo caratteri per server), la prima a ''
 
   function line(o, at) {
     try { lineOf(o, at); } catch { /* una riga strana non rompe lo strato */ }
@@ -130,6 +149,14 @@ function create(ctx) {
     const aid = at && at.aid ? at.aid : 'main';
     const type = o.type;
     if (type === 'api-request-shape' || type === 'api-request') {
+      if (type === 'api-request-shape' && aid === 'main' && isRecord(o.shape) && mainShapes.size < MAX_SHAPES) {
+        const h = typeof o.shapeHash === 'string' ? o.shapeHash : '';
+        if (!mainShapes.size || (h && !mainShapes.has(h))) {
+          const sc = shapeChars(o.shape);
+          if (!mainShapes.size) mainShapes.set('', sc);
+          if (h && !mainShapes.has(h)) mainShapes.set(h, sc);
+        }
+      }
       if (typeof o.shapeHash === 'string' && /^[0-9a-f]{8,64}$/i.test(o.shapeHash)) {
         if (shapes.size < MAX_SET) shapes.add(o.shapeHash);
         curShape.set(aid, o.shapeHash);
@@ -205,9 +232,63 @@ function create(ctx) {
     put('C8', () => (!A || !A.calls ? none('not-applicable') : feat(Object.fromEntries(calls.INPUT_CATS.map(k => [k, A.total ? r4(A.cat[k] / A.total) : 0])), E, { labels: Object.fromEntries(calls.INPUT_CATS.map(k => [k, E])) })));
     put('C9', () => (!A || !A.thinkCalls ? none('no-source') : feat(A.out ? r4(A.think / A.out) : 0, M)));
     put('C10', () => (!A || !A.calls ? none('not-applicable') : cacheFeature(A, shapes, deferred, anyRendered)));
+    put('C11', () => (!A || !A.calls ? none('not-applicable') : layersFeature(ctx, A, mainShapes, shapeOf)));
     return out;
   }
   return { line, end };
+}
+
+// ---------------------------------------------------------------- C11: quanto pesa ogni strato (K7)
+// Etichette (regola 1.3): calls, inputTotal e fixedChars0 misurati; il resto stimato (token di blocchi stimati, o
+// caratteri ÷ 3 per i server). fixedChars0 e servers0 solo se il transcript registra la forma della richiesta del capo.
+const r6 = x => Math.round((x || 0) * 1e6) / 1e6;
+function layersFeature(ctx, A, mainShapes, shapeOf) {
+  const v = { calls: A.calls };
+  const labels = { calls: M };
+  const missing = {};
+  if (A.lead0) {
+    v.fixed0 = r0(A.lead0.fixed); v.memory0 = r0(A.lead0.memory); v.fixedGrowth = r0(A.leadLast.fixed - A.lead0.fixed);
+    labels.fixed0 = E; labels.memory0 = E; labels.fixedGrowth = E;
+  } else { missing.fixed0 = missing.memory0 = missing.fixedGrowth = 'not-applicable'; } // il capo non ha chiamate (solo sottoagenti)
+  // la forma della prima chiamata del capo (quella che le è legata, o la prima registrata)
+  const sh = A.lead0 ? mainShapes.get(shapeOf.get('main|' + A.lead0.id) || '') || mainShapes.get('') : null;
+  if (sh) {
+    const g = wire.groupTools(sh.tools);
+    v.fixedChars0 = sh.sys + g.chars; labels.fixedChars0 = M;
+    // per server MCP, con il nome intero come H3 (wire.groupTools lo taglia a 60 caratteri: un nome lungo diventerebbe un
+    // nome qui e un hash in H3, CMP-PARCEL-2); gli strumenti differiti non pesano (un server con solo quelli resta fuori)
+    const chars = {};
+    for (const t of sh.tools) { const mm = t.deferred ? null : MCP_RE.exec(t.name); if (mm) chars[mm[1]] = (chars[mm[1]] || 0) + t.chars; }
+    const by = {};
+    for (const [server, n] of Object.entries(chars)) if (n > 0) { const k = nameOr(ctx.secret, server, 'server'); by[k] = (by[k] || 0) + n; }
+    for (const k of Object.keys(by)) by[k] = Math.round(by[k] / wire.FIXED_CPT);
+    const keys = Object.keys(by).sort((a, b) => by[b] - by[a] || (a < b ? -1 : 1));
+    v.servers0 = Object.fromEntries(keys.slice(0, MAX_SERVERS).map(k => [k, by[k]]));
+    labels.servers0 = E;
+  } else missing.fixedChars0 = missing.servers0 = 'no-source'; // Claude Code più vecchio: nessuna forma della richiesta
+  v.carried = Object.fromEntries(GROUPS.map(k => [k, r0(A.carried[k])])); labels.carried = E;
+  v.inputTotal = r0(A.total); labels.inputTotal = M;
+  v.produced = { toolResults: r0(A.produced.toolResults), prompt: r0(A.produced.prompt) }; labels.produced = E;
+  v.costBy = Object.fromEntries([...GROUPS, 'output'].map(k => [k, r6(A.costBy[k])])); labels.costBy = E;
+  const extra = { labels };
+  if (Object.keys(missing).length) extra.missing = missing;
+  return feat(v, E, extra);
+}
+
+// ---------------------------------------------------------------- C11: la forma della richiesta, per server
+// shape (api-request-shape) → { sys: caratteri del prompt di sistema, tools: [{ name, chars, deferred }] } come wire.js
+// (nome, descrizione e schema di ogni strumento); niente testo, solo lunghezze e nomi degli strumenti
+function shapeChars(shape) {
+  let sys = 0;
+  for (const x of Array.isArray(shape.system) ? shape.system : []) if (x && typeof x.text === 'string') sys += x.text.length;
+  const tools = [];
+  for (const t of (Array.isArray(shape.tools) ? shape.tools : []).slice(0, 2000)) {
+    if (!isRecord(t)) continue;
+    let chars = 0;
+    try { chars = JSON.stringify({ name: t.name, description: t.description, input_schema: t.input_schema }).length; } catch {}
+    tools.push({ name: String(t.name || '?').slice(0, 1000), chars, deferred: t.defer_loading === true });
+  }
+  return { sys, tools };
 }
 
 // ---------------------------------------------------------------- l'analisi del pacco, sommata sugli agenti
@@ -216,10 +297,32 @@ function aggregate(ctx, shapeOf) {
   const A = {
     calls: 0, total: 0, fixedSum: 0, fixedMax: 0, cat: Object.fromEntries(calls.INPUT_CATS.map(k => [k, 0])), toolTokens: {}, toolResults: 0,
     rent: 0, blocks: 0, think: 0, thinkCalls: 0, out: 0, cr: 0, cw: 0, fresh: 0, fill: [], fillKnown: true, slots: new Set(), changes: [], hasShape: false,
+    // C11 (K7): la prima e l'ultima chiamata del capo, e le somme di tutti gli agenti per gruppo
+    lead0: null, leadLast: null, carried: groupZero(), costBy: { ...groupZero(), output: 0 }, produced: { toolResults: 0, prompt: 0 }, seenBlocks: new Set(),
   };
   const take = (aid, an, isMain) => {
     if (!an) return;
     const list = an.A.calls;
+    if (isMain && list.length) {
+      A.lead0 = { id: list[0].id, fixed: list[0].input.fixed, memory: list[0].input.memory };
+      A.leadLast = { fixed: list[list.length - 1].input.fixed };
+    }
+    for (const c of list) {
+      for (const k of calls.INPUT_CATS) A.carried[groupOf(k, isMain)] += c.input[k] || 0;
+      for (const [k, v] of Object.entries(c.costBy || {})) A.costBy[k === 'output' ? 'output' : groupOf(k, isMain)] += v;
+    }
+    // quello che la sessione ha prodotto: ogni blocco una volta (anche se viaggia in cento chiamate, o è copiato nel file
+    // di un fork con lo stesso uuid), solo i blocchi partiti in almeno una chiamata; non le righe copiate da una sessione
+    // più vecchia in una sessione ripresa
+    const S = an.S, cut = S.olderLines && S.olderLines.size ? Math.max(...S.olderLines) : -1;
+    for (const [bix] of an.A.rent) {
+      const b = an.A.blocks[bix];
+      if (!b || b.a || b.line <= cut || (b.cat !== 'tool-results' && (b.cat !== 'your-prompt' || !isMain))) continue;
+      const key = (S.lines[b.line] && S.lines[b.line].u) + '|' + b.bi;
+      if (A.seenBlocks.has(key)) continue;
+      if (A.seenBlocks.size < MAX_SET * 10) A.seenBlocks.add(key);
+      A.produced[b.cat === 'tool-results' ? 'toolResults' : 'prompt'] += b.tokens;
+    }
     for (const c of list) {
       A.calls++; A.total += c.total;
       A.fixedSum += c.input.fixed; A.fixedMax = Math.max(A.fixedMax, c.input.fixed);
@@ -369,4 +472,4 @@ function cacheFeature(A, shapes, deferred, anyRendered) {
   return feat(value, M);
 }
 
-module.exports = { LAYER, IDS, create };
+module.exports = { LAYER, IDS, GROUPS, create };

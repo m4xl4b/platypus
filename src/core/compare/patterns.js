@@ -108,8 +108,10 @@ const FAMILIES = [
   { fam: 'P4.count', type: 'count', first: true, get: fp => numPart(feat(fp, 'prompt', 'P4'), 'count') },
   { fam: 'P5', type: 'enum', first: true, get: fp => { const f = feat(fp, 'prompt', 'P5'); return f && typeof f.value === 'string' && f.value !== 'unknown' ? out(f.value, f.label) : null; } },
   // il contesto
-  { fam: 'C1.mean', type: 'size', approx: true, get: fp => numPart(feat(fp, 'context', 'C1'), 'mean') },
-  { fam: 'C1.max', type: 'size', approx: true, get: fp => numPart(feat(fp, 'context', 'C1'), 'max') },
+  // K7 (regola 5): la grandezza della preparazione è la prima chiamata del capo (C11), non più C1.mean e C1.max, che
+  // mescolano i sottoagenti lanciati e gli strumenti caricati durante (andamento, CMP-STAT-26)
+  { fam: 'C11.fixed0', type: 'size', approx: true, get: fp => numPart(feat(fp, 'context', 'C11'), 'fixed0') },
+  { fam: 'C11.memory0', type: 'size', approx: true, get: fp => numPart(feat(fp, 'context', 'C11'), 'memory0') },
   // i file di memoria caricati all'avvio (un CLAUDE.md annidato arriva durante: non è un elemento)
   { fam: 'C2', type: 'set', get: fp => {
     const f = feat(fp, 'context', 'C2');
@@ -596,8 +598,8 @@ function elementName(m) {
   switch (m.key) {
     case 'P2.chars>med': return tr('prima richiesta oltre {v} caratteri (la mediana qui)', { v: size(p.median) });
     case 'P2.tokens>med': return tr('prima richiesta oltre {v} token (la mediana qui)', { v: size(p.median) });
-    case 'C1.mean>med': return tr('parte fissa per chiamata oltre {v} token in media (la mediana qui)', { v: size(p.median) });
-    case 'C1.max>med': return tr('parte fissa per chiamata oltre {v} token al massimo (la mediana qui)', { v: size(p.median) });
+    case 'C11.fixed0>med': return tr('parte fissa alla prima chiamata oltre {v} token (la mediana qui)', { v: size(p.median) });
+    case 'C11.memory0>med': return tr('memoria alla prima chiamata oltre {v} token (la mediana qui)', { v: size(p.median) });
     case 'C3.listingChars>med': return tr('elenco delle skill oltre {v} caratteri (la mediana qui)', { v: size(p.median) });
     case 'P3.headings>0': return tr('prima richiesta con titoli');
     case 'P3.lists>0': return tr('prima richiesta con elenchi');

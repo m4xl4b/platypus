@@ -20,8 +20,9 @@ const S = require('./session');
 const { hmac, feat, none, weakest, isRecord } = require('./common');
 
 // la versione degli estrattori: cambia quando cambia il catalogo o il modo di calcolare (K2 ricalcola o marca vecchie
-// le impronte di una versione diversa)
-const VERSION = 1;
+// le impronte di una versione diversa). 2 (K7): C11 e O11 con il denominatore, insieme; le parti di preparazione degli
+// esperimenti (experiments.js setupParts) non cambiano, quindi le corse già messe non risultano "ricalcolate" (CMP-STAT-30)
+const VERSION = 2;
 
 const EXTRACTORS = ['prompt', 'context', 'harness', 'loop', 'outcomes'].map(l => require('./' + l));
 const IDS = Object.fromEntries(EXTRACTORS.map(x => [x.LAYER, x.IDS]));

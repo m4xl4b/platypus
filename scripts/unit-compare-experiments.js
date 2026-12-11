@@ -22,6 +22,7 @@ const http = require('http');
 const ROOT = path.join(__dirname, '..');
 const req = p => require(path.join(ROOT, 'src', 'core', ...p.split('/')));
 const XP = req('compare/experiments');
+const XC = req('experiments'); // la t di Student (tQuantile), per rifare a mano gli intervalli di K7
 const F = req('compare/fingerprint');
 const CS = req('compare/store');
 const KM = req('compare/kinds');
@@ -123,6 +124,7 @@ async function run(ok) {
       ['la lingua del prompt (P5 stimata)', f => { f.prompt.P5.value = 'en'; }],
       ['i token del prompt (stimati)', f => { f.prompt.P2.value.tokens = 999; }],
       ['quante parti del contesto pesano (C1, stimata)', f => { f.context.C1.value.mean = 1; }],
+      ['il peso degli strati (C11, K7: anche la parte fissa all\'inizio)', f => { f.context.C11.value.fixed0 = 1; f.context.C11.value.servers0 = { jira: 9 }; }],
       ['un file di memoria letto dopo l\'avvio', f => { f.context.C2.value.push({ path: 'docs/x.md', role: 'nested', pathHash: 'bbbbbbbbbbbbbbb3', chars: 10, lines: 1, hash: 'ccccccccccccccc3', sends: 1, at: 'later' }); }],
       ['un piano scritto nella sessione (non c\'era)', f => { f.loop.L4.value.pathHash = '9999999999999992'; }],
       ['come è andata la corsa (esiti, azioni)', f => { f.outcomes.O2.value = 'no'; f.loop.L2.value.actions = 999; }],
@@ -176,7 +178,7 @@ async function run(ok) {
     ok(cn.nothing && cn.verdict === null && wn.en.comparisons[0].status.some(s => s.kind === 'nothing' && /does not differ from A in the harness/.test(s.text)),
       'pulizia: nessun cambio nel livello dichiarato → "niente da confrontare", nessuna frase dell\'esperimento');
     // il livello dichiarato non si misura: "non si è potuto controllare", non "non differisce" (CMP-EXP-2)
-    const thinC = f => { for (const id of ['C1', 'C2', 'C3']) f.context[id] = { value: null, label: null, reason: 'not-applicable' }; };
+    const thinC = f => { for (const id of ['C1', 'C2', 'C3', 'C11']) f.context[id] = { value: null, label: null, reason: 'not-applicable' }; };
     const defC = def2({ variants: [{ id: IDA, name: 'A', layer: null }, { id: IDB, name: 'B', layer: 'context' }] });
     const rx = XP.analyse(defC, runsOf({ mutA: thinC, mutB: f => { thinC(f); f.harness.H3.value = U.base().harness.H3.value; } }));
     const wx = both(() => XP.describe(rx, defC));
@@ -185,7 +187,7 @@ async function run(ok) {
       sxi && /^Non si è potuto controllare il contesto, il livello che la variante B dichiara/.test(sxi.text) && !/non differisce/.test(j(wx.it.comparisons[0].status)),
       `pulizia: il livello dichiarato senza misure → "non si è potuto controllare", non "non differisce" (${sx ? sx.text.slice(0, 90) : '—'})`);
     // controllato in parte: il contesto non si misura (nessuna caratteristica di preparazione)
-    const thin = f => { for (const id of ['C1', 'C2', 'C3']) f.context[id] = { value: null, label: null, reason: 'not-applicable' }; };
+    const thin = f => { for (const id of ['C1', 'C2', 'C3', 'C11']) f.context[id] = { value: null, label: null, reason: 'not-applicable' }; };
     const rp = XP.analyse(def2(), runsOf({ mutA: thin, mutB: thin }));
     const cp = XP.numbersOf(rp).comparisons[0];
     const wp = both(() => XP.describe(rp, def2()));
@@ -502,6 +504,75 @@ async function run(ok) {
       'istantanee diverse: la riga anche in italiano');
   }
 
+  console.log('esperimenti: il peso degli strati (K7)');
+  {
+    // il riferimento dello statistico (.review/2.21/k7s/ratio2.js, st()): CPC = c̄/p̂, se² = var(u)/n con u_i = c_i/c̄ − s_i/p̂
+    const st = (c, sv) => { const n = c.length, C = c.reduce((a, b) => a + b, 0) / n, P = sv.reduce((a, b) => a + b, 0) / n; const inf = c.map((x, i) => x / C - sv[i] / P); const m = inf.reduce((a, b) => a + b, 0) / n; return { cpc: C / P, se2: inf.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1) / n }; };
+    const T9 = 2.262; // t al 97,5% con 9 gradi di libertà (ratio2.js): df = min n − 1 = 9
+    const costA = i => 1 + 0.2 * i, costB = i => 1.5 + 0.1 * i;
+    const setCost = c => (f, i) => { f.outcomes.O3.value.costUSD = c(i); };
+    const r = XP.analyse(def2(), runsOf({ n: 10, pa: 0.3, pb: 0.7, mutA: setCost(costA), mutB: setCost(costB) }));
+    const w = r.comparisons[0].weights;
+    const cA = Array.from({ length: 10 }, (_, i) => costA(i)), cB = Array.from({ length: 10 }, (_, i) => costB(i));
+    const sA = Array.from({ length: 10 }, (_, i) => (i < 3 ? 1 : 0)), sB = Array.from({ length: 10 }, (_, i) => (i < 7 ? 1 : 0));
+    const a = st(cA, sA), b = st(cB, sB), L = Math.log(b.cpc / a.cpc), se = Math.sqrt(a.se2 + b.se2);
+    const rel = (x, y) => Math.abs(x - y) <= 2e-3 * Math.abs(y);
+    ok(w.cpc && w.cpc.df === 9 && near(w.cpc.ratio, Math.exp(L), 1e-9) && rel(w.cpc.lo, Math.exp(L - T9 * se)) && rel(w.cpc.hi, Math.exp(L + T9 * se)) && near(w.cpc.cpcC, a.cpc, 1e-9) && near(w.cpc.cpcV, b.cpc, 1e-9),
+      `costo per corsa chiusa: il rapporto e l'intervallo del metodo delta con t(df = min n − 1) (×${w.cpc.ratio.toFixed(3)}, ${w.cpc.lo.toFixed(3)} … ${w.cpc.hi.toFixed(3)}; atteso ×${Math.exp(L).toFixed(3)}, ${Math.exp(L - T9 * se).toFixed(3)} … ${Math.exp(L + T9 * se).toFixed(3)})`);
+    const wt = both(() => XP.describe(r, def2())).en.comparisons[0].weights;
+    ok(/^Cost per run closed with evidence: A \$[\d.]+ · B \$[\d.]+; \d\.\d\d times \(95% \d\.\d\d to \d\.\d\d times\), n = 10 vs 10\.$/.test(wt.cpc) && /cost per run closed with evidence \d\.\d\d times \(95% \d\.\d\d to /.test(wt.sentence),
+      `costo per corsa chiusa: sempre con l'intervallo, nella riga e nella frase per la persona (${wt.cpc} | ${wt.sentence})`);
+    // fuori dalla famiglia: le righe, i gradini e le correzioni sono gli stessi con o senza C11; nessun gradino nelle righe K7
+    const noC11 = f => { f.context.C11 = { value: null, label: null, reason: 'not-applicable' }; };
+    const r0 = XP.analyse(def2(), runsOf({ n: 10, pa: 0.3, pb: 0.7, mutA: (f, i) => { setCost(costA)(f, i); noC11(f); }, mutB: (f, i) => { setCost(costB)(f, i); noC11(f); } }));
+    const strip = n => j({ ...n, comparisons: n.comparisons.map(c => ({ ...c, weights: null })) });
+    ok(strip(XP.numbersOf(r)) === strip(XP.numbersOf(r0)) && !/"tier"|"pass"|"p":/.test(j(w)) && !FORBIDDEN.test(j(both(() => XP.describe(r, def2())).en.comparisons[0].weights)),
+      'peso degli strati: fuori dalla famiglia di Holm e di BH (stesse righe, stessi gradini con o senza C11), nessun gradino, nessuna parola di causa');
+    // le soglie: meno di MIN_N corse con O2 sì o no, nessuna chiusa da una parte, un progetto senza test, le corse lasciate fuori
+    const few = XP.analyse(def2(), runsOf({ n: 8, pa: 0.5, pb: 0.5 })).comparisons[0].weights.cpc;
+    const none = XP.analyse(def2(), runsOf({ n: 10, pa: 0.5, pb: 0 }));
+    const noTests = XP.analyse(def2(), runsOf({ n: 10, mutA: f => { f.outcomes.O2.value = 'no-tests'; }, mutB: f => { f.outcomes.O2.value = 'no-tests'; } })).comparisons[0].weights.cpc;
+    const left = XP.analyse(def2(), runsOf({ n: 12, pa: 0.5, pb: 0.5, mutA: (f, i) => { if (i === 11) f.outcomes.O2.value = 'no-edits'; } })).comparisons[0].weights.cpc;
+    const nt = both(() => XP.describe(none, def2())).en.comparisons[0].weights.cpc;
+    ok(few.few && none.comparisons[0].weights.cpc.noneClosed === 'variant' && nt.startsWith('Cost per run closed with evidence: no run of B closed the task with evidence.') && noTests === null && left.leftC === 1 && left.nC === 11 && Number.isFinite(left.ratio),
+      `costo per corsa chiusa: meno di 10 corse → dati insufficienti; nessuna chiusa → "no run of B…"; senza test nessuna riga; una corsa senza sì/no fuori e contata (${nt})`);
+    // le righe di andamento: il rapporto delle medie geometriche (B il doppio di A → ×2), una corsa con 0 → la differenza delle medie
+    const carry = k => (f, i) => { f.context.C11.value.carried.toolResults = 100000 * (1 + 0.1 * i) * k; if (k === 1 && i === 0) f.context.C11.value.carried.memory = 0; };
+    const rg = XP.analyse(def2(), runsOf({ n: 10, mutA: carry(1), mutB: carry(2) })).comparisons[0].weights.rows;
+    const tr0 = rg.find(x => x.key === 'carried.toolResults'), mem = rg.find(x => x.key === 'carried.memory');
+    ok(tr0.mode === 'ratio' && near(tr0.ratio, 2, 1e-9) && tr0.lo < 2 && tr0.hi > 2 && mem.mode === 'abs' && Number.isFinite(mem.diff) && rg.length === XP.W_ROWS.length,
+      `righe di andamento: ×2 tra le medie geometriche con l'intervallo; una corsa con 0 → differenza delle medie (${tr0.ratio}, ${mem.mode})`);
+    // CMP-PARCEL-5: l'intervallo di una riga è di Welch con t sui logaritmi, rifatto a mano (non z)
+    {
+      const la = Array.from({ length: 10 }, (_, i) => Math.log(100000 * (1 + 0.1 * i))), lb = la.map(x => x + Math.log(2) + (x - la[0]) * 0.5);
+      const mean = v => v.reduce((x, y) => x + y, 0) / v.length, vr = v => { const m = mean(v); return v.reduce((x, y) => x + (y - m) ** 2, 0) / (v.length - 1); };
+      const sa = vr(la) / 10, sb = vr(lb) / 10, se = Math.sqrt(sa + sb), df = (sa + sb) ** 2 / (sa ** 2 / 9 + sb ** 2 / 9);
+      const q = XC.tQuantile(0.975, df), d = mean(lb) - mean(la);
+      const row = XP.weightRow(la.map(Math.exp), lb.map(Math.exp));
+      ok(row.mode === 'ratio' && near(Math.log(row.lo), d - q * se, 1e-9) && near(Math.log(row.hi), d + q * se, 1e-9) && q > 2.05,
+        `CMP-PARCEL-5: l'intervallo di una riga usa t di Welch (gl ${df.toFixed(1)}, t ${q.toFixed(3)}), non z`);
+    }
+    // CMP-PARCEL-5: le righe descrittive vogliono almeno MIN_N corse per variante: con 9 sono "dati insufficienti"
+    {
+      const r9 = XP.analyse(def2(), runsOf({ n: 9, mutA: carry(1), mutB: carry(2) })).comparisons[0].weights;
+      const w9 = both(() => XP.describe(XP.analyse(def2(), runsOf({ n: 9 })), def2())).en.comparisons[0].weights;
+      ok(r9.rows.every(x => x.few && x.ratio === undefined) && w9.rows.every(x => /^Not enough data: at least 10 runs per variant/.test(x.text) && !x.values),
+        'CMP-PARCEL-5: con 9 corse per variante ogni riga descrittiva dice "dati insufficienti" e nessun rapporto');
+    }
+    // la preparazione non conta per la pulizia (regola 4.1): una parte fissa diversa con l'harness dichiarato resta pulito
+    const big = f => { f.context.C11.value.fixed0 = 16100; f.context.C11.value.servers0 = { github: 4600, jira: 4100 }; };
+    const rc = XP.analyse(def2(), runsOf({ n: 10, mutA: f => { f.context.C11.value.servers0 = { github: 4600 }; }, mutB: big }));
+    ok(rc.comparisons[0].clean && !rc.comparisons[0].notClean.length, 'pulizia: la parte fissa all\'inizio (C11) diversa non rende l\'esperimento non pulito (H3 lo prende già)');
+    const ws = both(() => XP.describe(rc, def2()));
+    const sw = ws.it.comparisons[0].weights, se2 = ws.en.comparisons[0].weights;
+    ok(sw.setup[0] === 'Parte fissa per chiamata all\'inizio, capo: A ≈12.000 · B ≈16.000 (+≈4.100 token, stima); di cui gli strumenti di jira +≈4.100 (solo in B); il resto ≈0 (prompt di sistema, strumenti di serie, elenchi).' &&
+      /^Same in all runs of each variant, within 10%/.test(se2.setup[se2.setup.length - 1]) && /^B: the fixed part at the first call \+≈4,100 tokens \(estimate\), of which tools of jira \+≈4,100 \(only in B\)/.test(se2.sentence) && !/[0-9a-f]{16}/.test(j([sw, se2])),
+      `preparazione: B − A dai riferimenti, senza intervallo, con la divisione per server e il resto (${sw.setup[0]} | ${se2.sentence})`);
+    const sp = XP.analyse(def2(), runsOf({ n: 10, mutA: (f, i) => { f.context.C11.value.fixed0 = 12000 + 300 * i; } }));
+    const ss = both(() => XP.describe(sp, def2())).it.comparisons[0].weights.setup;
+    ok(ss.some(t => /^La parte fissa all'inizio di A va da ≈12\.000 a ≈15\.000 tra le corse/.test(t)) && ss[0].endsWith('(≈0 token, stima); uguale entro il 10%.'), `preparazione: le corse che si allargano oltre il 10% si dicono con il minimo e il massimo (${j(ss)})`);
+  }
+
   console.log('esperimenti: il marcatore e l\'impronta intera (CMP-PRIV-6)');
   {
     const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-k6m-'));
@@ -518,6 +589,11 @@ async function run(ok) {
       };
       const a = mk('a', body), b = mk('b', '[platypus-exp: cruscotto / B]\n' + body);
       const { marker: ma, ...ra } = a, { marker: mb, ...rb } = b;
+      // i caratteri del marcatore restano nelle stime di andamento del pacco (CMP-EXP-4): in C11 solo i token delle parole
+      // della persona (prodotti e portati) e il loro costo; il resto dell'impronta è lo stesso
+      const c11 = x => { const v = x.context.C11.value; return j({ ...v, produced: { ...v.produced, prompt: 0 }, carried: { ...v.carried, prompt: 0 }, costBy: { ...v.costBy, prompt: 0 } }); };
+      ok(c11(a) === c11(b), 'CMP-EXP-4 (K7): il marcatore cambia in C11 solo le parole della persona, che sono andamento');
+      ra.context = { ...ra.context, C11: null }; rb.context = { ...rb.context, C11: null };
       const doc = CS.toDoc(b, { mk: C.markerHash(SECRET, mb.experiment, mb.variant) });
       // il livello prompt intero (ogni caratteristica, valori ed etichette, anche i token stimati) e la preparazione
       ok(j(a.prompt) === j(b.prompt) && j(ra) === j(rb) && Number.isFinite(a.prompt.P2.value.tokens) && j(XP.setupHashes(SECRET, a)) === j(XP.setupHashes(SECRET, b)) && ma === null && mb && mb.experiment === 'cruscotto' &&

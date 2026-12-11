@@ -372,8 +372,11 @@ function create(ctx) {
     else if (Array.isArray(pf.risks)) r.O10 = feat(pf.risks.filter(x => isRecord(x) && x.missed === true).length, E);
     else if (docOk('missed_fears')) r.O10 = feat(doc.missed_fears, E);
     else r.O10 = none('not-watched');
-    // O11
-    r.O11 = calls.size < MIN_ACTIONS ? none('not-applicable') : feat(per100(apiErrors.size + apiErrorsAnon, calls.size), M);
+    // O11, con il suo denominatore (K7, regola 6.1 dello statistico, CMP-STAT-31): ogni 100, gli errori e le chiamate,
+    // tutti misurati. `calls` è il conteggio di O11 (message.id diversi di tutti gli agenti, senza i sintetici), non C11.calls
+    // (il pacco ha un tetto di chiamate e lascia fuori le copie in un altro modo)
+    { const errors = apiErrors.size + apiErrorsAnon;
+      r.O11 = calls.size < MIN_ACTIONS ? none('not-applicable') : feat({ per100: per100(errors, calls.size), errors, calls: calls.size }, M, { labels: { per100: M, errors: M, calls: M } }); }
     if (replay) replay.stop();
     return r;
   }

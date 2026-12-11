@@ -46,7 +46,7 @@ function run(ok) {
   // O9: a.js tre modifiche, plan.md una, b.js una (la fallita non conta) → 1 file ≥ 3, massimo 3; un git restore; versioni 1..3
   ok(same(g.O9.value, { files3: 1, maxEdits: 3, reverts: 1, maxVersion: 3 }) && g.O9.label === 'estimated' && g.O9.labels.reverts === 'estimated' && g.O9.labels.files3 === 'derived', 'O9: file rifatti, massimo, ripristini e versione massima');
   ok(g.O7.value === 4, 'O7: quattro fallimenti = quattro sorprese (rigioco: ogni passo con errore)');
-  ok(g.O10.reason === 'not-watched' && g.O11.reason === undefined && g.O11.value === 0, 'O10: senza Platypus not-watched; O11: nessun errore API = 0');
+  ok(g.O10.reason === 'not-watched' && g.O11.reason === undefined && g.O11.value.per100 === 0 && g.O11.value.errors === 0 && g.O11.value.calls >= 5, 'O10: senza Platypus not-watched; O11: nessun errore API = 0 (con le chiamate)');
 
   // ---- O2 negli altri casi
   ok(all.red.O2.value === 'no', 'O2: modifiche e un test rosso → no');
@@ -74,9 +74,10 @@ function run(ok) {
   // Tempi: da 0 a 800 s → 800000; chiamate a 1, 60, 61, 310, 700, 701, 720 → fette 0, 1, 2 → 900000 (l'errore API sintetico non è una chiamata)
   ok(old.O3.value.costUSD === 5.85 && old.O3.value.source === 'prices' && old.O3.labels.costUSD === 'estimated' && old.O3.label === 'estimated' && old.O3.value.wallMs === 800000 && old.O3.value.activeMs === 900000, 'O3: senza cost-state il costo viene da token × prezzi, stimato');
   // O11: 6 chiamate vere (msg o1..o6), 1 riga di errore API sintetica → 1/6 × 100 = 16.667
-  ok(old.O11.value === 16.667 && old.O11.label === 'measured', 'O11: errori API per 100 chiamate');
+  // K7 (CMP-STAT-31): il numero delle chiamate è nell'impronta, tutte e tre le parti misurate
+  ok(JSON.stringify(old.O11.value) === JSON.stringify({ per100: 16.667, errors: 1, calls: 6 }) && old.O11.label === 'measured' && ['per100', 'errors', 'calls'].every(k => old.O11.labels[k] === 'measured'), 'O11: errori API per 100 chiamate, con gli errori e le chiamate (1 su 6)');
   ok(old.O10.reason === 'not-watched' && old.O2.value === 'no-edits' && old.O5.reason === 'not-applicable', 'Cowork: O10 not-watched, niente modifiche, azioni sotto la soglia');
-  ok(all.api.O11.value === 25, 'O11: 8 chiamate, 2 errori (la stessa riga letta due volte conta una volta) → 25');
+  ok(JSON.stringify(all.api.O11.value) === JSON.stringify({ per100: 25, errors: 2, calls: 8 }), 'O11: 8 chiamate, 2 errori (la stessa riga letta due volte conta una volta) → 25');
 
   // ---- rework: A MANO. a.js 2; b.js 3 Edit + 1 MultiEdit = 4; c.js (Write) 1; d.ipynb 1 → 1 file ≥ 3, massimo 4.
   // Ripristini riusciti: checkout --, reset --hard HEAD~1, restore z.js, restore --staged --worktree = 4 (restore --staged, checkout main e il reset fallito no). Versione massima 4

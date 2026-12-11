@@ -281,6 +281,24 @@ async function run(ok) {
       ok(b5.backfill === 1 && j(order) === j([sid(9)]) && JSON.parse(h.store.getMeta(FH.META_BACKFILL)).done === true, 'passato: finito il giro, si riparte solo per le sessioni più nuove');
     }
 
+    // CMP-STAT-30: la versione 2 non cambia la preparazione degli esperimenti. Le parti della v1 (senza C11, O11 un numero)
+    // e della v2 dello stesso transcript danno gli stessi quattro HMAC
+    {
+      const XP = req('compare/experiments');
+      let n = 0, bad = [];
+      for (const name of ['shapes', 'memory-posix', 'compactions']) {
+        const o = name === 'memory-posix' ? { cwd: '/work/demo', home: '/home/u/.claude' } : {};
+        const v2 = F.fingerprint(S.filesOf(path.join(FX, 'context', name + '.jsonl'), o), { secret: SECRET, now: () => T0 });
+        const v1 = JSON.parse(j(v2));
+        v1.version = 1; delete v1.context.C11;
+        if (v1.outcomes.O11 && v1.outcomes.O11.value) { v1.outcomes.O11.value = v1.outcomes.O11.value.per100; delete v1.outcomes.O11.labels; }
+        n++;
+        if (j(XP.setupHashes(SECRET, v1)) !== j(XP.setupHashes(SECRET, v2))) bad.push(name);
+        if (!v2.context.C11 || v2.context.C11.value === null) bad.push(name + ' senza C11');
+      }
+      ok(n === 3 && !bad.length, `CMP-STAT-30: v1 e v2 dello stesso transcript danno la stessa preparazione (${n} transcript${bad.length ? ' — diversi: ' + bad.join(', ') : ''})`);
+    }
+
     // 3. la versione: vecchia con il transcript → si rifà; vecchia senza → old
     {
       const h = fakeHistory();
@@ -303,6 +321,9 @@ async function run(ok) {
       const r6 = await fh.fingerprintOf(sid(2), { compute: false });
       ok(r1.status === 'computed' && r1.fingerprint.version === F.VERSION && h.store.collection('fingerprints').get(sid(1)).v === F.VERSION && r3.status === 'stored' && same(r3.fingerprint, r1.fingerprint),
         'versione: un\'impronta vecchia con il transcript si rifà a richiesta, e poi si legge dallo storico');
+      // K7: la versione 2 aggiunge C11 e porta O11 a { per100, errors, calls }; una v1 si rifà con le parti nuove
+      const o11 = r1.fingerprint.outcomes.O11;
+      ok(F.VERSION === 2 && 'C11' in r1.fingerprint.context && (o11.value === null || (typeof o11.value === 'object' && 'calls' in o11.value)), 'versione 2 (K7): l\'impronta rifatta ha C11 e O11 con le chiamate');
       ok(r2.status === 'old' && r2.fingerprint.old === true && h.store.collection('fingerprints').get('gone-1').old === true && h.store.collection('fingerprints').get('gone-1').v === F.VERSION - 1,
         'versione: un\'impronta vecchia senza transcript resta com\'è, segnata old');
       ok(r4.status === 'missing' && r4.fingerprint === null && r5.status === 'invalid' && r6.status === 'missing' && !h.store.collection('fingerprints').get(sid(2)), 'a richiesta: compute false legge soltanto; un id non valido non si cerca');

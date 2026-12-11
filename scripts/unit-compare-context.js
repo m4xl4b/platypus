@@ -13,9 +13,12 @@ const ROOT = path.join(__dirname, '..');
 const C = require(path.join(ROOT, 'src', 'core', 'compare', 'common'));
 const S = require(path.join(ROOT, 'src', 'core', 'compare', 'session'));
 const X = require(path.join(ROOT, 'src', 'core', 'compare', 'context'));
+const H = require(path.join(ROOT, 'src', 'core', 'compare', 'harness'));
+const prices = require(path.join(ROOT, 'src', 'core', 'parcel', 'prices'));
 const { Parcels } = require(path.join(ROOT, 'src', 'core', 'parcel'));
 const { Synth, fake } = require(path.join(ROOT, 'src', 'core', 'parcel', 'synth'));
 const calls = require(path.join(ROOT, 'src', 'core', 'parcel', 'calls'));
+const ws = require(path.join(ROOT, 'src', 'core', 'parcel', 'wire-synth'));
 
 const FIX = path.join(__dirname, 'fixtures', 'compare', 'context');
 const PFIX = path.join(__dirname, 'fixtures', 'parcel');
@@ -66,7 +69,7 @@ function run(ok) {
   console.log('impronta: lo strato del contesto');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-ctx-'));
   try {
-    ok(X.LAYER === 'context' && J(X.IDS) === J(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10']), 'contesto: lo strato e i suoi dieci id');
+    ok(X.LAYER === 'context' && J(X.IDS) === J(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11']), 'contesto: lo strato e i suoi undici id');
 
     // ---------------------------------------------------------------- il contratto, su tutte le fixture
     const all = [
@@ -249,6 +252,136 @@ function run(ok) {
       const f = path.join(tmp, 'weird', 'weird.jsonl'); write(f, s.lines);
       const g = feats(f).C4.value.tokens;
       ok(Object.keys(g).length === 1 && /^mcp:server-[0-9a-f]{8}$/.test(Object.keys(g)[0]) && !J(g).includes('acme'), 'contesto C4: un server MCP con un nome strano diventa mcp:server-<hash>');
+    }
+
+    // ---------------------------------------------------------------- C11: il peso degli strati (K7, regola 1 dello statistico)
+    {
+      const allCalls = (f, o = {}) => {
+        const P = parcelOf(f, o), files = P.files('x'), mainA = P.analysisOf(P.fileOf('x', 'main'));
+        const list = mainA.A.calls.slice();
+        for (const sb of files.subs) list.push(...P.subAnalysis(files, sb.path, mainA).A.calls);
+        return { lead: mainA.A.calls, list };
+      };
+      const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+      // shapes: la forma A della prima chiamata è makeShape(12000): 36000 caratteri, 9000 di prompt di sistema, 27000 di
+      // strumenti divisi per peso (7 di serie × 1, github 6 × 2, linear 3 × 2 = 25): uno strumento MCP 27000·2/25 = 2160
+      // caratteri; github 6 × 2160 / 3 = 4320 token, linear 3 × 2160 / 3 = 2160 token. La forma C (wiki differito) viene dopo
+      const sh = outs.get(fx('shapes')).C11, { lead, list } = allCalls(fx('shapes'));
+      const v = sh.value;
+      ok(v.calls === 7 && v.fixedChars0 === 36000 && J(v.servers0) === J({ github: 4320, linear: 2160 }) && sh.labels.fixedChars0 === 'measured' && sh.labels.servers0 === 'estimated' && sh.labels.calls === 'measured' && sh.labels.inputTotal === 'measured' && sh.label === 'estimated',
+        `contesto C11: la prima forma del capo: 36000 caratteri misurati, github 4320 e linear 2160 token stimati (${J(v.servers0)})`);
+      ok(v.fixed0 === Math.round(lead[0].input.fixed) && v.memory0 === Math.round(lead[0].input.memory) && v.fixedGrowth === Math.round(lead[lead.length - 1].input.fixed - lead[0].input.fixed) && ['fixed0', 'memory0', 'fixedGrowth', 'carried', 'produced', 'costBy'].every(k => sh.labels[k] === 'estimated'),
+        `contesto C11: parte fissa e memoria della prima chiamata del capo, la crescita fino all'ultima (${v.fixed0}, ${v.memory0}, ${v.fixedGrowth})`);
+      const tot = list.reduce((a, c) => a + c.total, 0), cost = list.reduce((a, c) => a + c.cost, 0);
+      ok(v.inputTotal === tot && Math.abs(sum(v.carried) - tot) <= 5 && Math.abs(sum(v.costBy) - cost) < 5e-6,
+        `contesto C11: i gruppi portati sommano all'ingresso (${sum(v.carried)} su ${tot}) e il costo per gruppo al costo del pacco (${sum(v.costBy).toFixed(6)} su ${cost.toFixed(6)})`);
+      // team: un capo, un fork e due sottoagenti; le somme sono su tutti gli agenti, la prima chiamata è del capo
+      const tm = outs.get(path.join(PFIX, 'team.jsonl')).C11.value, T = allCalls(path.join(PFIX, 'team.jsonl'));
+      const tt = T.list.reduce((a, c) => a + c.total, 0), tc = T.list.reduce((a, c) => a + c.cost, 0);
+      ok(tm.calls === 9 && tm.inputTotal === tt && Math.abs(sum(tm.carried) - tt) <= 5 && Math.abs(sum(tm.costBy) - tc) < 5e-6 && tm.fixed0 === Math.round(T.lead[0].input.fixed),
+        `contesto C11: nel team le somme sono su tutti gli agenti (9 chiamate, costo ${sum(tm.costBy).toFixed(6)} su ${tc.toFixed(6)}), la prima chiamata è del capo`);
+      ok(['toolResults', 'prompt'].every(k => tm.produced[k] > 0 && tm.produced[k] <= tm.carried[k]), 'contesto C11: ogni blocco prodotto è contato una volta, e portato almeno una');
+      // senza la forma della richiesta (un Claude Code più vecchio): niente divisione per server, niente caratteri; il resto sì
+      const cp = outs.get(fx('compactions')).C11;
+      ok(J(cp.missing) === J({ servers0: 'no-source', fixedChars0: 'no-source' }) && cp.value.servers0 === undefined && cp.value.fixedChars0 === undefined && Number.isFinite(cp.value.fixed0),
+        'contesto C11: senza righe di forma servers0 e fixedChars0 mancano (no-source), la parte fissa all\'inizio c\'è');
+      // gli strumenti differiti alla prima chiamata non pesano (non sono nel prompt finché non si caricano); un server dal
+      // nome strano non esce col suo nome
+      const s2 = new Synth({ fixed: 12000, sid: 'c11-def', cwd: '/work/demo', t0: Date.parse('2026-12-01T09:00:00Z') });
+      s2.prompt('Look the modules up.');
+      for (let k = 0; k < 3; k++) { const ids = s2.call([{ tool: 'Read', input: { file_path: '/work/demo/m' + k + '.js' } }]); s2.results([{ id: ids[0], text: fake('code', 900) }]); }
+      s2.call([{ text: 'Done.' }]);
+      const D0 = ws.makeShape(12000, { servers: { github: 6, 'acme corp': 3 }, deferred: ['mcp__wiki__search', 'mcp__wiki__read'] });
+      const f2 = path.join(tmp, 'c11', 'c11-def.jsonl'); write(f2, s2.wire({ shape: D0 }).lines);
+      const d2 = feats(f2).C11.value;
+      const keys = Object.keys(d2.servers0 || {});
+      ok(d2.fixedChars0 === 36000 && keys.length === 2 && d2.servers0.github === 4320 && !keys.includes('wiki') && keys.some(k => /^server-[0-9a-f]{8}$/.test(k)) && !J(d2).includes('acme'),
+        `contesto C11: i differiti fuori (36000 caratteri, niente wiki), un nome strano diventa server-<hash> (${J(keys)})`);
+
+      // le verifiche di K7 (CMP-PARCEL-1, -2, -5) su sessioni costruite qui
+      const T1 = Date.parse('2026-12-01T09:00:00Z');
+      const sessionWithSub = (sid, withSub, { copies = false } = {}) => {
+        const L = new Synth({ fixed: 12000, sid, cwd: '/work/demo', t0: T1 });
+        L.prompt('Look at the parser and tell me what is wrong.');
+        let ids = L.call([{ tool: 'Read', input: { file_path: '/work/demo/parser.js' } }]);
+        L.results([{ id: ids[0], text: fake('code', 6000) }]);
+        let sub = null;
+        if (withSub) {
+          const ag = L.call([{ tool: 'Agent', input: { description: 'check', prompt: fake('en', 600), subagent_type: 'general-purpose' } }]);
+          sub = L.spawn(ag[0], { agentId: 'k7s', prompt: fake('en', 600), fixed: 7000 });
+          // un sottoagente vecchio stile: il suo file comincia con le righe del capo copiate (stessi uuid)
+          if (copies) { const cp = L.lines.filter(l => l.type === 'user' || l.type === 'assistant').slice(0, -1).map(l => ({ ...l, isSidechain: true, agentId: 'k7s' })); sub.lines[0].parentUuid = cp[cp.length - 1].uuid; sub.lines.unshift(...cp); }
+          const t = sub.call([{ tool: 'Grep', input: { pattern: 'x' } }]);
+          sub.results([{ id: t[0], text: fake('code', 1500) }]);
+          sub.call([{ text: 'Found it.' }]);
+          L.results([{ id: ag[0], text: 'Found it.', toolUseResult: { status: 'completed', agentId: 'k7s' } }]);
+        }
+        L.call([{ text: 'Done.' }]);
+        const f = path.join(tmp, 'k7v', sid + '.jsonl');
+        write(f, L.lines);
+        if (sub) { const d = path.join(tmp, 'k7v', sid, 'subagents'); write(path.join(d, 'agent-k7s.jsonl'), sub.lines); fs.writeFileSync(path.join(d, 'agent-k7s.meta.json'), J(sub.meta) + '\n'); }
+        return f;
+      };
+      // CMP-PARCEL-1: la stessa prima richiesta; B lancia un sottoagente: le parole della persona sono le stesse (il compito
+      // del sottoagente va nel resto), anche portate: solo le chiamate del capo
+      {
+        const fa = sessionWithSub('k7-a', false), fb = sessionWithSub('k7-b', true);
+        const a = feats(fa).C11.value, b = feats(fb).C11.value;
+        const lb = parcelOf(fb, {}).analysisOf(parcelOf(fb, {}).fileOf('x', 'main')).A.calls;
+        const leadPrompt = lb.reduce((x, c) => x + c.input['your-prompt'], 0);
+        ok(a.produced.prompt === b.produced.prompt && b.carried.prompt === Math.round(leadPrompt) && b.carried.other > a.carried.other && b.calls > a.calls,
+          `CMP-PARCEL-1: un sottoagente non cambia le parole della persona (prodotte ${a.produced.prompt} e ${b.produced.prompt}; portate ${b.carried.prompt}, solo il capo)`);
+        // CMP-PARCEL-5: la parte fissa all'inizio è del capo (12000), non del sottoagente (7000)
+        ok(near(b.fixed0, 12000, 0.03) && b.fixed0 === Math.round(lb[0].input.fixed), `CMP-PARCEL-5: fixed0 è la prima chiamata del capo anche con un sottoagente di parte fissa diversa (${b.fixed0})`);
+        // CMP-PARCEL-5: le righe del capo copiate nel file del sottoagente (stessi uuid) non si contano due volte
+        const fc = sessionWithSub('k7-c', true, { copies: true });
+        const c = feats(fc).C11.value;
+        ok(c.produced.toolResults === b.produced.toolResults && c.produced.prompt === b.produced.prompt,
+          `CMP-PARCEL-5: un blocco prodotto conta una volta anche se è copiato nel file di un altro agente (${c.produced.toolResults} e ${b.produced.toolResults})`);
+      }
+      // CMP-PARCEL-5: una sessione ripresa senza compattazione: i blocchi della sessione vecchia viaggiano, ma non sono prodotti qui
+      {
+        const old = new Synth({ fixed: 12000, sid: 'k7-old', cwd: '/work/demo', t0: T1 - 86400000 });
+        old.prompt('Start.'); let ids = old.call([{ tool: 'Read', input: { file_path: '/work/demo/a.js' } }]); old.results([{ id: ids[0], text: fake('code', 6000) }]); old.call([{ text: 'Ok.' }]);
+        const nw = new Synth({ fixed: 12000, sid: 'k7-new', cwd: '/work/demo', t0: T1 }); nw.parent = old.parent; nw.chain = old.chain.slice();
+        nw.prompt('Go on.'); ids = nw.call([{ tool: 'Read', input: { file_path: '/work/demo/b.js' } }]); nw.results([{ id: ids[0], text: fake('code', 3000) }]); nw.call([{ text: 'Done.' }]);
+        const fr = path.join(tmp, 'k7v', 'k7-new.jsonl'); write(fr, old.lines.concat(nw.lines));
+        const alone = new Synth({ fixed: 12000, sid: 'k7-alone', cwd: '/work/demo', t0: T1 });
+        alone.prompt('Go on.'); ids = alone.call([{ tool: 'Read', input: { file_path: '/work/demo/b.js' } }]); alone.results([{ id: ids[0], text: fake('code', 3000) }]); alone.call([{ text: 'Done.' }]);
+        const fl = path.join(tmp, 'k7v', 'k7-alone.jsonl'); write(fl, alone.lines);
+        const r = feats(fr).C11.value, l = feats(fl).C11.value;
+        ok(r.calls === 2 && r.produced.toolResults === l.produced.toolResults && r.produced.prompt === l.produced.prompt && r.carried.toolResults > l.carried.toolResults,
+          `CMP-PARCEL-5: in una sessione ripresa i blocchi della sessione vecchia viaggiano (portati ${r.carried.toolResults}) ma non sono prodotti qui (${r.produced.toolResults} = ${l.produced.toolResults})`);
+      }
+      // CMP-PARCEL-5: quello che il transcript non spiega (5000 token in più nell'ingresso nuovo dell'ultima chiamata) resta in
+      // fondo al prompt nella divisione del costo: costa come ingresso nuovo, a mano
+      {
+        const u5 = new Synth({ fixed: 12000, sid: 'k7-unseen', cwd: '/work/demo', t0: T1 });
+        u5.prompt('Look.'); const ids = u5.call([{ tool: 'Read', input: { file_path: '/work/demo/a.js' } }]); u5.results([{ id: ids[0], text: fake('code', 3000) }]); u5.call([{ text: 'Done.' }]);
+        const last = [...u5.lines].reverse().find(x => x.type === 'assistant');
+        last.message.usage.input_tokens += 5000;
+        const fu = path.join(tmp, 'k7v', 'k7-unseen.jsonl'); write(fu, u5.lines);
+        const Pu = parcelOf(fu, {}), cs = Pu.analysisOf(Pu.fileOf('x', 'main')).A.calls, c = cs[cs.length - 1];
+        const p = prices.priceOf(c.model, prices.table());
+        const ov = (a, z, x, y) => Math.max(0, Math.min(z, y) - Math.max(a, x));
+        const a0 = c.total - c.unseen, z0 = c.total, cr = c.u.cr, cw = c.u.cw, cw1h = Math.min(c.u.cw1h || 0, cw);
+        const wr = cw > 0 ? ((cw - cw1h) * p.cacheWrite5m + cw1h * p.cacheWrite1h) / cw : 0;
+        const read = ov(a0, z0, 0, cr), wrt = ov(a0, z0, cr, cr + cw), fresh = z0 - a0 - read - wrt;
+        const want = (read * p.cacheRead + wrt * wr + fresh * p.input) / 1e6;
+        ok(c.unseen > 3000 && Math.abs(c.costBy.reminders - want) < 1e-12 && Math.abs(fresh - c.unseen) < 1e-6,
+          `CMP-PARCEL-5: i token non spiegati restano in fondo, ingresso nuovo (${c.costBy.reminders} $ contro ${want} $ a mano; non spiegati ${c.unseen}, nuovi ${fresh})`);
+      }
+      // CMP-PARCEL-2: un server con un nome lungo (74 caratteri, valido) ha lo stesso nome in C11 e in H3: server-<hash>
+      {
+        const long = 'srv_' + 'abcdefghij'.repeat(7);
+        const s3 = new Synth({ fixed: 12000, sid: 'c11-long', cwd: '/work/demo', t0: T1 });
+        s3.prompt('Look the modules up.');
+        const ids = s3.call([{ tool: 'mcp__' + long + '__tool_0', input: { q: 'a' } }]); s3.results([{ id: ids[0], text: fake('json', 900) }]); s3.call([{ text: 'Done.' }]);
+        const f3 = path.join(tmp, 'c11', 'c11-long.jsonl'); write(f3, s3.wire({ shape: ws.makeShape(12000, { servers: { github: 6, [long]: 3 } }) }).lines);
+        const k11 = Object.keys(feats(f3).C11.value.servers0), k3 = Object.keys(S.runOne(H, S.filesOf(f3, {}), { secret: SECRET }).H3.value.tools);
+        ok(long.length === 74 && J(k11.slice().sort()) === J(k3.slice().sort()) && k11.some(k => /^server-[0-9a-f]{8}$/.test(k)) && !J(k11).includes('abcdefghij'),
+          `CMP-PARCEL-2: un nome di server lungo è lo stesso hash in C11 e in H3 (${J(k11)} / ${J(k3)})`);
+      }
     }
 
     // ---------------------------------------------------------------- sottoagenti e fork (team del pacco)

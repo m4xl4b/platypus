@@ -1014,6 +1014,8 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 #compare .grid thead th { border-width: 0 0 var(--bw-2); font-weight: normal; white-space: nowrap; text-align: left; color: var(--dim); }
 #compare .grid td small { display: block; color: var(--dim); }
 #compare .grid .num { text-align: right; white-space: nowrap; }
+/* i valori lunghi (il costo "equivalente, in abbonamento", O11 "x su n chiamate (y ogni 100)") vanno a capo in una finestra stretta (CMP-PARCEL-3) */
+#compare .grid td.num { white-space: normal; }
 #compare .grid td.d { color: var(--ink); }
 #compare .grid td:first-child { overflow-wrap: anywhere; }
 #compare .grid td .lab { display: inline-block; margin-right: var(--sp-4); }

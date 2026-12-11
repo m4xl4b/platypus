@@ -227,6 +227,22 @@ function run(ok) {
     for (const s of strings(fpx)) if (/[\s@]/.test(s) || s.length > 200) bad.push(path.relative(FX, m) + ': ' + s.slice(0, 20));
   }
   ok(all.length >= 30 && !bad.length, `impronta: su ${all.length} transcript di prova nessuna stringa con spazi, @ o troppo lunga${bad.length ? ' — ' + bad.slice(0, 3).join(' | ') : ''}`);
+
+  // K7: il costo per gruppo (C11.costBy) somma al costo della sessione (O3) quando O3 viene dai prezzi; O11 porta le chiamate
+  {
+    let n = 0, off = [], o11 = [];
+    for (const m of all) {
+      let fpx;
+      try { fpx = F.fingerprint(S.filesOf(m, { cwd: '' }), { secret: SECRET }); } catch { continue; }
+      const c = fpx.context.C11, o3 = fpx.outcomes.O3, e = fpx.outcomes.O11;
+      if (e && e.value !== null && !(typeof e.value === 'object' && ['per100', 'errors', 'calls'].every(k => Number.isFinite(e.value[k])) && e.value.errors <= e.value.calls)) o11.push(path.relative(FX, m));
+      if (!c || c.value === null || !o3 || o3.value === null || o3.value.source !== 'prices' || !Number.isFinite(o3.value.costUSD)) continue;
+      n++;
+      const sum = Object.values(c.value.costBy).reduce((x, y) => x + y, 0);
+      if (Math.abs(sum - o3.value.costUSD) > 0.0001 + 1e-6 * c.value.calls) off.push(path.relative(FX, m) + ' ' + sum.toFixed(6) + '/' + o3.value.costUSD);
+    }
+    ok(n >= 5 && !off.length && !o11.length, `C11 e O11 (K7): su ${n} transcript con il costo dai prezzi il costo per gruppo somma al costo della sessione; O11 ha per100, errori e chiamate${off.length || o11.length ? ' — ' + off.concat(o11).slice(0, 3).join(' | ') : ''}`);
+  }
 }
 
 module.exports = { run };
