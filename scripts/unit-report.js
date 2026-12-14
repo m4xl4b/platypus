@@ -144,11 +144,56 @@ function run(ok) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { run };
+// chi ha cominciato i turni in una sessione dell'app desktop (verifica finale 2.21 sui dati veri): le parole della
+// persona arrivano con turnOrigin/promptSource "sdk", spesso senza origin; dal registro scritto prima della correzione
+// il report non riscrive niente e lo dice nei limiti
+function deskRun(ok) {
+  console.log('report di sessione: i turni dell\'app desktop');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-report-desk-'));
+  try {
+    const base = path.join(tmp, 'claude'), cwd = path.join(tmp, 'work', 'app').replace(/\\/g, '/');
+    const sid = 'desk-1', T0 = Date.parse('2026-12-14T10:00:00Z');
+    const c = { sessionId: sid, cwd, version: '2.1.340', entrypoint: 'claude-desktop', userType: 'external' };
+    const u = (uuid, n, content, extra = {}) => ({ ...c, type: 'user', uuid, timestamp: new Date(T0 + n * 1000).toISOString(), turnOrigin: 'sdk', promptSource: 'sdk', ...extra, message: { role: 'user', content } });
+    const lines = [
+      u('d1', 0, 'fix the login bug please'),
+      { ...c, type: 'assistant', uuid: 'a1', timestamp: new Date(T0 + 1000).toISOString(), message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      u('d2', 10, 'and now the tests', { origin: { kind: 'human' } }),
+      u('d3', 20, '<task-notification>done</task-notification>'),
+      u('d4', 30, 'Continue from where you left off.', { promptSource: 'system' }),
+      u('d5', 40, 'thanks, ship it'),
+    ];
+    const main = write(path.join(base, 'projects', 'p', sid + '.jsonl'), lines);
+    const files = { main, cwd, source: 'code', subs: [] };
+    const store = declareCollections(openStore({ backend: 'memory', guard: 'reject', requireFields: true }));
+    const P = 'proj-1';
+    store.collection('projects').put({ _id: P, name: 'app' });
+    const r = SR.make(sid, { files, store, base, now: T0 + 3600000 });
+    const turns = JSON.stringify(r.oversight.turns);
+    ok(r.cover.kind === 'claude-desktop' && r.oversight.turns.human === 3 && r.oversight.turns.system === 2 && !r.oversight.turns.sdk, `dal transcript: i tuoi turni nell'app desktop contano come tuoi, non come "sdk" (${turns})`);
+    // il registro come l'ha scritto una versione di prima: i turni come "sdk", poi il sigillo
+    const ctx = { sid, aid: 'main', cwd: '' }, led = store.collection('ledger');
+    lines.forEach((j, i) => { for (const e of L.extract(j, ctx, i)) { const doc = { ...(e.merge ? led.get(e.doc._id) || {} : {}), ...e.doc, project: P }; if (doc.kind === 'prompt') doc.origin = 'sdk'; led.put(doc); } });
+    const c0 = L.chainOf(sid, led.find({ session: sid }));
+    led.put({ _id: `${sid}:main:seal:${c0.count}`, project: P, t: T0 + 7200000, session: sid, agent: 'main', kind: 'seal', head: c0.head, count: c0.count, first: c0.first, last: c0.last });
+    const rl = SR.make(sid, { files: null, store, base, now: T0 + 7200000 });
+    const note = rl.limits.find(l => /"sdk"/.test(l));
+    ok(rl.cover.coverage.from === 'ledger' && rl.cover.coverage.sealed === 'intact' && rl.oversight.turns.sdk === 5 && note && note.includes('5'),
+      `dal registro di prima: niente si riscrive, il sigillo è intatto, e i limiti dicono che i turni "sdk" sono probabilmente tuoi (${note || 'nessun limite'})`);
+    // il registro con la lettura di oggi: nessun turno "sdk", nessun limite in più
+    for (const d of led.find({ session: sid })) led.delete(d._id);
+    lines.forEach((j, i) => { for (const e of L.extract(j, { ...ctx, started: false }, i)) led.put({ ...(e.merge ? led.get(e.doc._id) || {} : {}), ...e.doc, project: P }); });
+    const rn = SR.make(sid, { files: null, store, base, now: T0 + 7200000 });
+    ok(rn.oversight.turns.human === 3 && !rn.limits.some(l => /"sdk"/.test(l)), 'dal registro letto oggi: i turni sono tuoi e i limiti non ne parlano');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+const runAll = ok => { run(ok); deskRun(ok); };
+module.exports = { run: runAll };
 
 if (require.main === module) {
   let fails = 0;
-  run((cond, msg) => { if (cond) console.log('  ✓ ' + msg); else { fails++; console.log('  ✗ ' + msg); } });
+  runAll((cond, msg) => { if (cond) console.log('  ✓ ' + msg); else { fails++; console.log('  ✗ ' + msg); } });
   if (fails) { console.log(`\n${fails} prove fallite`); process.exit(1); }
   console.log('\ntutte le prove passate');
 }

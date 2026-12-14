@@ -25,6 +25,7 @@ const { relKey, mainCommand } = require('./worldmap');
 const { cmdCore } = require('./bottega');
 const { cmdShape } = require('./search');
 const { classify: riskOf, effectOf } = require('./risk');
+const { humanPrompt, INTERACTIVE_ENTRIES } = require('./compare/common');
 
 const LIVE_BYTES = 16 * 1024 * 1024;     // in un giro, al massimo così dai transcript delle sessioni in ufficio
 const PAST_BYTES = 16 * 1024 * 1024;     // e così dal passato (≈ 1 s di motore al minuto, finché non è finito)
@@ -118,6 +119,23 @@ function resultText(b) {
   if (typeof b.content === 'string') return b.content;
   if (Array.isArray(b.content)) return b.content.filter(x => x && x.type === 'text' && typeof x.text === 'string').map(x => x.text).join('\n');
   return '';
+}
+
+// chi ha cominciato un turno nel transcript principale, con la regola del confronto (compare/common.js humanPrompt,
+// CMP-REAL-1 e CMP-REAL-4): origin.kind 'human' vince sempre; l'app desktop e gli IDE mandano le parole della persona
+// con turnOrigin 'sdk' (il canale, non chi scrive) e spesso senza origin, e una riga così è della persona, salvo
+// promptSource 'system', un tag di un agente o dell'ambiente in apertura, o nessuna parola della persona rimasta: allora
+// è del sistema; con un origin.kind che non è 'human' (un altro agente, una notifica) chi scrive lo dice origin.kind.
+// Restituisce 'human', 'system', origin.kind o null (vale la lettura di prima: turnOrigin, origin.kind, il testo).
+// Nei sottoagenti niente di questo: il compito viene dal capo. Le righe già nel registro non si rileggono (i sigilli
+// restano quelli): vedi docs/plans/2.20-session-report.md, "Desktop turns"
+function deskOrigin(line, ctx) {
+  if (ctx.aid !== 'main' || !isRecord(line)) return null;
+  const kind = isRecord(line.origin) && typeof line.origin.kind === 'string' ? line.origin.kind : null;
+  if (kind === 'human') return 'human';
+  if (line.turnOrigin !== 'sdk' || !INTERACTIVE_ENTRIES.has(line.entrypoint)) return null;
+  if (kind) return label(kind, 40);
+  return humanPrompt(line) ? 'human' : 'system';
 }
 
 function promptEv(base, uuid, text, origin, ctx) {
@@ -216,9 +234,10 @@ function extract(j, ctx, offset = 0) {
         out.push(base('i:' + uuid, 'interruption', { shutdown: j.interruptedByShutdown === true }));
         break;
       }
-      // chi ha cominciato il turno: turnOrigin (2.1.3xx), altrimenti origin.kind, altrimenti un testo che comincia con un
-      // tag è del sistema (notifiche, comandi) e il resto è di una persona; in un sottoagente, del capo che l'ha mandato
-      out.push(promptEv(base, uuid, text, label(j.turnOrigin, 40) || (isRecord(j.origin) && label(j.origin.kind, 40)), ctx));
+      // chi ha cominciato il turno: l'app desktop e gli IDE (deskOrigin), poi turnOrigin (2.1.3xx), altrimenti origin.kind,
+      // altrimenti un testo che comincia con un tag è del sistema (notifiche, comandi) e il resto è di una persona; in un
+      // sottoagente, del capo che l'ha mandato
+      out.push(promptEv(base, uuid, text, deskOrigin(j, ctx) || label(j.turnOrigin, 40) || (isRecord(j.origin) && label(j.origin.kind, 40)), ctx));
       break;
     }
     case 'attachment': {
@@ -227,7 +246,9 @@ function extract(j, ctx, offset = 0) {
       if (!a || a.type !== 'queued_command') break;
       const text = typeof a.prompt === 'string' ? a.prompt : userText(a.content);
       if (!text.trim()) break;
-      out.push(promptEv(base, uuid, text, (isRecord(a.origin) && label(a.origin.kind, 40)) || label(j.turnOrigin, 40), ctx));
+      // la stessa regola, sulla riga come se il comando fosse scritto lì (origin del comando, canale e ingresso della riga)
+      const desk = deskOrigin({ type: 'user', message: { role: 'user', content: text }, origin: a.origin, turnOrigin: j.turnOrigin, promptSource: j.promptSource, entrypoint: j.entrypoint }, ctx);
+      out.push(promptEv(base, uuid, text, desk || (isRecord(a.origin) && label(a.origin.kind, 40)) || label(j.turnOrigin, 40), ctx));
       break;
     }
     case 'system': {
