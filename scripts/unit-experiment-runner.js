@@ -382,12 +382,18 @@ async function run(ok) {
       // lo trova solo la raccolta periodica (qui ogni 300 ms invece di 5 s)
       // l'intermedio vive tre raccolte più un secondo, misurate qui: su un desktop una raccolta è sotto il secondo, sul runner
       // Windows della CI qualche secondo, e con 1,5 s fissi nessuna raccolta lo trovava vivo (CMP-RUNNER-6)
-      const s0 = Date.now(); await P.winScan(process.env, [process.pid], Date.now(), []); const scanMs = Date.now() - s0;
+      const pe = P.psEnv({ PSModulePath: 'C:\\Users\\x\\Documents\\WindowsPowerShell\\Modules;C:\\Program Files\\WindowsPowerShell\\Modules', TEMP: 'C:\\t' }, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+      ok(pe.PSModulePath === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules' && pe.TEMP === 'C:\\t', 'albero (CMP-RUNNER-6): il PowerShell della raccolta cerca i comandi solo nei moduli di Windows (veloce anche senza la sua cache, e nessun modulo messo altrove prende il posto di CimCmdlets)');
+      // la raccolta si misura con l'ambiente che il runner le dà (sulla CI quello completo era veloce e quello del runner no);
+      // le raccolte della corsa passano da un involucro che ne prende i tempi, scritti nel messaggio
+      const runEnv = P.childEnv(w.env, {}, 'win32'), realTree = P.treeOps({ platform: 'win32', env: runEnv }), scans = [];
+      const timedTree = { kill: realTree.kill, scan: async (...a) => { const t = Date.now(); const r = await realTree.scan(...a); scans.push(Date.now() - t); return r; } };
+      const s0 = Date.now(); await P.winScan(runEnv, [process.pid], Date.now(), []); const scanMs = Date.now() - s0;
       const life = Math.max(1500, 3 * scanMs + 1000);
-      const relay = await capRun('staffetta', 'fake:relay=' + life + '\nfake:cost=0.5\n', { timeoutMin: Math.max(0.5, (life + 30000) / 60000) }, { pollMs: 300, tree: 'real' });
+      const relay = await capRun('staffetta', 'fake:relay=' + life + '\nfake:cost=0.5\n', { timeoutMin: Math.max(0.5, (life + 30000) / 60000) }, { pollMs: 300, tree: timedTree });
       await sleep(300);
       ok(relay.rec && relay.rec.grandchild && relay.rec.midExited && !alive(relay.rec.grandchild) && relay.runs[0].stop === 'done',
-        `albero (CMP-RUN-13): un nipote il cui padre è già uscito si chiude lo stesso, perché la raccolta dei discendenti gira anche mentre claude è vivo (una raccolta ${scanMs} ms, l'intermedio vive ${life} ms)`);
+        `albero (CMP-RUN-13): un nipote il cui padre è già uscito si chiude lo stesso, perché la raccolta dei discendenti gira anche mentre claude è vivo (una raccolta ${scanMs} ms, l'intermedio vive ${life} ms; ${scans.length} raccolte nella corsa, la più lenta ${Math.max(0, ...scans)} ms)`);
       const real = P.treeOps({ platform: 'win32', env: P.childEnv(w.env, {}, 'win32') });
       const stuck = await capRun('resta', 'fake:orphan\nfake:cost=0.1\n', { totalUSD: 5 }, { tree: { scan: real.scan, kill: () => {} } });
       const gpid = stuck.rec && stuck.rec.grandchild;

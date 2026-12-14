@@ -171,13 +171,18 @@ function powershellPath(env) {
   const p = root && localPath(root, 'win32') ? path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : null;
   return p && fs.existsSync(p) ? p : null;
 }
+// PowerShell cerca Get-CimInstance in tutti i moduli di PSModulePath (o di quello predefinito, che comprende Program Files e i
+// Documenti): senza la sua cache (un LOCALAPPDATA nuovo) e con molti moduli installati l'avvio costa decine di secondi, e una
+// raccolta lenta non vede vivo un intermedio che esce presto (CMP-RUNNER-6). Solo i moduli di Windows: veloce anche a freddo, e
+// nessun modulo messo altrove prende il posto di CimCmdlets
+function psEnv(env, ps) { return { ...env, PSModulePath: path.join(path.dirname(ps), 'Modules') }; }
 // → { found: [{pid, ft}] discendenti nati dopo sinceMs, alive: [{pid, ft}] di quelli in check ancora vivi (stesso ft) }
 function winScan(env, roots, sinceMs, check = []) {
   const ps = powershellPath(env);
   if (!ps) return Promise.resolve(null);
   const enc = Buffer.from(psScript(roots, sinceMs, check), 'utf16le').toString('base64');
   return new Promise(resolve => {
-    execFile(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { env, windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, out) => {
+    execFile(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', enc], { env: psEnv(env, ps), windowsHide: true, timeout: 60000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (err, out) => {
       if (err && !out) return resolve(null);
       const found = [], alive = [];
       for (const line of String(out || '').split(/\r?\n/)) {
@@ -276,4 +281,4 @@ class StreamWatch {
 }
 
 module.exports = { resolveClaude, findGit, gitVersion, readClaude, childEnv, ADDED, ENV_ALLOW, ENV_SHOWN, shownEnv, maskUrl, envGet, killTree, taskkillPath, StreamWatch,
-  treeOps, sweepTree, winScan, psScript, fileTime, SID_RE, VERSION_RE, GIT_MIN };
+  treeOps, sweepTree, winScan, psScript, psEnv, fileTime, SID_RE, VERSION_RE, GIT_MIN };
