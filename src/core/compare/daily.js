@@ -56,7 +56,7 @@ const MAX_PROJECTS = 200;             // le chiavi dei progetti in una riga: qua
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const OUT_IDS = PT.OUTCOMES.map(o => o.id);
 const LAYERS = ['prompt', 'context', 'harness', 'loop'];
-const STATES = ['supports', 'confirm', 'none', 'unclean', 'version', 'nothing', 'blocked', 'few'];
+const STATES = ['supports', 'confirm', 'none', 'unclean', 'version', 'nothing', 'blocked', 'few', 'partly'];
 
 // ---------------------------------------------------------------- la dichiarazione per la guardia (le due modalità)
 const MEMBER = {
@@ -176,6 +176,7 @@ function variantText(v, name, outcome, declared) {
     case 'version': return tr('non pulito: {v} ha quote diverse di una versione di Claude Code', { v: name });
     case 'nothing': return tr('{v} non differisce dal controllo nel livello che dichiara: niente da confrontare', { v: name });
     case 'blocked': return tr('corse a blocchi con {v}: nessun verdetto', { v: name });
+    case 'partly': return tr('controllato in parte con {v}: nessun verdetto', { v: name });
     case 'confirm': return tr('una differenza con {v}, da confermare: le condizioni per dire di più non ci sono tutte', { v: name });
     case 'few': return tr('dati insufficienti con {v}', { v: name });
     default: return tr('nessuna differenza chiara in {outcome} con {v}', { v: name, outcome });
@@ -325,7 +326,8 @@ class Daily {
       else if (c.versionBad) v.state = 'version';
       else if (c.nothing) v.state = 'nothing';
       else if (c.blocked) v.state = 'blocked';
-      else v.state = ['supports', 'confirm', 'none', 'few'].includes(r.tier) ? r.tier : r.tier === 'sofar' ? 'confirm' : 'none';
+      else if (c.partly) v.state = 'partly'; // CMP-STAT-39: nessuna lettura, nemmeno nulla
+      else v.state = ['supports', 'confirm', 'none', 'few'].includes(r.tier) ? r.tier : r.tier === 'sofar' || r.tier === 'chance' ? 'confirm' : 'none';
       if (v.state === 'supports') Object.assign(v, { a: r.a, b: r.b, diff: r.diff, lo: r.lo, hi: r.hi });
       return v;
     });

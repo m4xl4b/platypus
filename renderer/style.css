@@ -371,7 +371,7 @@ body.tiny .podlabel small { display: none; }
 #board .honor span { color: var(--dim); }
 #archive td { color: var(--ink); }
 #archive td.when { color: var(--green); }
-#archive .acts { display: flex; gap: var(--sp-4); }
+#archive td.acts .acts-in { display: flex; gap: var(--sp-4); } /* la cella resta table-cell: alta quanto la riga */
 /* il segno HARNESS CAMBIATO sotto la data (2.21, K8, CMP-UX-17): una parola, colore neutro (mai rosa: non è un allarme) */
 #archive td.when .hsign { display: block; margin-top: var(--sp-4); min-height: 24px; padding: var(--sp-4); font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; color: var(--black); background: var(--lgrey); box-shadow: none; white-space: nowrap; }
 #archive td.when .hsign:hover, #archive td.when .hsign:focus-visible { background: var(--yellow); }
@@ -944,7 +944,8 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 /* a 560 px le azioni della riga andavano fuori vista, dietro uno scorrimento orizzontale (CMP-UX-16): vanno a capo, stesso
    ordine e stessi nomi */
 @media (max-width: 600px) {
-  #archive td.acts { flex-wrap: wrap; white-space: normal; min-width: 172px; }
+  #archive td.acts .acts-in { flex-wrap: wrap; }
+  #archive td.acts { white-space: normal; min-width: 172px; }
   #archive td.when, #archive td.when .hsign { white-space: normal; }
   #archive td.when .hsign { line-height: 12px; }
 }

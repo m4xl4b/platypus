@@ -327,7 +327,8 @@
     const live = window.getSession ? getSession(sid) : null;
     const cowork = (s && s.source === 'cowork') || (a && a.kind === 'cowork');
     const status = s ? ({ stored: null, computed: s.stored === false ? tr('impronta calcolata adesso, non salvata') : tr('impronta calcolata adesso'), old: tr('impronta di una versione vecchia (il transcript non c\'è più)'), skipped: tr('impronta non calcolata') }[s.status] || null) : null;
-    const links = h('span', { class: 'acts' },
+    // una sessione della demo del confronto (K10) non ha transcript: niente report né pacco
+    const links = (a && a.demo) ? null : h('span', { class: 'acts' },
       !cowork && window.openSessionReport ? h('button', { type: 'button', title: tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'), onclick: () => suspendFor('#sreport', () => openSessionReport(sid)) }, tr('REPORT')) : null,
       window.openWorldMap ? h('button', { type: 'button', title: tr('Il pacco: che cosa parte verso Claude a ogni chiamata e che cosa torna'), onclick: () => openParcel(sid, a, live) }, tr('PACCO')) : null);
     return h('div', { class: 'side' },

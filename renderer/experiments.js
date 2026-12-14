@@ -33,7 +33,7 @@
   const LAYER_NAME = () => ({ prompt: tr('PROMPT'), context: tr('CONTESTO'), harness: tr('HARNESS'), loop: tr('LOOP') });
   const HOW = () => ({ office: tr('dall\'ufficio'), marker: tr('con il marcatore') });
   // sofar (K8, CMP-STAT-34): una differenza prima delle corse previste, nessuna parola di verdetto
-  const TIER = () => ({ supports: tr('SOSTIENE UNA DIFFERENZA'), sofar: tr('FINORA'), confirm: tr('DA CONFERMARE'), none: tr('NESSUNA DIFFERENZA CHIARA'), few: tr('DATI INSUFFICIENTI') });
+  const TIER = () => ({ supports: tr('SOSTIENE UNA DIFFERENZA'), sofar: tr('FINORA'), confirm: tr('DA CONFERMARE'), none: tr('NESSUNA DIFFERENZA CHIARA'), few: tr('DATI INSUFFICIENTI'), chance: tr('DA CONFERMARE'), unreadable: '' });
   const REASON = () => ({
     op: tr('Richiesta non valida.'),
     name: tr('Dai un nome all\'esperimento.'),
@@ -366,7 +366,7 @@
       const ul = h('ul', { class: 'rows' });
       for (const r of c.rows) {
         const li = h('li', { class: 'row' + (r.primary ? ' prim' : '') },
-          h('div', { class: 'el' }, h('span', { class: 'on', text: (r.primary ? tr('PRINCIPALE') + ' · ' : '') + r.name }), h('span', { class: 'tier', text: TW[r.tier] || '' }), r.unclean && r.tier !== 'few' ? h('span', { class: 'tier', text: tr('ESPERIMENTO NON PULITO O CONTROLLATO IN PARTE') }) : null));
+          h('div', { class: 'el' }, h('span', { class: 'on', text: (r.primary ? tr('PRINCIPALE') + ' · ' : '') + r.name }), TW[r.tier] ? h('span', { class: 'tier', text: TW[r.tier] }) : null, r.unclean && r.tier !== 'few' && r.tier !== 'unreadable' ? h('span', { class: 'tier', text: tr('ESPERIMENTO NON PULITO O CONTROLLATO IN PARTE') }) : null));
         if (r.values) li.append(h('p', { text: r.values + ' · ' + r.diff + ' · ' + r.n }));
         li.append(h('p', { class: r.tier === 'supports' ? 'verdict' : 'dim', text: r.text }));
         if (r.note) li.append(h('p', { class: 'dim', text: r.note }));

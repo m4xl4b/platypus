@@ -154,6 +154,15 @@ function run(ok) {
       'atStart: radice del progetto e fuori dal progetto sì; sottocartelle e file senza percorso no');
   }
   {
+    // un tipo "stessa prima richiesta" senza nome (K10): la frase lo dice una volta, con il progetto, senza
+    // "stesso tipo di lavoro: stessa prima richiesta"
+    const o = { kind: 'same', kindName: 'Stessa prima richiesta · mes-clone', kindFirst: 'mes-clone' };
+    const it = i18n.withLang('it', () => D.kindSentence(o)), en = i18n.withLang('en', () => D.kindSentence(o));
+    const named = i18n.withLang('en', () => D.kindSentence({ kind: 'same', kindName: 'Login' }));
+    ok(it === 'Stessa prima richiesta in mes-clone.' && en === 'Same first prompt in mes-clone.' && named === 'Same kind of task: Login.' && !/tipo di lavoro/.test(it) && !/kind of task/.test(en),
+      `frase del tipo: «${it}» / «${en}»; con un nome «${named}»`);
+  }
+  {
     const d = D.diff(A, clone(A));
     const out = i18n.withLang('it', () => D.describe(d, { kind: 'same', kindName: 'Rifattorizzazioni' }));
     ok(D.LAYERS.every(l => out.layers[l].lines.length === 0 && out.layers[l].changed === 0 && out.layers[l].status === 'same') && j(d.reading.changed) === '[]' && out.layers.harness.unmeasured === 0 && out.layers.harness.neither === 1,

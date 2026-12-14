@@ -758,12 +758,15 @@ function listOf(words) {
 const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const LAYER_IN = () => ({ prompt: tr('nel prompt'), context: tr('nel contesto'), harness: tr('nell\'harness'), loop: tr('nel loop') });
 // kindNames: { a, b } i nomi dei due tipi (tipi diversi); projects: { a, b, same } i nomi dei progetti e se è lo stesso
-function kindSentence({ kind = 'unknown', kindName = null, kindNames = null, projects = null } = {}) {
+// kindFirst: il progetto di un tipo "stessa prima richiesta" senza nome (la frase dice solo quello, senza ripetere
+// "stesso tipo di lavoro: stessa prima richiesta")
+function kindSentence({ kind = 'unknown', kindName = null, kindNames = null, projects = null, kindFirst = null } = {}) {
   if (kind === 'different') {
     return kindNames && kindNames.a && kindNames.b
       ? tr('Tipi di lavoro diversi ({a} · {b}): il confronto mescola il lavoro con il modo in cui è stato fatto.', { a: kindNames.a, b: kindNames.b })
       : tr('Tipi di lavoro diversi: il confronto mescola il lavoro con il modo in cui è stato fatto.');
   }
+  if (kind === 'same' && kindFirst) return tr('Stessa prima richiesta in {project}.', { project: kindFirst });
   if (kind === 'same') return kindName ? tr('Stesso tipo di lavoro: {name}.', { name: kindName }) : tr('Stesso tipo di lavoro.');
   if (projects && projects.same === false) {
     return tr('Due progetti diversi ({a}, {b}) e nessun tipo di lavoro in comune: il confronto mescola il compito con il modo in cui è stato fatto.', { a: projects.a || tr('progetto'), b: projects.b || tr('progetto') });

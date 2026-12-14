@@ -96,6 +96,7 @@ const guard = require('./guard');
 const historyQuery = require('./history-query');
 const search = require('./search');
 const { demoHistoryStore } = require('./demo-history');
+const { buildCompareDemo, SID_PREFIX: DEMO_CMP_PREFIX } = require('./compare/demo');
 const hooks = require('./hooks');
 const feedback = require('./feedback');
 const { FeedbackLog, MemoryFeedbackLog } = require('./feedbacklog');
@@ -374,27 +375,29 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   });
   // CONFRONTA due sessioni (2.21, K4): GET /api/compare?a=&b=&compute=0|1. Gli errori sono codici, mai l'ingresso;
   // in uscita solo quello che tengono le impronte (numeri, flag, nomi, etichette) e le parole di compare/diff.js
-  async function compareSessions(q) {
+  // w: il mondo della demo (compare/demo.js) per le sue sessioni; senza, lo storico vero
+  async function compareSessions(q, w = null) {
+    const H = w ? w.history : history, K = w ? w.kinds : kinds, fpOf = w ? sid => w.fingerprintOf(sid) : fingerprintOf;
     const ids = [q.get('a') || '', q.get('b') || ''];
     if (!ids.every(s => CMP_SID_RE.test(s))) return { status: 400, body: { ok: false, reason: 'session' } };
     if (ids[0] === ids[1]) return { status: 400, body: { ok: false, reason: 'same' } };
     if (ids.some(s => { const live = state.sessions.get(s); return live && live.demo; })) return { status: 409, body: { ok: false, reason: 'demo' } };
     const compute = q.get('compute') !== '0';
-    try { history.flush(); } catch {}
-    const got = await Promise.all(ids.map(s => fingerprintOf(s, { compute })));
+    try { H.flush(); } catch {}
+    const got = await Promise.all(ids.map(s => fpOf(s, { compute })));
     const missing = got.findIndex(g => g.status === 'missing' || g.status === 'invalid');
     if (compute && missing >= 0) return { status: 404, body: { ok: false, reason: 'missing', side: missing === 0 ? 'a' : 'b' } };
     const fresh = got.some(g => g.status === 'computed');
     const sides = ids.map((sid, i) => {
       const g = got[i], fp = g.fingerprint;
       let doc = null, projectName = null;
-      try { doc = history.store.collection('fingerprints').get(sid); } catch {}
+      try { doc = H.store.collection('fingerprints').get(sid); } catch {}
       // un'impronta non salvata (sessione che Platypus non conosce): l'istante e la chiave del progetto dal calcolo
       let t = (doc && Number(doc.t)) || (g.stored === false && Number(g.t)) || 0;
-      if (!t) { try { const d = history.store.collection('sessions').get(sid); t = (d && Number(d.t)) || 0; } catch {} }
-      try { const p = doc && doc.project ? history.store.collection('projects').get(doc.project) : null; if (p && typeof p.name === 'string') projectName = p.name; } catch {}
+      if (!t) { try { const d = H.store.collection('sessions').get(sid); t = (d && Number(d.t)) || 0; } catch {} }
+      try { const p = doc && doc.project ? H.store.collection('projects').get(doc.project) : null; if (p && typeof p.name === 'string') projectName = p.name; } catch {}
       let kind = { id: null, rev: 0, source: null };
-      try { const k = kinds.kindOf(sid, { fresh }); kind = { id: k.id || null, rev: k.rev || 0, source: k.source || null }; } catch {}
+      try { const k = K.kindOf(sid, { fresh }); kind = { id: k.id || null, rev: k.rev || 0, source: k.source || null }; } catch {}
       // stored false: calcolata in memoria, non nello storico (sessione che Platypus non conosce, CMP-COMPARE-1)
       return { sid, status: g.status, stored: g.stored !== false, t, project: projectName, projectKey: (doc && typeof doc.project === 'string' && doc.project) || (g.stored === false && typeof g.project === 'string' && g.project) || null, version: fp ? fp.version : null, source: (fp && fp.source) || null, skipped: (fp && fp.skipped) || null, old: !!(fp && fp.old), kind, fp };
     });
@@ -407,15 +410,17 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     else if (sides[0].version !== sides[1].version) why = 'version';
     const relation = compareDiff.kindRelation(sides[0].kind, sides[1].kind);
     // il nome di un tipo: quello dato da Max, o una descrizione (stessa prima richiesta nel progetto, o senza nome)
-    const nameOfKind = s => (s.kind.id ? kinds.nameOf(s.kind.id) || (s.kind.source === 'p9' ? tr('Stessa prima richiesta · {project}', { project: s.project || tr('progetto') }) : tr('Tipo senza nome · {tag}', { tag: s.kind.id.slice(0, 4) })) : null);
+    const nameOfKind = s => (s.kind.id ? K.nameOf(s.kind.id) || (s.kind.source === 'p9' ? tr('Stessa prima richiesta · {project}', { project: s.project || tr('progetto') }) : tr('Tipo senza nome · {tag}', { tag: s.kind.id.slice(0, 4) })) : null);
     const kindName = relation === 'same' ? nameOfKind(sides[0]) : null;
+    // un tipo "stessa prima richiesta" senza nome: la frase dice solo quello, con il progetto (K10)
+    const kindFirst = relation === 'same' && sides[0].kind.source === 'p9' && !K.nameOf(sides[0].kind.id) ? (sides[0].project || tr('progetto')) : null;
     const kindNames = relation === 'different' ? { a: nameOfKind(sides[0]), b: nameOfKind(sides[1]) } : null;
-    const canon = k => { try { return history.keys && typeof history.keys.canonical === 'function' ? history.keys.canonical(k) : k; } catch { return k; } };
+    const canon = k => { try { return H.keys && typeof H.keys.canonical === 'function' ? H.keys.canonical(k) : k; } catch { return k; } };
     const pk = sides.map(s => (s.projectKey ? canon(s.projectKey) : null));
     const projects = { a: sides[0].project, b: sides[1].project, same: pk[0] && pk[1] ? pk[0] === pk[1] : null };
     const body = { ok: true, a: null, b: null, relation, kindName, kindNames, projects, why, result: null };
     ['a', 'b'].forEach((k, i) => { const { fp, projectKey, ...rest } = sides[i]; body[k] = rest; });
-    if (!why) body.result = compareDiff.describe(compareDiff.diff(sides[0].fp, sides[1].fp), { kind: relation, kindName, kindNames, projects });
+    if (!why) body.result = compareDiff.describe(compareDiff.diff(sides[0].fp, sides[1].fp), { kind: relation, kindName, kindNames, projects, kindFirst });
     return { status: 200, body };
   }
   // il report di una sessione (2.20, P5): costruito a richiesta, dal transcript o dal registro; Cowork resta fuori
@@ -616,6 +621,17 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (!demoStore) demoStore = demoHistoryStore();
     return demoStore;
   }
+  // il confronto della demo (2.21, K10, compare/demo.js): sessioni, impronte, tipi, esperimenti e righe del report finti,
+  // in uno store in memoria tutto suo, creato alla prima domanda mentre la demo è accesa e buttato quando finisce. Con la
+  // demo accesa TIPI DI LAVORO, SCHEMI ed ESPERIMENTI mostrano i suoi (le modifiche restano in memoria e spariscono con
+  // lei); CONFRONTA e la carta d'identità vanno lì per le sue sessioni; l'archivio e i segni aggiungono le sue. Una Promise
+  let demoCmp = null;
+  function demoCompare() {
+    if (!demo.on) { demoCmp = null; return null; }
+    if (!demoCmp) demoCmp = buildCompareDemo().catch(e => { console.error('[platypus] demo del confronto non costruita (' + (e && e.constructor ? e.constructor.name : 'Error') + ')'); return null; });
+    return demoCmp;
+  }
+  const isDemoCmpSid = sid => demo.on && typeof sid === 'string' && sid.startsWith(DEMO_CMP_PREFIX);
   // su quale storico rispondere: quello vero, o quello della demo per un suo piano. null = progetto sconosciuto
   function historyScope(q) {
     if (!(q.sid || q.cwd || q.key)) return { store: history.store, projects: null, demo: false };
@@ -627,6 +643,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   }
   function dropDemoFeedback() {
     demoStore = null;
+    demoCmp = null;
     demoFeedbackLog.clear();
     for (const [id, p] of feedbackPending) if (p.log === demoFeedbackLog) feedbackPending.delete(id);
     feedbackSaid = feedbackSaid.filter(x => !String(x.sid).startsWith('demo-'));
@@ -1029,18 +1046,24 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       case '/api/kinds': {
         if (body.length > KINDS_BODY) return json(res, 413, { ok: false, reason: 'size' });
         try { history.flush(); } catch {}
-        const r = kinds.apply(j);
+        const dc = demoCompare(); // con la demo accesa, sui tipi della sua demo del confronto, in memoria (K10)
+        const w = dc ? await dc : null, K = w ? w.kinds : kinds;
+        if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sui tipi veri con la demo accesa
+        const r = K.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...kinds.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
+        return json(res, 200, { ...K.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
       }
       // gli ESPERIMENTI (2.21, K6): ogni ingresso si controlla in compare/experiments.js; gli errori sono codici, mai
       // l'ingresso; la risposta porta il listato nuovo
       case '/api/experiments': {
         if (body.length > EXPERIMENTS_BODY) return json(res, 413, { ok: false, reason: 'size' });
         try { history.flush(); } catch {}
-        const r = cmpExperiments.apply(j);
+        const dc = demoCompare(); // con la demo accesa, sugli esperimenti della sua demo del confronto, in memoria (K10)
+        const w = dc ? await dc : null, X = w ? w.experiments : cmpExperiments;
+        if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sugli esperimenti veri con la demo accesa
+        const r = X.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...cmpExperiments.listing(), result: { id: r.id } });
+        return json(res, 200, { ...X.listing(), result: { id: r.id } });
       }
       default:
         res.writeHead(404); return res.end();
@@ -1334,13 +1357,33 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         r.fear = fear.reportDay(ds || history.store, end.getTime() - 86400000, end.getTime());
         if (ds) r.fear.demo = true;
       } catch { r.trend = null; }
-      // le righe su schemi ed esperimenti (2.21, K8), con i nomi di adesso; mai con la demo accesa (non sono suoi)
-      try { r.lines = demoHistory() ? null : dailyLines.report(r.day, dailyNames()); } catch { r.lines = null; }
+      // le righe su schemi ed esperimenti (2.21, K8), con i nomi di adesso; con la demo accesa quelle della sua demo del
+      // confronto (K10), date dalla stessa regola rigiocando le sue sessioni, mai quelle vere
+      const dc = demoCompare();
+      if (dc) { dc.then(w => { try { r.lines = w ? w.daily.report(r.day, w.names()) : null; } catch { r.lines = null; } json(res, 200, r); }); return; }
+      try { r.lines = dailyLines.report(r.day, dailyNames()); } catch { r.lines = null; }
       return json(res, 200, r);
     }
     if (url.pathname === '/api/compare') {
-      // la carta d'identità di una sessione (K8); il segno per l'archivio, solo dalle impronte già nello storico
-      if (url.searchParams.has('signs')) { try { history.flush(); } catch {} cards.signs().then(b => json(res, 200, b), () => json(res, 500, { ok: false, reason: 'store' })); return; }
+      // la carta d'identità di una sessione (K8); il segno per l'archivio, solo dalle impronte già nello storico (con la
+      // demo accesa, anche quelli delle sessioni della sua demo del confronto, K10)
+      if (url.searchParams.has('signs')) {
+        try { history.flush(); } catch {}
+        const dc = demoCompare();
+        Promise.all([cards.signs(), dc ? dc.then(w => (w ? w.cards.signs() : null)) : null])
+          .then(([b, d]) => json(res, 200, d && d.ok ? { ...b, signs: { ...b.signs, ...d.signs } } : b), () => json(res, 500, { ok: false, reason: 'store' }));
+        return;
+      }
+      // una sessione della demo del confronto (K10): la carta e il confronto dal suo mondo
+      const demoSide = ['card', 'a', 'b'].some(k => isDemoCmpSid(url.searchParams.get(k)));
+      if (demoSide) {
+        demoCompare().then(w => {
+          if (!w) return json(res, 404, { ok: false, reason: 'missing' });
+          if (url.searchParams.has('card')) return w.cards.card(url.searchParams.get('card') || '', { compute: false }).then(r => json(res, r.status, r.body));
+          return compareSessions(url.searchParams, w).then(r => json(res, r.status, r.body));
+        }).catch(() => json(res, 500, { ok: false, reason: 'store' }));
+        return;
+      }
       if (url.searchParams.has('card')) {
         const sid = url.searchParams.get('card') || '';
         const live = state.sessions.get(sid);
@@ -1357,22 +1400,34 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       const v = comparePatterns.validate(url.searchParams);
       if (!v.ok) return json(res, 400, { ok: false, reason: v.reason });
       try { history.flush(); } catch {}
-      patterns.view(v.q).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+      const dc = demoCompare(); // con la demo accesa, gli SCHEMI della sua demo del confronto (K10)
+      (dc ? dc.then(w => (w ? w.patterns : patterns)) : Promise.resolve(patterns)).then(P => P.view(v.q)).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
     if (url.pathname === '/api/kinds') {
+      const dc = demoCompare(); // con la demo accesa, i tipi della sua demo del confronto (K10)
+      if (dc) { dc.then(w => json(res, 200, (w ? w.kinds : kinds).listing()), () => json(res, 500, { ok: false, reason: 'store' })); return; }
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
     }
-    // gli ESPERIMENTI (2.21, K6): senza id il listato (definizioni e corse), con id i risultati di uno
+    // gli ESPERIMENTI (2.21, K6): senza id il listato (definizioni e corse), con id i risultati di uno. Con la demo accesa,
+    // quelli della sua demo del confronto (K10)
     if (url.pathname === '/api/experiments') {
       try { history.flush(); } catch {}
       const id = url.searchParams.get('id');
-      if (id === null) { try { return json(res, 200, cmpExperiments.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); } }
-      cmpExperiments.results(id).then(r => (r.ok ? json(res, 200, r) : json(res, r.status || 400, { ok: false, reason: r.reason })), () => json(res, 500, { ok: false, reason: 'store' }));
+      const dc = demoCompare();
+      (dc ? dc.then(w => (w ? w.experiments : cmpExperiments)) : Promise.resolve(cmpExperiments)).then(X => {
+        if (id === null) return json(res, 200, X.listing());
+        return X.results(id).then(r => (r.ok ? json(res, 200, r) : json(res, r.status || 400, { ok: false, reason: r.reason })));
+      }).catch(() => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
     if (url.pathname === '/api/archive') {
-      try { return json(res, 200, listArchive({ base, liveIds: liveIds() })); } catch (e) { return json(res, 500, { error: e.message }); }
+      let list;
+      try { list = listArchive({ base, liveIds: liveIds() }); } catch (e) { return json(res, 500, { error: e.message }); }
+      // con la demo accesa, prima le sessioni della sua demo del confronto (K10), segnate demo: true
+      const dc = demoCompare();
+      if (dc) { dc.then(w => json(res, 200, w ? [...w.rows, ...list] : list), () => json(res, 200, list)); return; }
+      return json(res, 200, list);
     }
     // file statici
     let rel;

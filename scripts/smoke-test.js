@@ -199,6 +199,7 @@ process.on('exit', code => {
   await require('./unit-compare-patterns').run(ok); // 2.21 (K5): gli schemi di molte sessioni (p esatti, correzione su tutta la vista, simulazioni)
   await require('./unit-compare-experiments').run(ok); // 2.21 (K6): gli esperimenti (pulizia, risultati, corse consigliate, marcatore, riservatezza)
   await require('./unit-compare-office').run(ok); // 2.21 (K8): la riga del report, le corse previste, la carta d'identità e il segno, il Libro
+  await require('./unit-compare-demo').run(ok); // 2.21 (K10): la demo del confronto (lo schema del verificatore, i due esperimenti, sempre la stessa)
   await require('./unit-experiment-runner').run(ok); // 2.21 (K9): il runner degli esperimenti, con un claude finto (mai quello vero)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
@@ -858,6 +859,8 @@ process.on('exit', code => {
   const malformed = await get(port, '/%');
   const stillUp = await get(port, '/api/settings');
   ok(malformed.status === 400 && stillUp.status === 200, `URL malformato (GET /%) → ${malformed.status}, il server risponde ancora → ${stillUp.status}`);
+  // la demo del confronto (2.21, K10): con la demo accesa archivio, tipi, schemi, esperimenti, carta e report dalla sua demo
+  const cmpDemo = await require('./unit-compare-demo').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json') });
   // C3 · la demo finisce: il suo registro di feedback si svuota e i suoi messaggi non aspettano più un esito
   const p1Cwd = p1 && p1.cwd;
   // UI-BUG-5 (2.17): spenta la demo, la striscia in basso non tiene le sue righe; quelle delle sessioni vere restano
@@ -872,6 +875,7 @@ process.on('exit', code => {
   const drAfter = JSON.parse((await get(port, '/api/report')).body);
   ok(!core.demo.on && drAfter.trend && !drAfter.trend.demo && drAfter.trend.recent >= 1 && drAfter.trend.min === 5 && drAfter.trend.metrics.loops.verdict === 'not-enough',
     `demo spenta: il report torna allo storico vero (${drAfter.trend && drAfter.trend.recent} sessioni nelle ultime 4 settimane: dati insufficienti)`);
+  await require('./unit-compare-demo').afterStop(ok, { port, get, core }, cmpDemo); // e a demo spenta non resta niente
 
   // Cowork su un albero finto di Windows (docs/plans/cowork-structure.md): percorso noto, titolo e stato dai metadati
   console.log('Cowork (albero finto di Windows)');

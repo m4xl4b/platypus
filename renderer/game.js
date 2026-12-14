@@ -382,7 +382,7 @@ async function refreshArchive(force) {
 function dur(ms) { const m = Math.round(ms / 60000); return m < 60 ? tr('{m} min', { m }) : tr('{h} h {mm}', { h: Math.floor(m / 60), mm: p2(m % 60) }); }
 function renderArchive() {
   const list = Array.isArray(archiveData) ? archiveData : [];
-  const sig = JSON.stringify([list.map(x => [x.key, x.end, x.live, x.title, x.workflows]), harnessSign]);
+  const sig = JSON.stringify([list.map(x => [x.key, x.end, x.live, x.title, x.workflows, !!x.demo]), harnessSign]);
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
@@ -401,26 +401,31 @@ function renderArchive() {
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
-        `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
-        (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
-        `<button data-do="folder">${tr('CARTELLA')}</button>` +
-        (kind !== 'cowork' && x.id ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') +
+        // una sessione della demo del confronto (2.21, K10) non ha transcript: niente replay, cartella, report
+        // i bottoni in un div: la cella resta una cella di tabella e prende l'altezza della riga (con il segno sotto la
+        // data, a 560 px, una cella flex restava bassa e lasciava un buco scuro sotto i bottoni)
+        `<td class="acts"><div class="acts-in">${x.demo ? '' : `<button data-do="replay">${tr('REPLAY')}</button>`}` +
+        (kind !== 'cowork' && !x.live && !x.demo ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
+        (x.demo ? '' : `<button data-do="folder">${tr('CARTELLA')}</button>`) +
+        (kind !== 'cowork' && x.id && !x.demo ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') +
         (x.id && window.openCompare ? `<button data-do="compare" title="${esc(tr('La carta d\'identità della sessione e il confronto con un\'altra'))}">${tr('CONFRONTA')}</button>` : '') +
-        (kind !== 'cowork' && x.id && window.openExperiments ? `<button data-do="experiment" title="${esc(tr('Metti questa sessione come corsa di un esperimento'))}">${tr('ESPERIMENTO')}</button>` : '') + '</td></tr>';
+        (kind !== 'cowork' && x.id && window.openExperiments ? `<button data-do="experiment" title="${esc(tr('Metti questa sessione come corsa di un esperimento'))}">${tr('ESPERIMENTO')}</button>` : '') + '</div></td></tr>';
     }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
   { const kb = el.querySelector('.phead [data-do=kinds]'); if (kb) kb.onclick = () => openKinds(); }
   { const eb = el.querySelector('.phead [data-do=experiments]'); if (eb) eb.onclick = () => openExperiments(); }
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
-    row.querySelector('[data-do=replay]').onclick = async () => {
+    const rp = row.querySelector('[data-do=replay]');
+    if (rp) rp.onclick = async () => {
       toast(tr('Preparo il replay…'));
       const r = await api('/api/replay', { action: 'start', key, speed: 30 });
       if (r.ok) goTo('replay'); else toast(r.error || tr('Replay non disponibile'), false);
     };
     const rs = row.querySelector('[data-do=resume]');
     if (rs) rs.onclick = async () => { const r = await api('/api/resume', { key }); toast(r.ok ? tr('Apro un terminale con la sessione ripresa') : r.reason, r.ok); };
-    row.querySelector('[data-do=folder]').onclick = async () => { const r = await api('/api/open-folder', { key }); if (!r.ok) toast(r.reason, false); };
+    const fo = row.querySelector('[data-do=folder]');
+    if (fo) fo.onclick = async () => { const r = await api('/api/open-folder', { key }); if (!r.ok) toast(r.reason, false); };
     const sr = row.querySelector('[data-do=sreport]');
     if (sr) sr.onclick = () => window.openSessionReport && openSessionReport(row.dataset.sid);
     const cm = row.querySelector('[data-do=compare]');

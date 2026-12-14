@@ -276,6 +276,24 @@ async function run(ok) {
       `esperimenti: «${x1 && x1.text.slice(0, 140)}…»; un esito nullo si dice come uno positivo; "il minimo" se non era pianificato; un esperimento cancellato ha un'etichetta neutra`);
   }
 
+  console.log('ufficio: un esperimento controllato in parte non ha lettura nemmeno nella riga (CMP-STAT-39)');
+  {
+    const E5 = 'e5e5e5e5e5e5e5e5';
+    const thin = f => { for (const id of ['C1', 'C2', 'C3', 'C11']) f.context[id] = { value: null, label: null, reason: 'not-applicable' }; };
+    const defs = { [E5]: TX.def2({ id: E5, name: 'parziale' }) };
+    const runs = { [E5]: TX.runsOf({ pa: 0.5, pb: 0.5, mutA: thin, mutB: thin }) };
+    const fx = { defs, results: async (id, o) => (!o || o.recompute !== 0 ? { ok: false } : { ok: true, numbers: XP.numbersOf(XP.analyse(defs[id], runs[id])) }), map: () => ({ eff: new Map([['a00', { exp: E5, project: PJ }]]) }) };
+    const store = mkStore();
+    const clock = { now: T0 + 5 * DAY };
+    const dl = new DL.Daily({ history: fakeHistory(store), kinds: { kinds: () => [] }, patterns: {}, experiments: fx, secret: SECRET, clock: () => clock.now });
+    await dl.sweep({ force: true });
+    const doc = store.collection('daily_lines').get('e:' + E5);
+    const names = { experiment: id => (defs[id] ? { name: defs[id].name, variants: Object.fromEntries(defs[id].variants.map(v => [v.id, v.name])) } : null) };
+    const r = both(() => dl.report(DL.dayKey(clock.now), names));
+    ok(doc && doc.variants[0].state === 'partly' && /controllato in parte con B: nessun verdetto/.test(j(r.it)) && /partly checked with B: no verdict/.test(j(r.en)) && !/nessuna differenza chiara|no clear difference/i.test(j(r)),
+      `esperimenti: controllato in parte → «nessun verdetto», mai «nessuna differenza chiara» (${doc && doc.variants[0].state})`);
+  }
+
   console.log('ufficio: le corse previste e il verdetto (CMP-STAT-34)');
   {
     const r20 = XP.analyse(TX.def2({ planned: 20 }), TX.runsOf());
@@ -531,6 +549,16 @@ async function run(ok) {
     ok(/td\.when[\s\S]{0,400}harnessSign|harnessSign[\s\S]{0,400}when/.test(game) && /signs=1/.test(game), 'archivio: il segno HARNESS CAMBIATO sotto la data, dalle impronte già nello storico');
     ok(/@media \(max-width: 600px\)[^{]*\{[^}]*#archive td\.acts[^}]*flex-wrap: wrap/.test(css.replace(/\r/g, '')) || /#archive \.acts \{[^}]*flex-wrap: wrap/.test(css), 'archivio a 560 px: le azioni vanno a capo, nessuna fuori dalla vista (CMP-UX-16)');
     ok(/data\.lines/.test(rep) && /leadLines\(data\.lines\)/.test(rep), 'report: le righe su schemi ed esperimenti, anche nel testo da copiare');
+    {
+      // K10: la cella delle azioni resta una cella di tabella, alta quanto la riga: con display flex sulla td, a 560 px una
+      // riga con il segno sotto la data lasciava un buco scuro sotto i bottoni. Il flex sta nel div dentro la cella
+      const flat = css.replace(/\r/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({ sel: m[1].trim(), body: m[2] }));
+      const onCell = rules.filter(r => r.sel.split(',').some(x => /^#archive (td)?\.acts$/.test(x.trim())) && /display\s*:\s*(inline-)?(flex|grid|block)/.test(r.body));
+      const inner = rules.some(r => r.sel.split(',').some(x => x.trim() === '#archive td.acts .acts-in') && /display\s*:\s*flex/.test(r.body));
+      ok(onCell.length === 0 && inner && /<td class="acts"><div class="acts-in">/.test(game) && /<\/div><\/td><\/tr>/.test(game),
+        `archivio: la cella delle azioni non è flex (resta alta quanto la riga, niente buco a 560 px); il flex nel div .acts-in${onCell.length ? ' — ' + onCell.map(r => r.sel).join(' | ') : ''}`);
+    }
     ok(/\{ card: sid/.test(cmp) && /CONFRONTA CON LA PRECEDENTE/.test(cmp), 'CONFRONTA: la carta d\'identità in cima e il confronto con la precedente');
     ok(/noted/.test(pat), 'SCHEMI: «notata nel report del …»');
   }

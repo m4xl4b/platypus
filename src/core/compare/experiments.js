@@ -483,14 +483,15 @@ function plannedOf(def, res) {
 //   unclean (anche la versione di Claude Code, o il livello dichiarato senza cambi) → blocked → few (l'esito principale
 //   sotto MIN_N da una parte) → running (k di N previste: nessuna parola di verdetto) → supports → confirm → none
 function badgeOf(c, planned, primaryId) {
-  if (c.ready && (!c.clean || c.nothing)) return { state: 'unclean' };
+  // CMP-STAT-39 R1: non pulito (anche controllato in parte o niente da confrontare) o a blocchi: solo quella parola
+  if (c.ready && (!c.clean || c.nothing || c.partlyChecked)) return { state: 'unclean' };
   if (c.ready && c.blocked) return { state: 'blocked' };
   const p = c.rows.find(r => r.outcome === primaryId);
   if (!c.ready || !p || p.tier === 'few') return { state: 'few' };
   const k = Math.min(p.nC, p.nV);
   if (!planned || k < planned.n) return { state: 'running', k, n: planned ? planned.n : null };
   if (p.tier === 'supports') return { state: 'supports' };
-  if (p.tier === 'confirm' || p.tier === 'sofar') return { state: 'confirm' };
+  if (p.tier === 'confirm' || p.tier === 'sofar' || p.tier === 'chance') return { state: 'confirm' };
   return { state: 'none' };
 }
 
@@ -632,7 +633,10 @@ function analyse(def, runs, { history = {} } = {}) {
     for (const r of c.rows) {
       if (!r.cell) { r.tier = 'few'; continue; }
       const excludes0 = r.cell.lo > 0 || r.cell.hi < 0;
-      if (!r.pass || !excludes0) { r.tier = 'none'; continue; }
+      // CMP-STAT-39 R3: "nessuna differenza chiara" solo se l'intervallo comprende lo 0; se lo esclude ma non passa la
+      // correzione per i confronti (Holm sul principale, BH sui secondari) è "può uscire per caso: da confermare"
+      if (!excludes0) { r.tier = 'none'; continue; }
+      if (!r.pass) { r.tier = 'chance'; continue; }
       if (!(r.primary && c.ready && c.clean && !c.partlyChecked && !c.nothing && !c.blocked)) { r.tier = 'confirm'; continue; }
       r.tier = res.planned && Math.min(r.nC, r.nV) >= res.planned.n ? 'supports' : 'sofar';
     }
@@ -643,6 +647,12 @@ function analyse(def, runs, { history = {} } = {}) {
       if (res.planned && Math.min(r.nC, r.nV) >= res.planned.n) continue;
       r.sofarDiff = r.tier === 'sofar' || r.tier === 'confirm';
       r.tier = 'sofar';
+    }
+    // CMP-STAT-39 R2: un confronto non pulito (anche controllato in parte o niente da confrontare) o con le corse a
+    // blocchi non ha nessuna lettura, né positiva né nulla: le righe tengono valori, intervallo e n, senza gradino
+    if (c.ready && (!c.clean || c.partlyChecked || c.nothing || c.blocked)) {
+      c.unreadable = !c.clean || c.partlyChecked || c.nothing ? 'unclean' : 'blocked';
+      for (const r of c.rows) if (r.cell) { r.tier = 'unreadable'; delete r.sofarDiff; }
     }
     const p = c.rows.find(r => r.primary);
     c.verdict = p && p.tier === 'supports' ? 'supports' : null;
@@ -883,6 +893,10 @@ function describe(res, def) {
             ? (pl ? trn('Il verdetto aspetta {n} corsa per variante.', 'Il verdetto aspetta {n} corse per variante.', pl.n, { n: pl.n }) : tr('Il verdetto aspetta che ogni variante abbia le corse previste.'))
             : (pl ? trn('Una differenza finora; il verdetto aspetta {n} corsa per variante.', 'Una differenza finora; il verdetto aspetta {n} corse per variante.', pl.n, { n: pl.n })
               : tr('Una differenza finora; il verdetto aspetta che ogni variante abbia le corse previste.'));
+        } else if (r.tier === 'unreadable') {
+          row.text = c.unreadable === 'blocked' ? tr('Non leggibile: corse a blocchi (vedi sopra).') : tr('Non leggibile: il confronto non è pulito (vedi sopra).');
+        } else if (r.tier === 'chance') {
+          row.text = tr('Tra {k} confronti una differenza così può uscire per caso: da confermare con un esperimento nuovo.', { k: r.primary ? res.family.primary : res.family.secondary });
         } else if (r.tier === 'confirm') {
           row.text = r.primary ? tr('Una differenza, da confermare con un esperimento nuovo: le condizioni per dire di più non ci sono tutte.') : tr('Una differenza, da confermare con un esperimento nuovo (un esito secondario).');
         } else row.text = tr('Nessuna differenza chiara.');

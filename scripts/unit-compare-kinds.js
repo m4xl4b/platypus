@@ -186,6 +186,29 @@ async function run(ok) {
       'nomi: niente caratteri di controllo o di direzione, al massimo 60; dalle opzioni solo id validi e nomi non vuoti');
   }
 
+  console.log('tipi di lavoro: il tempo a 5000 impronte (K10, CMP-DEMO-6)');
+  {
+    // 5000 sessioni in 10 progetti, 300 prime richieste diverse, in memoria e in SQLite (il motore vero): la vista dei
+    // tipi (quella di GET /api/kinds, sincrona) entro ~300 ms, poi il tipo di molte sessioni di fila dalla cache
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-k10-kinds-'));
+    try {
+      for (const backend of ['memory', 'sqlite']) {
+        const store = declareCollections(openStore({ backend, dir: path.join(dir, backend), guard: 'reject', requireFields: true }));
+        const projs = Array.from({ length: 10 }, (_, i) => i.toString(16).repeat(16));
+        store.transaction(() => { for (let i = 0; i < 5000; i++) store.collection('fingerprints').put(fp('t' + i, projs[i % 10], ('000000000000000' + (i % 300).toString(16)).slice(-16), T0 + i * 60000)); });
+        const k = new KM.Kinds({ history: fakeHistory(store), secret: SECRET });
+        const t0 = Date.now();
+        const l = k.listing();
+        const first = Date.now() - t0;
+        const t1 = Date.now();
+        for (let i = 0; i < 500; i++) k.kindOf('t' + i * 7);
+        const many = Date.now() - t1;
+        try { store.close(); } catch {}
+        ok(l.kinds.length === 300 && first < 300 && many < 100, `tempo (${backend}): 5000 impronte, ${l.kinds.length} tipi; la vista ${first} ms (< 300), poi 500 tipi di sessione dalla cache ${many} ms (< 100)`);
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+
   console.log('tipi di lavoro: dimentica e conservazione');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-k3-'));
   try {

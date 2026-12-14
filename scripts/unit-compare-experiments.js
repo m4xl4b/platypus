@@ -171,8 +171,13 @@ async function run(ok) {
     const cu = XP.numbersOf(ru).comparisons[0];
     const wu = both(() => XP.describe(ru, def2()));
     const st = wu.en.comparisons[0].status.find(s => s.kind === 'unclean');
-    ok(!cu.clean && j(cu.notClean) === j(['context']) && cu.verdict === null && cu.rows[0].tier === 'confirm' && st && /B also differs in the context \(from A to B\): .*CLAUDE\.md/.test(st.text) && wu.en.comparisons[0].rows[0].unclean,
-      `pulizia: un cambio in un altro livello → non pulito, con la parte e i due lati; la differenza resta "da confermare" (${st ? st.text.slice(0, 120) : '—'})`);
+    // CMP-STAT-39 R1, R2: nessuna lettura, né positiva né nulla; valori, intervallo e n restano
+    const ruRows = wu.en.comparisons[0].rows.filter(r => r.values), ruRowsIt = wu.it.comparisons[0].rows.filter(r => r.values);
+    ok(!cu.clean && j(cu.notClean) === j(['context']) && cu.verdict === null && cu.rows.every(r => r.tier === 'unreadable' || r.tier === 'few') && st && /B also differs in the context \(from A to B\): .*CLAUDE\.md/.test(st.text) && wu.en.comparisons[0].rows[0].unclean &&
+      wu.en.comparisons[0].badge.state === 'unclean' && wu.en.comparisons[0].badge.text === 'NOT CLEAN' &&
+      ruRows.length >= 5 && ruRows.every(r => r.text === 'Not readable: the comparison is not clean (see above).' && r.diff && r.n) && ruRowsIt.every(r => r.text === 'Non leggibile: il confronto non è pulito (vedi sopra).') &&
+      !/no clear difference|supports a difference|to be confirmed/i.test(j(ruRows.map(r => r.text))),
+      `pulizia: un cambio in un altro livello → non pulito, con la parte e i due lati; solo NOT CLEAN e ogni riga «non leggibile» con valori, intervallo e n (CMP-STAT-39; ${st ? st.text.slice(0, 80) : '—'})`);
     // niente da confrontare: B dichiara l'harness ma non lo cambia
     const rn = XP.analyse(def2(), runsOf({ mutB: f => { f.harness.H3.value = U.base().harness.H3.value; } }));
     const cn = XP.numbersOf(rn).comparisons[0];
@@ -193,8 +198,9 @@ async function run(ok) {
     const rp = XP.analyse(def2(), runsOf({ mutA: thin, mutB: thin }));
     const cp = XP.numbersOf(rp).comparisons[0];
     const wp = both(() => XP.describe(rp, def2()));
-    ok(cp.partly && cp.clean && cp.verdict === null && cp.rows[0].tier === 'confirm' && wp.en.comparisons[0].status.some(s => s.kind === 'partly' && /Could not check the context \(0 of 3 setup features compared\)/.test(s.text)),
-      'pulizia: un livello senza dati → "controllato in parte" (0 di 3), niente frase dell\'esperimento');
+    ok(cp.partly && cp.clean && cp.verdict === null && cp.rows[0].tier === 'unreadable' && wp.en.comparisons[0].status.some(s => s.kind === 'partly' && /Could not check the context \(0 of 3 setup features compared\)/.test(s.text)) &&
+      wp.en.comparisons[0].badge.state === 'unclean' && wp.en.comparisons[0].rows.filter(r => r.values).every(r => /^Not readable: the comparison is not clean/.test(r.text)),
+      'pulizia: un livello senza dati → "controllato in parte" (0 di 3): niente frase dell\'esperimento, nessuna lettura (NOT CLEAN, CMP-STAT-39)');
     // le opzioni lette dopo il tempo: H5 stimato nelle corse del controllo
     const lateA = f => { f.harness.H5.label = 'estimated'; f.harness.H5.value.agents = ['verifier', 'altro']; };
     const rl = XP.analyse(def2(), runsOf({ mutA: (f, i) => { if (i < 4) lateA(f); } }));
@@ -233,7 +239,8 @@ async function run(ok) {
     for (let i = 0; i < 12; i++) runs3.push({ sid: 'c' + i, variant: IDC, state: 'ok', t: t += HOUR, fp: fresh(f => { f.prompt.P9.value = 'aaaaaaaaaaaaaaa7'; f.outcomes.O2.value = i < 4 ? 'yes' : 'no'; }) });
     const r3 = XP.analyse(def3, runs3);
     const n3 = XP.numbersOf(r3);
-    ok(n3.family.primary === 2 && n3.family.secondary === 14 && n3.comparisons[0].rows[0].pass && !n3.comparisons[1].rows[0].pass && n3.comparisons[1].rows[0].tier === 'none',
+    const c1r = r3.comparisons[1].rows[0];
+    ok(n3.family.primary === 2 && n3.family.secondary === 14 && n3.comparisons[0].rows[0].pass && !c1r.pass && c1r.tier === (r3.comparisons[1].blocked || !r3.comparisons[1].clean ? 'unreadable' : (c1r.cell.lo > 0 || c1r.cell.hi < 0) ? 'chance' : 'none'),
       `molti confronti: il principale con Holm sui ${n3.family.primary} confronti con il controllo, i secondari con BH su ${n3.family.secondary} righe`);
     // Holm vero: B 3/12 contro 9/12 (p 0,039) passa da solo al 5%, non con due confronti (serve p ≤ 0,025)
     const o2 = (ka, kb) => runsOf({ mutA: (f, i) => { f.outcomes.O2.value = i < ka ? 'yes' : 'no'; }, mutB: (f, i) => { f.outcomes.O2.value = i < kb ? 'yes' : 'no'; } });
@@ -243,15 +250,22 @@ async function run(ok) {
     for (let i = 0; i < 12; i++) hRuns.push({ sid: 'c' + i, variant: IDC, state: 'ok', t: th += HOUR, fp: fresh(f => { f.prompt.P9.value = 'aaaaaaaaaaaaaaa7'; f.outcomes.O2.value = i < 3 ? 'yes' : 'no'; }) });
     const hr = XP.analyse(def3, hRuns);
     const hb = hr.comparisons[0].rows[0];
-    ok(solo.tier === 'supports' && hb.cell.p > 0.025 && hb.cell.p <= 0.05 && hb.cell.lo > 0 && !hb.pass && hb.tier === 'none' && hr.comparisons[0].verdict === null,
-      `Holm: p ${hb.cell.p.toFixed(4)} con due confronti con il controllo non passa (al 5% semplice passerebbe, e con un confronto solo passa)`);
+    // CMP-STAT-39 R3: l'intervallo esclude lo 0 ma Holm non passa → "può uscire per caso: da confermare", mai "nessuna differenza chiara"
+    const hw = both(() => XP.describe(hr, def3)), hrow = hw.en.comparisons[0].rows[0], hrowIt = hw.it.comparisons[0].rows[0];
+    ok(solo.tier === 'supports' && hb.cell.p > 0.025 && hb.cell.p <= 0.05 && hb.cell.lo > 0 && !hb.pass && hb.tier === 'chance' && hr.comparisons[0].verdict === null &&
+      hrow.text === 'Among 2 comparisons a difference like this can appear by chance: to be confirmed with a new experiment.' && hrowIt.text === 'Tra 2 confronti una differenza così può uscire per caso: da confermare con un esperimento nuovo.' &&
+      hw.en.comparisons[0].badge.state === 'confirm',
+      `Holm: p ${hb.cell.p.toFixed(4)} con due confronti con il controllo non passa (al 5% semplice passerebbe): «può uscire per caso, da confermare» (CMP-STAT-39 R3)`);
     // BH sui secondari: O6 0/12 contro 5/12 (p 0,037) passa al 5% semplice, non con BH su 7 righe (serve p ≤ 0,014);
     // O6 0/12 contro 7/12 passa BH ma resta "da confermare": un esito secondario non dà mai la frase dell'esperimento
     const o6 = kb => XP.analyse(def2(), runsOf({ mutA: f => { f.outcomes.O6.value = { loops: 0, stuck: 0, flaky: 0 }; }, mutB: (f, i) => { f.outcomes.O6.value = { loops: i < kb ? 1 : 0, stuck: 0, flaky: 0 }; } }));
     const b5 = o6(5), b7 = o6(7);
     const s5 = b5.comparisons[0].rows.find(r => r.outcome === 'O6'), s7 = b7.comparisons[0].rows.find(r => r.outcome === 'O6');
     const w7 = both(() => XP.describe(b7, def2()));
-    ok(b5.family.secondary === 7 && s5.cell.p <= 0.05 && s5.cell.p > 0.1 / 7 && s5.cell.lo > 0 && !s5.pass && s5.tier === 'none' &&
+    const w5 = both(() => XP.describe(b5, def2())), t5 = w5.en.comparisons[0].rows.find(r => r.outcome === 'O6').text;
+    // R3: "nessuna differenza chiara" solo quando l'intervallo comprende lo 0
+    const noneOk = w5.en.comparisons[0].rows.every((r, i) => { const c = b5.comparisons[0].rows.find(x => x.outcome === r.outcome); return !c || !c.cell || r.text !== 'No clear difference.' || !(c.cell.lo > 0 || c.cell.hi < 0); });
+    ok(b5.family.secondary === 7 && s5.cell.p <= 0.05 && s5.cell.p > 0.1 / 7 && s5.cell.lo > 0 && !s5.pass && s5.tier === 'chance' && t5 === 'Among 7 comparisons a difference like this can appear by chance: to be confirmed with a new experiment.' && noneOk &&
       s7.pass && s7.tier === 'confirm' && b7.comparisons[0].verdict === 'supports' && b7.comparisons[0].rows.filter(r => r.tier === 'supports').length === 1 &&
       /secondary outcome/.test(w7.en.comparisons[0].rows.find(r => r.outcome === 'O6').text),
       `BH: un secondario con p ${s5.cell.p.toFixed(4)} non passa (BH su 7 righe); uno che passa (p ${s7.cell.p.toFixed(4)}) resta "da confermare", mai "sostiene"`);
@@ -300,7 +314,8 @@ async function run(ok) {
     const cb = XP.numbersOf(blocks).comparisons[0];
     const wb = both(() => XP.describe(blocks, def2()));
     const alt = XP.numbersOf(XP.analyse(def2(), runsOf())).comparisons[0];
-    ok(cb.U === 1 && cb.blocked && cb.verdict === null && cb.rows[0].tier === 'confirm' && wb.en.comparisons[0].status.some(s => s.kind === 'blocked' && /^Runs in blocks: almost all runs of A came before those of B\./.test(s.text)) && near(alt.U, 0.542, 0.001) && !alt.blocked && XP.orderIndex([1, 2], [1, 2]) === 0.5,
+    ok(cb.U === 1 && cb.blocked && cb.verdict === null && cb.rows[0].tier === 'unreadable' && wb.en.comparisons[0].badge.text === 'RUNS IN BLOCKS' &&
+      wb.en.comparisons[0].rows.filter(r => r.values).every(r => r.text === 'Not readable: runs in blocks (see above).') && wb.it.comparisons[0].rows.filter(r => r.values).every(r => r.text === 'Non leggibile: corse a blocchi (vedi sopra).') && wb.en.comparisons[0].status.some(s => s.kind === 'blocked' && /^Runs in blocks: almost all runs of A came before those of B\./.test(s.text)) && near(alt.U, 0.542, 0.001) && !alt.blocked && XP.orderIndex([1, 2], [1, 2]) === 0.5,
       `ordine: U = 1 (tutto A prima di B) → corse a blocchi, niente frase dell'esperimento; alternate U = ${alt.U.toFixed(3)}`);
     // U = 0,847 (A×10, B×11, A, A, B): sopra 0,8 → a blocchi; una corsa per lato (U = 1) → nessun avviso, servono 2 per lato
     const r85 = runsOf(), as = r85.filter(r => r.variant === IDA), bs = r85.filter(r => r.variant === IDB);
