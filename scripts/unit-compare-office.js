@@ -591,7 +591,10 @@ async function apiTests(ok, { port, get, core }) {
   const LIVE = 'k8-live-0001';
   const asked = [];
   const orig = core.fingerprints.fingerprintOf;
-  core.state.sessions.set(LIVE, { id: LIVE, cwd: 'C:\\k8\\live', ended: false, demo: false, agents: new Map(), start: Date.now() });
+  // la sessione si fa come la fa il motore (ensureSession, l'unico che mette sessioni nello stato): un oggetto a mano senza
+  // subs faceva cadere il tick di 1 s se passava mentre la richiesta qui sotto aspettava (CMP-OFFICE-7); il tick qui lo prova
+  core.state.ensureSession(LIVE, 'C:\\k8\\live');
+  core.state.tick();
   core.fingerprints.fingerprintOf = async (sid, o) => { asked.push([sid, o && o.store]); return { status: 'computed', stored: false, t: Date.now(), project: K, fingerprint: TX.fresh() }; };
   let cl = null;
   try { cl = JSON.parse((await get(port, '/api/compare?card=' + LIVE)).body); } finally { core.fingerprints.fingerprintOf = orig; core.state.sessions.delete(LIVE); }
