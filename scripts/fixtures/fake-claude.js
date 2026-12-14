@@ -67,7 +67,11 @@ function main(text) {
     remotes: (spawnSync('git', ['remote'], { cwd, encoding: 'utf8' }).stdout || '').trim(),
     gitconfig: process.env.GIT_CONFIG_GLOBAL ? rd(process.env.GIT_CONFIG_GLOBAL) : null, // la config git che il runner gli dà
   };
-  const save = () => fs.writeFileSync(path.join(recDir, 'rec-' + Date.now() + '-' + process.pid + '.json'), JSON.stringify(rec));
+  // un file solo per processo, scritto subito e riscritto a ogni save: su POSIX la scrittura su una pipe è sincrona, e il
+  // runner può chiudere il gruppo prima che il finto arrivi al save dopo le risposte (CMP-RUNNER-4)
+  const recFile = path.join(recDir, 'rec-' + Date.now() + '-' + process.pid + '.json');
+  const save = () => fs.writeFileSync(recFile, JSON.stringify(rec));
+  save();
   if (order['no-init-times']) {
     const cf = path.join(recDir, 'no-init-count');
     const n = Number(rd(cf) || 0) + 1;
@@ -95,8 +99,8 @@ function main(text) {
   }
   const usage = n => ({ input_tokens: n, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
   const answer = (i, n = 10) => emit({ type: 'assistant', message: { id: 'msg_' + i, model: 'claude-opus-4-8', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: usage(n) }, parent_tool_use_id: null, session_id: sid });
-  if (order.overspend) { answer('big', 100000000); rec.hung = true; save(); forever(); return; }
-  if (order['many-turns']) { for (let i = 0; i < Number(order['many-turns']); i++) answer(i); rec.hung = true; save(); forever(); return; }
+  if (order.overspend) { rec.hung = true; save(); answer('big', 100000000); forever(); return; } // il segno prima delle risposte (CMP-RUNNER-4)
+  if (order['many-turns']) { rec.hung = true; save(); for (let i = 0; i < Number(order['many-turns']); i++) answer(i); forever(); return; }
   if (order.grandchild) {
     // su Windows staccato dal job object di libuv (che lo chiuderebbe con il padre da solo): così solo la chiusura dell'albero
     // per padre (taskkill /T) lo raggiunge; su POSIX nello stesso gruppo del padre

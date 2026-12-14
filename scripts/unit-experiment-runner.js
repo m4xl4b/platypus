@@ -308,7 +308,10 @@ async function run(ok) {
       'corse (CMP-RUN-10): argomenti senza bypass, con setting-sources project, strict MCP, max-turns, max-budget-usd e le impostazioni del runner; lanciato senza shell, con Node e il cli.js, mai cmd.exe');
     ok(recs.every(r => r.stdin.split('\n')[0] === R.markerLine('cinque', /\/ ([A-E])\]/.exec(r.stdin)[1])) && byV.E.stdin.includes('Altro compito') && byV.A.stdin.includes('cruscotto') && !byV.E.stdin.includes('cruscotto'),
       'corse: il marcatore [platypus-exp: slug / variante] è la prima riga del prompt, che arriva da stdin; la variante del prompt ha il suo compito');
-    const envBad = recs.flatMap(r => Object.keys(r.env).filter(k => !allowedEnv.has(WIN ? k.toUpperCase() : k) && !/^LC_/.test(k)));
+    // le variabili che il sistema operativo mette da sé in ogni processo, che il runner non può togliere (CMP-RUNNER-5):
+    // macOS aggiunge __CF_USER_TEXT_ENCODING (l'utente e la codifica del testo, numeri)
+    const osAdded = new Set(process.platform === 'darwin' ? ['__CF_USER_TEXT_ENCODING'] : []);
+    const envBad = recs.flatMap(r => Object.keys(r.env).filter(k => !allowedEnv.has(WIN ? k.toUpperCase() : k) && !/^LC_/.test(k) && !osAdded.has(k)));
     ok(!envBad.length && recs.every(r => r.env.DISABLE_AUTOUPDATER === '1' && r.env.GIT_TERMINAL_PROMPT === '0' && r.env.NoDefaultCurrentDirectoryInExePath === '1' && r.env.GIT_CONFIG_NOSYSTEM === '1' &&
       r.env.GIT_CONFIG_GLOBAL.startsWith(realBase) && r.gitconfig && r.gitconfig.includes('[credential]\n\thelper =\n') && !/helper = \S/.test(r.gitconfig) && r.env.ANTHROPIC_API_KEY && !r.env.NODE_OPTIONS && !r.env.GITHUB_TOKEN && !r.env.PLATYPUS_PORT),
       'corse (CMP-RUN-5): l\'ambiente del figlio è la lista, più DISABLE_AUTOUPDATER, GIT_TERMINAL_PROMPT=0, NoDefaultCurrentDirectoryInExePath e una config git senza credenziali' + (envBad.length ? ' — in più: ' + [...new Set(envBad)].join(', ') : ''));
@@ -353,14 +356,14 @@ async function run(ok) {
       return { ...r, file, runs, rec, ms: Date.now() - t0, stop: logOf(w, slug).filter(l => l.kind === 'stop').pop() };
     };
     const over = await capRun('tetto-corsa', 'fake:overspend\n', {});
-    ok(over.runs.length === 1 && over.runs[0].stop === 'run-cap' && over.runs[0].counted && over.runs[0].cost === null && over.runs[0].charged >= 1 && over.rec.hung && over.ms < 20000 && !alive(over.rec.pid) && over.stop.reason === 'total-cap',
+    ok(over.runs.length === 1 && over.runs[0].stop === 'run-cap' && over.runs[0].counted && over.runs[0].cost === null && over.runs[0].charged >= 1 && over.rec && over.rec.hung && over.ms < 20000 && !alive(over.rec.pid) && over.stop.reason === 'total-cap',
       `tetti: la stima dallo stream passa il tetto per corsa → la corsa si chiude (${over.ms} ms), conta, e senza result vale almeno il tetto (${over.runs[0] && over.runs[0].charged})`);
     const exact = await capRun('turni-giusti', 'fake:turns=5\nfake:cost=0.5\n', { maxTurns: 5 });
     ok(exact.runs.length === 1 && exact.runs[0].stop === 'done' && exact.runs[0].turns === 5, 'tetti: esattamente maxTurns risposte non chiudono la corsa (si chiude solo oltre)');
     const turns = await capRun('tetto-turni', 'fake:many-turns=8\n', { maxTurns: 5 });
-    ok(turns.runs.length === 1 && turns.runs[0].stop === 'turns' && turns.runs[0].counted && turns.runs[0].charged >= 1 && !alive(turns.rec.pid), 'tetti: più turni di maxTurns → la corsa si chiude, conta, vale almeno il tetto');
+    ok(turns.runs.length === 1 && turns.runs[0].stop === 'turns' && turns.runs[0].counted && turns.runs[0].charged >= 1 && turns.rec && !alive(turns.rec.pid), 'tetti: più turni di maxTurns → la corsa si chiude, conta, vale almeno il tetto');
     const slow = await capRun('tetto-tempo', 'fake:hang\n', { timeoutMin: 0.03 });
-    ok(slow.runs.length === 1 && slow.runs[0].stop === 'timeout' && slow.runs[0].counted && slow.runs[0].charged === 1 && slow.ms < 20000 && !alive(slow.rec.pid), `tetti: appeso oltre timeoutMin → chiuso (${slow.ms} ms), conta, vale il tetto per corsa`);
+    ok(slow.runs.length === 1 && slow.runs[0].stop === 'timeout' && slow.runs[0].counted && slow.runs[0].charged === 1 && slow.ms < 20000 && slow.rec && !alive(slow.rec.pid), `tetti: appeso oltre timeoutMin → chiuso (${slow.ms} ms), conta, vale il tetto per corsa`);
     const big = await capRun('tetto-result', 'fake:cost=1.5\n', {});
     ok(big.runs.length === 1 && big.runs[0].stop === 'run-cap' && big.runs[0].cost === 1.5 && big.runs[0].charged === 1.5 && big.code === 3, 'tetti: un result oltre il tetto per corsa si registra come run-cap e conta il costo vero');
     const tot = await capRun('tetto-totale', 'fake:cost=1\n', { totalUSD: 2.5 });
