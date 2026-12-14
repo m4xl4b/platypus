@@ -328,7 +328,7 @@ What a person types (the names of kinds, experiments and variants, the task) sta
 
 - With `Bash`, with unscoped file tools (`Read`, `Edit`, `Write` without a path) or with any MCP server, the agent acts as Max: it can read and change his other folders, read credentials and use the network. Native Windows has no Claude Code sandbox; the deny rules only reduce accidents.
 - Caps are checked between API calls: a run can overshoot by the calls already in flight. The real stop is the account's limit.
-- Processes that leave the tree for good (`setsid` or `nohup` on POSIX, `start` through a process that already exited before the next 5-second sweep on Windows, scheduled tasks, services) can survive without the runner noticing (a shell `&` whose helper exits at once, too); a process that the sweep finds and cannot close stops the experiment.
+- Processes that leave the tree for good (`setsid` or `nohup` on POSIX, `start` through a process that exited before a sweep found it alive on Windows: the first sweep starts with the run, then one every 5 seconds, and each costs a PowerShell start, under a second on a desktop and a few seconds on a busy machine, scheduled tasks, services) can survive without the runner noticing (a shell `&` whose helper exits at once, too); a process that the sweep finds and cannot close stops the experiment.
 - The clone is isolated from the source repository but not anonymous: its reflog (`.git/logs`) names the source path, and the agent can read it.
 - A hostile repository's `CLAUDE.md`, code and test scripts steer and run inside the agent: that is the experiment, and it is not isolated.
 - Managed (enterprise) settings still apply, and the account's usage limits are shared with Max's own work.

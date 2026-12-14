@@ -114,12 +114,14 @@ function main(text) {
     rec.grandchild = g.pid;
   }
   if (order.relay) {
-    const code = "const { spawn } = require('child_process'); const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform === 'win32' }); g.unref(); process.stdout.write(String(g.pid)); setTimeout(() => process.exit(0), 1500);";
+    // quanto vive l'intermedio (ms): la prova lo misura in raccolte del runner su quella macchina (CMP-RUNNER-6)
+    const life = Math.max(500, Math.min(120000, Number(order.relay) || 1500));
+    const code = "const { spawn } = require('child_process'); const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform === 'win32' }); g.unref(); process.stdout.write(String(g.pid)); setTimeout(() => process.exit(0), " + life + ");";
     const mid = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'ignore'], detached: process.platform === 'win32' });
     let out = '';
     mid.stdout.on('data', d => { out += d; });
     mid.on('exit', () => { rec.grandchild = Number(out) || null; rec.midExited = true; });
-    setTimeout(() => finish(order, rec, sid, save), 3000);
+    setTimeout(() => finish(order, rec, sid, save), life + 1500);
     return;
   }
   if (order['hang-once']) {

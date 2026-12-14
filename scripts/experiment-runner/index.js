@@ -204,10 +204,14 @@ async function runOnce(ctx, slot, attempt) {
     const timer = setTimeout(() => kill('timeout'), plan.caps.timeoutMin * 60000);
     // Windows: mentre claude gira, ogni POLL_MS si annotano i suoi discendenti (dopo l'uscita i nipoti non si trovano più dal padre)
     let polling = null;
-    const poller = tree && tree.scan ? setInterval(() => {
+    // la prima subito, non dopo il primo intervallo: un intermedio che esce presto si vede solo se una raccolta lo trova vivo
+    // (una raccolta costa l'avvio di PowerShell: meno di un secondo su un desktop, qualche secondo su una macchina carica) (CMP-RUNNER-6)
+    const pollOnce = () => {
       if (polling) return;
       polling = tree.scan([child.pid, ...[...known.values()].map(k => k.pid)], sinceMs, []).then(r => { if (r) for (const k of r.found) known.set(k.pid + ':' + k.ft, k); }).catch(() => {}).then(() => { polling = null; });
-    }, io.pollMs || POLL_MS) : null;
+    };
+    const poller = tree && tree.scan ? setInterval(pollOnce, io.pollMs || POLL_MS) : null;
+    if (poller) pollOnce();
     const ended = new Promise(r => child.stdout.once('end', r));
     const ex = await exited;
     clearTimeout(timer);

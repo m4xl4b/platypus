@@ -380,10 +380,14 @@ async function run(ok) {
     if (WIN) {
       // un intermedio che lancia un nipote ed esce mentre claude gira: dopo, dal PID di claude il nipote non si trova più;
       // lo trova solo la raccolta periodica (qui ogni 300 ms invece di 5 s)
-      const relay = await capRun('staffetta', 'fake:relay\nfake:cost=0.5\n', {}, { pollMs: 300, tree: 'real' });
+      // l'intermedio vive tre raccolte più un secondo, misurate qui: su un desktop una raccolta è sotto il secondo, sul runner
+      // Windows della CI qualche secondo, e con 1,5 s fissi nessuna raccolta lo trovava vivo (CMP-RUNNER-6)
+      const s0 = Date.now(); await P.winScan(process.env, [process.pid], Date.now(), []); const scanMs = Date.now() - s0;
+      const life = Math.max(1500, 3 * scanMs + 1000);
+      const relay = await capRun('staffetta', 'fake:relay=' + life + '\nfake:cost=0.5\n', { timeoutMin: Math.max(0.5, (life + 30000) / 60000) }, { pollMs: 300, tree: 'real' });
       await sleep(300);
       ok(relay.rec && relay.rec.grandchild && relay.rec.midExited && !alive(relay.rec.grandchild) && relay.runs[0].stop === 'done',
-        'albero (CMP-RUN-13): un nipote il cui padre è già uscito si chiude lo stesso, perché la raccolta dei discendenti gira anche mentre claude è vivo');
+        `albero (CMP-RUN-13): un nipote il cui padre è già uscito si chiude lo stesso, perché la raccolta dei discendenti gira anche mentre claude è vivo (una raccolta ${scanMs} ms, l'intermedio vive ${life} ms)`);
       const real = P.treeOps({ platform: 'win32', env: P.childEnv(w.env, {}, 'win32') });
       const stuck = await capRun('resta', 'fake:orphan\nfake:cost=0.1\n', { totalUSD: 5 }, { tree: { scan: real.scan, kill: () => {} } });
       const gpid = stuck.rec && stuck.rec.grandchild;
