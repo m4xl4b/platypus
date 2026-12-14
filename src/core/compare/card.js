@@ -43,8 +43,14 @@ const keyOf = c => (c.part === null || c.part === undefined ? c.id : c.id + '.' 
 // le parti di preparazione dell'harness (regola 3.2): H1.models, H1.effort, H2.default, H3.*, H4.handlers/commands/ours,
 // H5.*, H6.available/runner, H7.*, H8.*, H9.defined/enabled
 const SETUP_KEYS = Object.keys(D.NATURE).filter(k => k.charAt(0) === 'H' && D.NATURE[k] === 'setup');
+// le parti di preparazione che l'impronta non etichetta da sole: la loro etichetta è quella della parte da cui vengono.
+// I server MCP sono i nomi della parte tools (misurata dalla forma della richiesta), non l'etichetta di tutto H3, che è
+// stimata appena i non caricati sono letti dalle opzioni dopo un giorno; come diff.js mcp e experiments.js setupParts
+// (CMP-REAL-5)
+const LABEL_FROM = { 'H3.servers': 'tools' };
 function partLabel(fp, key) {
-  const [id, part] = key.split('.');
+  const [id, part0] = key.split('.');
+  const part = LABEL_FROM[key] || part0;
   const f = fp && fp.harness && fp.harness[id];
   if (!has(f)) return null;
   return (part && isRecord(f.labels) && f.labels[part]) || f.label || null;
@@ -144,7 +150,7 @@ function layerItems(fp, layer) {
   } else if (layer === 'loop') {
     const { L1, L3, L4 } = L;
     if (has(L1) && L1.value.kind) out.push(item(nm('L1', 'kind') + ': ' + D.fmtValue('enum:loop', L1.value.kind), lab(L1, 'kind')));
-    if (has(L3) && Array.isArray(L3.value.types)) out.push(item(L3.value.types.length ? nm('L3', 'types') + ': ' + names(L3.value.types) : tr('nessun sottoagente'), L3.label));
+    if (has(L3) && Array.isArray(L3.value.types)) out.push(item(L3.value.types.length ? nm('L3', 'types') + ': ' + names(L3.value.types.map(D.AGENT_WORD)) : tr('nessun sottoagente'), L3.label));
     if (has(L4)) out.push(item(nm('L4', 'plan') + ': ' + D.fmtValue('flag', !!L4.value.plan), lab(L4, 'plan')));
   }
   return out;

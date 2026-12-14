@@ -227,6 +227,7 @@
   "modello di {agent}": "model of {agent}",
   "effort del capo": "effort of the lead",
   "effort di {agent}": "effort of {agent}",
+  "altri sottoagenti": "other subagents",
   "server MCP {name}": "MCP server {name}",
   "hook su {event}": "hooks on {event}",
   "agente definito {name}": "defined agent {name}",

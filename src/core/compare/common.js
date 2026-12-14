@@ -98,9 +98,22 @@ function textOf(c) {
 const hasToolResult = c => Array.isArray(c) && c.some(b => b && b.type === 'tool_result');
 const isRecord = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
+// i punti d'ingresso con una persona davanti (come guard.js INTERACTIVE): la riga di comando, l'app desktop, gli IDE.
+// L'app desktop e le estensioni parlano con Claude Code attraverso l'SDK: i prompt della persona arrivano con
+// promptSource 'sdk' (e turnOrigin 'sdk'), ma non sono uno script (CMP-REAL-1)
+const INTERACTIVE_ENTRIES = new Set(['cli', 'claude-desktop', 'claude-vscode', 'claude-jetbrains']);
+const sdkEntry = ep => typeof ep === 'string' && ep.startsWith('sdk');
+
 // una riga utente del transcript principale scritta da una persona: { text, how } oppure null.
-// how: 'origin' quando lo dice turnOrigin / origin.kind (2.1.3xx, misurato), 'guess' quando si deduce dal testo
-// (versioni vecchie: non comincia con "<" e non è un'interruzione). Le interruzioni non sono prompt (P8).
+// how: 'origin' quando lo dice origin.kind / turnOrigin (2.1.3xx, misurato), 'entry' quando turnOrigin è 'sdk' su una
+// riga di un punto d'ingresso interattivo (l'app desktop: derivato), 'guess' quando si deduce dal testo (versioni
+// vecchie: non comincia con "<" e non è un'interruzione). Le interruzioni non sono prompt (P8).
+// origin.kind 'human' dice chi ha scritto e vince su turnOrigin, che dice da che canale è partito il turno (come il
+// pacco, parcel/calls.js lineTextCat): nell'app desktop una riga della persona porta origin.kind 'human' e turnOrigin
+// 'sdk' (CMP-REAL-1). Una riga con promptSource 'system' l'ha scritta il sistema, non la persona. Nella via 'entry' (senza
+// origin) non contano nemmeno le righe che si aprono con un tag di un agente o dell'ambiente (la classificazione del pacco,
+// parcel/calls.js tagCat: lettere di altri agenti, notifiche dei compiti, attività dell'app desktop) né quelle senza
+// parole della persona una volta tolti i blocchi inseriti (un promemoria da solo) (CMP-REAL-4)
 function humanPrompt(o) {
   if (!isRecord(o) || o.type !== 'user' || !isRecord(o.message)) return null;
   if (o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly) return null;
@@ -108,7 +121,13 @@ function humanPrompt(o) {
   if (hasToolResult(c)) return null;
   const text = textOf(c);
   if (!text.trim() || isInterruption(text)) return null;
-  const origin = typeof o.turnOrigin === 'string' ? o.turnOrigin : isRecord(o.origin) && typeof o.origin.kind === 'string' ? o.origin.kind : null;
+  const kind = isRecord(o.origin) && typeof o.origin.kind === 'string' ? o.origin.kind : null;
+  if (kind === 'human') return { text, how: 'origin' };
+  const turn = typeof o.turnOrigin === 'string' ? o.turnOrigin : null;
+  if (turn === 'sdk' && !kind && o.promptSource !== 'system' && INTERACTIVE_ENTRIES.has(o.entrypoint)) {
+    return !require('../parcel/calls').tagCat(text) && personText(text) ? { text, how: 'entry' } : null;
+  }
+  const origin = turn || kind;
   if (origin) return origin === 'human' ? { text, how: 'origin' } : null;
   return /^\s*</.test(text) ? null : { text, how: 'guess' };
 }
@@ -122,5 +141,5 @@ module.exports = {
   M, D, E, LABELS, REASONS, feat, none, weakest,
   NAME_RE, isName, nameOr, closedName, nameList, MAX_LIST,
   hmac, MARKER_RE, parseMarker, stripMarker, markerHash, EXP_SLUG_RE, VARIANT_SLUG_RE, personText, normalise, taskKey, KEY_MIN_CHARS, KEY_MIN_WORDS,
-  textOf, hasToolResult, isRecord, humanPrompt, isInterruption, errClass,
+  textOf, hasToolResult, isRecord, humanPrompt, isInterruption, errClass, INTERACTIVE_ENTRIES, sdkEntry,
 };

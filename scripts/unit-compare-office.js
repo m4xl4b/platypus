@@ -411,6 +411,41 @@ async function run(ok) {
     // solo il comportamento dell'harness (hook eseguiti e falliti, sottoagenti): nessun segno, conta la preparazione (regola 3.2)
     const beh = CARD.sign(fresh(f => { f.harness.H4.value.ran = 3; f.harness.H4.value.failed = 2; f.harness.H10.value.subagents = 3; }), fresh());
     ok(beh && !beh.changed && !beh.changes.length, 'segno: hook eseguiti o falliti e sottoagenti diversi (comportamento) non lo accendono');
+    // CMP-REAL-2: le righe dell'archivio vero. Il numero di strumenti di un server segue gli strumenti differiti che la
+    // sessione ha caricato; i modelli e l'effort dei sottoagenti sono quello che è girato, non quello che si è deciso
+    const loaded = CARD.sign(fresh(f => { f.harness.H3.value.tools = { github: 9 }; f.harness.H3.value.hmac = { github: 'ddddddddddddddd9' }; }), fresh(f => { f.harness.H3.value.tools = { github: 6 }; f.harness.H3.value.hmac = { github: 'ddddddddddddddd6' }; }));
+    const sameCount = CARD.sign(fresh(f => { f.harness.H3.value.hmac = { github: 'ddddddddddddddd9' }; }), fresh());
+    const subs = CARD.sign(fresh(f => { f.harness.H1.value = { models: { 'lead:claude-opus-5-5': 40, 'other:claude-haiku-5': 3, 'other:claude-sonnet-5': 4, 'other:claude-opus-5-5': 1 }, effort: { lead: 'high', other: 'high' } }; }),
+      fresh(f => { f.harness.H1.value = { models: { 'lead:claude-opus-5-5': 40, 'other:claude-haiku-5': 3, 'other:claude-sonnet-5': 4 }, effort: { lead: 'high', other: 'medium' } }; }));
+    ok(loaded && !loaded.changed && !loaded.changes.length && !sameCount.changed && subs && !subs.changed && !subs.changes.length,
+      `segno: una sessione che differisce solo per gli strumenti differiti caricati (6 → 9, o lo stesso numero con un elenco diverso) e per modelli ed effort dei sottoagenti non lo accende (CMP-REAL-2: ${j([loaded.changes, sameCount.changes, subs.changes].map(l => l.map(c => c.id + '.' + c.part + ':' + (c.key || ''))))})`);
+    const lead = CARD.sign(fresh(f => { f.harness.H1.value.models = { 'lead:claude-sonnet-5': 40 }; f.harness.H1.value.effort = { lead: 'medium' }; }), fresh());
+    const gone = CARD.sign(fresh(f => { f.harness.H3.value.tools = {}; f.harness.H3.value.hmac = {}; }), fresh(f => { f.harness.H3.value.tools = { github: 6 }; }));
+    ok(lead.changed && lead.changes.some(c => c.part === 'models' && c.key === 'lead') && lead.changes.some(c => c.part === 'effort' && c.key === 'lead') && gone.changed && gone.changes.length === 1 && gone.changes[0].part === 'servers',
+      'segno: il modello e l\'effort del capo, e un server MCP tolto, lo accendono ancora (per presenza, mai per numero di strumenti)');
+    // CMP-REAL-5: una sessione letta più di un giorno dopo (i non caricati stimati per età, gli strumenti misurati dalla
+    // forma della richiesta): un server MCP in più accende ancora il segno; i non caricati restano "non controllato"
+    const old = mut => fresh(f => { f.harness.H3.label = 'estimated'; f.harness.H3.labels = { tools: 'measured', deferred: 'measured', hmac: 'measured', unloaded: 'estimated' }; if (mut) mut(f); });
+    const lateSrv = CARD.sign(old(TX.withJira), old());
+    const lateTools = CARD.sign(old(f => { f.harness.H3.labels.tools = 'estimated'; TX.withJira(f); }), old(f => { f.harness.H3.labels.tools = 'estimated'; }));
+    ok(lateSrv.changed && lateSrv.changes.some(c => c.id === 'H3' && c.part === 'servers') && lateSrv.notChecked.includes('H3.unloaded') && !lateSrv.notChecked.includes('H3.servers') && !lateTools.changed && lateTools.notChecked.includes('H3.servers'),
+      `segno: su una sessione letta tardi un server MCP in più si vede (l'etichetta della parte misurata, CMP-REAL-5: ${j([lateSrv.changed, lateSrv.notChecked, lateTools.notChecked])}); con gli strumenti stimati no`);
+    // in CONFRONTA le stesse parti restano, come andamento: l'harness non è "diverso" per loro
+    const cd = req('compare/diff').diff(fresh(f => { f.harness.H3.value.tools = { github: 6 }; f.harness.H1.value.effort = { lead: 'high', other: 'medium' }; f.harness.H1.value.models['other:claude-haiku-5'] = 1; }),
+      fresh(f => { f.harness.H3.value.tools = { github: 9 }; f.harness.H1.value.effort = { lead: 'high', other: 'high' }; f.harness.H1.value.models['other:claude-haiku-5'] = 1; f.harness.H1.value.models['other:claude-sonnet-5'] = 2; }));
+    const hc = cd.layers.harness.changes;
+    ok(hc.some(c => c.part === 'tools' && c.nature === 'behaviour') && hc.some(c => c.part === 'effort' && c.key === 'other' && c.nature === 'behaviour') && hc.some(c => c.part === 'models' && c.key === 'other' && c.nature === 'behaviour') && !cd.layers.harness.setup.changed.length,
+      `CONFRONTA: strumenti caricati, modelli ed effort dei sottoagenti restano, come andamento; la preparazione dell'harness non cambia (${j(hc.map(c => c.id + '.' + c.part + ':' + (c.key || '') + ':' + c.nature))}, ${j(cd.layers.harness.setup.changed)})`);
+    // CMP-REAL-3: il tipo di sottoagente non definito ('other' nell'impronta) in parole, nelle due lingue
+    const DD = req('compare/diff');
+    const words = both(() => DD.describe(cd).layers.harness.behaviourLines.map(l => l.text).join(' | '));
+    const typesB = fresh(f => { f.loop.L3.value.types = ['other', 'verifier']; });
+    const tl = both(() => DD.describe(DD.diff(fresh(), typesB)).layers.loop.behaviourLines.map(l => l.text).join(' | '));
+    const card = both(() => CARD.layerItems(typesB, 'loop').map(x => x.text).join(' | '));
+    ok(/modello di altri sottoagenti/.test(words.it) && /effort di altri sottoagenti/.test(words.it) && /model of other subagents/.test(words.en) && /effort of other subagents/.test(words.en)
+      && /altri sottoagenti/.test(tl.it) && /other subagents/.test(tl.en) && /tipi di sottoagente: altri sottoagenti, verifier/.test(card.it) && /other subagents, verifier/.test(card.en)
+      && ![words.it, tl.it, card.it].some(t => /\bother\b/.test(t)) && ![words.en, tl.en, card.en].some(t => /\bother\b(?! subagents)/.test(t)),
+      `sottoagenti non definiti in parole, mai «other» (CMP-REAL-3: ${j([words, tl, card])})`);
     // una parte mancante o in errore da una parte sola: "non controllato", mai "uguale" (CMP-OFFICE-2)
     const none = r => ({ value: null, label: null, reason: r });
     const e3 = CARD.sign(fresh(TX.withJira), fresh(f => { f.harness.H3 = none('error'); }));

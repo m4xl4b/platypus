@@ -103,11 +103,12 @@ function run(ok) {
   }
   // la tabella intera, scritta qui (CMP-COMPARE-2): ogni cambio di natura è un cambio visibile di questa prova.
   // K7 (CMP-STAT-26): C1.mean e C1.max passano all'andamento (mescolano i sottoagenti lanciati e gli strumenti caricati
-  // durante); la parte fissa della preparazione è C11.fixed0, la prima chiamata del capo, con C11.memory0
+  // durante); la parte fissa della preparazione è C11.fixed0, la prima chiamata del capo, con C11.memory0.
+  // CMP-REAL-2: H3.tools e H3.toolList passano all'andamento (seguono gli strumenti differiti caricati)
   {
     const SNAP = {
-      setup: 'P2.chars P2.tokens P3.headings P3.lists P3.fences P3.refs P4.flag P4.count P5 P9 C3.listingChars C11.fixed0 C11.memory0 H1.models H1.effort H2.default H3.servers H3.tools H3.toolList H3.unloaded H4.handlers H4.commands H4.ours H5.agents H5.skills H5.agentFile H5.skillFile H6.available H6.runner H7.feedback H7.guard H8.version H8.entrypoint H9.defined H9.enabled L1.kind',
-      behaviour: 'P1.typed P1.queued P6 P7.asked P7.answered P7.exitPlan P8 P10 C1.mean C1.max C1.share C3.calls C3.by C4.share C5.per100Calls C5.perBlock C6.count C6.auto C6.manual C6.meanPreTokens C7.max C7.p90 C7.limit C8 C9 C10.cacheReadRate C10.shapes C10.cwAfterChange C10.deferredLoaded C11.fixedGrowth C11.carried C11.produced C11.costBy H2.last H2.changes H4.ran H4.failed H4.stopped H6.ran H9.used H9.other H10.source H10.subagents L1.certainty L2.actions L2.perMessage L3.count L3.parallel L3.forks L3.teams L3.roles L3.types L4.board L4.ticked L4.open L5.turnsEnded L5.fixCycles L6 L7',
+      setup: 'P2.chars P2.tokens P3.headings P3.lists P3.fences P3.refs P4.flag P4.count P5 P9 C3.listingChars C11.fixed0 C11.memory0 H1.models H1.effort H2.default H3.servers H3.unloaded H4.handlers H4.commands H4.ours H5.agents H5.skills H5.agentFile H5.skillFile H6.available H6.runner H7.feedback H7.guard H8.version H8.entrypoint H9.defined H9.enabled L1.kind',
+      behaviour: 'P1.typed P1.queued P6 P7.asked P7.answered P7.exitPlan P8 P10 C1.mean C1.max C1.share C3.calls C3.by C4.share C5.per100Calls C5.perBlock C6.count C6.auto C6.manual C6.meanPreTokens C7.max C7.p90 C7.limit C8 C9 C10.cacheReadRate C10.shapes C10.cwAfterChange C10.deferredLoaded C11.fixedGrowth C11.carried C11.produced C11.costBy H2.last H2.changes H3.tools H3.toolList H4.ran H4.failed H4.stopped H6.ran H9.used H9.other H10.source H10.subagents L1.certainty L2.actions L2.perMessage L3.count L3.parallel L3.forks L3.teams L3.roles L3.types L4.board L4.ticked L4.open L5.turnsEnded L5.fixCycles L6 L7',
       'setup-if-at-start': 'C2.file',
       'setup-if-defined': 'L3.verifier',
       'setup-if-existed': 'L4.plan L4.pathHash',
@@ -329,7 +330,8 @@ function run(ok) {
     B.loop.L6.value = 'api-error';
     const it = i18n.withLang('it', () => D.describe(D.diff(A, B)));
     const H = it.layers.harness.setupLines.map(l => l.text), Hb = it.layers.harness.behaviourLines.map(l => l.text), L = it.layers.loop;
-    ok(H.includes('server MCP: solo in B: jira') && H.includes('server MCP github: 12 → 15 strumenti') && H.includes('server MCP configurati e non caricati: 0 → 1 (+1)'), `H3: server in più, strumenti, non caricati (${j(H)})`);
+    // CMP-REAL-2: il numero di strumenti di un server segue i differiti caricati: va tra le righe dell'andamento
+    ok(H.includes('server MCP: solo in B: jira') && Hb.includes('server MCP github: 12 → 15 strumenti') && !H.some(l => /strumenti$/.test(l)) && H.includes('server MCP configurati e non caricati: 0 → 1 (+1)'), `H3: server in più (preparazione), strumenti (andamento), non caricati (${j(H)} / ${j(Hb)})`);
     ok(H.includes('hook su PreToolUse: 1 → 2 (+1)') && H.includes('hook su Stop: 0 → 1 (+1)') && H.includes('hook di Platypus: sì → no') && Hb.includes('hook partiti: 10 → 30 (+20)') && Hb.includes('hook falliti: 0 → 1 (+1)'),
       'H4: hook configurati e di Platypus (preparazione); partiti e falliti (andamento)');
     ok(H.includes('agenti definiti: solo in B: reviewer') && H.includes('skill definite: solo in A: tdd') && H.includes('test disponibile nel progetto: sì → no') && H.includes('effort del capo: high → low'), 'H5, H6, H1: agenti e skill definiti, test disponibili, effort');

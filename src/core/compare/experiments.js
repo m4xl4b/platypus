@@ -155,11 +155,13 @@ const has = f => !!f && f.value !== null && f.value !== undefined;
 const labelOf = (f, part) => (f && part && isRecord(f.labels) && f.labels[part]) || (f && f.label) || null;
 // le parti di preparazione esatte di ogni livello: [chiavi del valore] (null: il valore intero), oppure una regola a
 // parte. Fuori: le stime (euristiche: P2.tokens, P3.refs, P4, P5, C1, C3.listingChars, e per età: sotto), la versione di
-// Claude Code (H8.version, regola 1.7), il verificatore (L3.verifier dipende dalla coppia)
+// Claude Code (H8.version, regola 1.7), il verificatore (L3.verifier dipende dalla coppia). H1: il modello e l'effort del
+// capo (fingerprint.js configOf), mai i sottoagenti; H3: i server MCP per presenza e quelli non caricati, mai quanti
+// strumenti né quali (seguono gli strumenti differiti caricati), come il segno e CONFRONTA (CMP-REAL-2)
 const SETUP_KEYS = {
   prompt: { P2: ['chars'], P3: ['headings', 'lists', 'fences', 'refs'], P4: ['flag', 'count'], P5: null, P9: null },
   context: { C2: 'files' },
-  harness: { H1: 'config', H2: ['default'], H3: ['tools', 'hmac', 'unloaded'], H4: ['handlers', 'hmac', 'ours'], H5: ['agents', 'skills', 'hmac'], H6: ['available', 'runner'], H7: ['feedback', 'guard'], H8: ['entrypoint'], H9: ['defined', 'enabled'] },
+  harness: { H1: 'config', H2: ['default'], H3: 'servers', H4: ['handlers', 'hmac', 'ours'], H5: ['agents', 'skills', 'hmac'], H6: ['available', 'runner'], H7: ['feedback', 'guard'], H8: ['entrypoint'], H9: ['defined', 'enabled'] },
   loop: { L1: ['kind'], L4: 'plan' },
 };
 // le parti lette dalle opzioni: stimate quando l'impronta è calcolata più di un giorno dopo la corsa (CMP-COMPARE-6).
@@ -192,6 +194,14 @@ function setupParts(fp) {
         continue;
       }
       if (keys === 'config') { o[id] = labelOf(f, 'models') === 'estimated' ? '~' : fpMod().configOf('H1', f); continue; }
+      if (keys === 'servers') {
+        // H3: i nomi dei server caricati (se misurati) e i non caricati (se non stimati per età)
+        const v = isRecord(f.value) ? f.value : {}, x = {};
+        if (isRecord(v.tools) && labelOf(f, 'tools') !== 'estimated') x.servers = Object.keys(v.tools).sort();
+        if ('unloaded' in v && labelOf(f, 'unloaded') !== 'estimated') x.unloaded = v.unloaded;
+        o[id] = x;
+        continue;
+      }
       if (keys === 'plan') {
         // L4: il piano conta solo se c'era già (letto e mai modificato), come in diff.js planExisted
         const v = f.value || {};

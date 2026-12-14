@@ -7,7 +7,7 @@
 // (defined.js) e l'HMAC del percorso relativo del piano. Il testo (prompt, risposte, risultati degli strumenti,
 // comandi, contenuto dei file) si legge per contarlo e si butta: non esce mai e non si scrive né si registra.
 
-const { feat, none, M, D, E, isRecord, isName, closedName, nameList, hmac, humanPrompt, isInterruption, textOf } = require('./common');
+const { feat, none, M, D, E, isRecord, isName, closedName, nameList, hmac, humanPrompt, isInterruption, textOf, INTERACTIVE_ENTRIES, sdkEntry } = require('./common');
 const { defined } = require('./defined');
 const { isTestCommand } = require('../releases');
 const { classifyFailure } = require('../surprise');
@@ -215,14 +215,17 @@ function create(ctx) {
 
   function end() {
     const out = {};
-    // L1: il tipo e la sua certezza (cowork > scripted > scheduled > loop > interactive)
+    // L1: il tipo e la sua certezza (cowork > scripted > scheduled > loop > interactive). Lo script lo dice l'entrypoint
+    // sdk-*; promptSource 'sdk' solo quando l'entrypoint manca: l'app desktop e gli IDE mandano i prompt della persona
+    // attraverso l'SDK (promptSource 'sdk'), e un entrypoint che non è sdk-* vince (CMP-REAL-1). Un entrypoint
+    // interattivo (riga di comando, app desktop, IDE) è letto: certezza alta, derivata
     {
       let kind, certainty, label;
       if (ctx.source === 'cowork' || entrypoint === 'local-agent') { kind = 'cowork'; certainty = 'certain'; label = M; }
-      else if ((entrypoint && entrypoint.startsWith('sdk')) || sdkSource) { kind = 'scripted'; certainty = 'high'; label = M; }
+      else if (sdkEntry(entrypoint) || (sdkSource && !entrypoint)) { kind = 'scripted'; certainty = 'high'; label = M; }
       else if (scheduled) { kind = 'scheduled'; certainty = 'medium'; label = M; }
       else if (loopTool || autoCont || loopCmd) { kind = 'loop'; certainty = 'low'; label = E; }
-      else { kind = 'interactive'; certainty = entrypoint === 'cli' ? 'high' : 'low'; label = certainty === 'high' ? D : E; } // CMP-LOOP-2
+      else { kind = 'interactive'; certainty = INTERACTIVE_ENTRIES.has(entrypoint) ? 'high' : 'low'; label = certainty === 'high' ? D : E; } // CMP-LOOP-2
       out.L1 = feat({ kind, certainty }, label);
     }
     // L2: messaggi della persona e azioni, per messaggio

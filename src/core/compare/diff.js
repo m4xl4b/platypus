@@ -128,8 +128,12 @@ const NATURE = {
   'C10.cacheReadRate': B, 'C10.shapes': B, 'C10.cwAfterChange': B, 'C10.deferredLoaded': B,
   // K7 (regole 2.1, 3.1, 3.2): per chiamata del capo all'inizio è preparazione; per sessione è andamento
   'C11.fixed0': S, 'C11.memory0': S, 'C11.fixedGrowth': B, 'C11.carried': B, 'C11.produced': B, 'C11.costBy': B,
+  // H1: del capo è preparazione; di un sottoagente è quello che è girato (natureOf, SUB_AGENT), come l'hash dell'harness
+  // (fingerprint.js configOf, CMP-HARNESS-1) e gli SCHEMI (patterns.js H1.lead) (CMP-REAL-2)
   'H1.models': S, 'H1.effort': S, 'H2.default': S, 'H2.last': B, 'H2.changes': B,
-  'H3.servers': S, 'H3.tools': S, 'H3.toolList': S, 'H3.unloaded': S,
+  // H3: i server, per presenza, sono preparazione; quanti strumenti ha un server, e quali, seguono gli strumenti differiti
+  // che la sessione ha caricato (C10.deferredLoaded): andamento, come negli SCHEMI (patterns.js H3.servers) (CMP-REAL-2)
+  'H3.servers': S, 'H3.tools': B, 'H3.toolList': B, 'H3.unloaded': S,
   'H4.handlers': S, 'H4.commands': S, 'H4.ours': S, 'H4.ran': B, 'H4.failed': B, 'H4.stopped': B,
   'H5.agents': S, 'H5.skills': S, 'H5.agentFile': S, 'H5.skillFile': S,
   'H6.available': S, 'H6.runner': S, 'H6.ran': B, 'H7.feedback': S, 'H7.guard': S, 'H8.version': S, 'H8.entrypoint': S,
@@ -165,6 +169,8 @@ function atStart(c) {
 // la natura di una parte; change: la differenza (per i file di memoria)
 function natureOf(id, part, ctx = {}, change = null) {
   const n = NATURE[natureKey(id, part)];
+  // il modello e l'effort di un sottoagente (la chiave non è il capo): andamento (CMP-REAL-2)
+  if (id === 'H1' && change && change.key && change.key !== 'lead') return B;
   if (n === VERIFIER) return ctx.verifierDefined ? S : B;
   if (n === EXISTED) return ctx.planExisted ? S : B;
   // un file con lo stesso percorso e un contenuto diverso resta preparazione; uno da una parte sola dipende da dove sta
@@ -505,6 +511,9 @@ const ORIGIN_WORD = () => ({ human: tr('la persona'), peer: tr('un altro agente'
 const CAT_WORD = () => ({ fixed: tr('parte fissa'), memory: tr('memoria'), summary: tr('riassunto'), 'history-text': tr('risposte precedenti'), 'history-thinking': tr('ragionamenti precedenti'), 'tool-calls': tr('chiamate agli strumenti'), 'tool-results': tr('risultati degli strumenti'), reminders: tr('promemoria di sistema'), 'hook-context': tr('contesto degli hook'), platypus: tr('contesto di Platypus'), 'agent-mail': tr('messaggi di altri agenti'), 'your-prompt': tr('il tuo prompt') });
 const CLASS_WORD = () => ({ test: tr('test'), lint: tr('lint'), typecheck: tr('controllo dei tipi'), build: tr('build'), format: tr('formattazione') });
 const FB_WORD = () => ({ sessionLessons: tr('lezioni della sessione'), elder: tr('il Nonno'), loop: tr('giri a vuoto'), stale: tr('ricordi scaduti'), claims: tr('affermazioni senza prove'), drift: tr('deriva'), fear: tr('paura'), contextDiet: tr('dieta del contesto') });
+// il tipo di un sottoagente che non è definito né di serie: l'impronta lo tiene come 'other' (CMP-PRIV-3); in parole
+// "altri sottoagenti", mai la parola grezza (CMP-REAL-3)
+const AGENT_WORD = k => (k === 'other' ? tr('altri sottoagenti') : k);
 const ROLE_WORD = () => ({ review: tr('revisore'), implement: tr('esecutore'), explore: tr('esplorazione'), other: tr('altro') });
 const MEM_ROLE = () => ({ project: tr('del progetto'), 'project-local': tr('locale del progetto'), 'auto-memory': tr('memoria automatica'), user: tr('dell\'utente'), other: tr('altro'), unknown: tr('sconosciuto') });
 // i gruppi di C11 (K7): le categorie dell'ingresso del pacco in cinque, più l'uscita per il costo
@@ -556,8 +565,8 @@ function partName(c) {
     case 'C11.carried': return tr('token portati nella sessione: {what}', { what: GROUP_WORD()[k] || k });
     case 'C11.produced': return tr('token prodotti nella sessione: {what}', { what: GROUP_WORD()[k] || k });
     case 'C11.costBy': return tr('costo stimato: {what}', { what: GROUP_WORD()[k] || k });
-    case 'H1.models': return k === 'lead' ? tr('modello del capo') : tr('modello di {agent}', { agent: k });
-    case 'H1.effort': return k === 'lead' ? tr('effort del capo') : tr('effort di {agent}', { agent: k });
+    case 'H1.models': return k === 'lead' ? tr('modello del capo') : tr('modello di {agent}', { agent: AGENT_WORD(k) });
+    case 'H1.effort': return k === 'lead' ? tr('effort del capo') : tr('effort di {agent}', { agent: AGENT_WORD(k) });
     case 'H3.tools': return tr('server MCP {name}', { name: k });
     case 'H3.toolList': return tr('server MCP {name}', { name: k });
     case 'H4.handlers': return tr('hook su {event}', { event: k });
@@ -620,6 +629,7 @@ function changeText(c, sides = null) {
       return tr('{name}: diverso', { name });
     case 'set': {
       const bits = [];
+      if (c.id === 'L3' && c.part === 'types') c = { ...c, onlyA: c.onlyA.map(AGENT_WORD), onlyB: c.onlyB.map(AGENT_WORD) };
       if (sides) {
         // K6: i due lati hanno un nome (la corsa di riferimento e un'altra corsa, due varianti)
         if (c.onlyA.length) bits.push(tr('solo in {side}: {names}', { side: sides.a, names: c.onlyA.join(', ') }));
@@ -843,4 +853,4 @@ function describe(d, opts = {}) {
 module.exports = { diff, describe, kindRelation, readingText, kindSentence, LAYERS, IDS, PARTS, SPECIAL_PARTS, NATURE, OUTCOME_ROWS, TOL, RATE_MIN, partsOf, natureOf, atStart, planExisted, sig2,
   ENUMS, FB_WORD, CLASS_WORD, MEM_ROLE, LABEL_WORD, LETTER, durText, nf, // le parole dei valori, anche per gli SCHEMI (K5)
   FEATURE_WORD, changeText, // e per gli ESPERIMENTI (K6)
-  fixedSplit, splitText, GROUP_WORD, fmtDelta, fmtValue, partName }; // e per il peso degli strati negli ESPERIMENTI (K7)
+  fixedSplit, splitText, GROUP_WORD, fmtDelta, fmtValue, partName, AGENT_WORD }; // e per il peso degli strati negli ESPERIMENTI (K7)

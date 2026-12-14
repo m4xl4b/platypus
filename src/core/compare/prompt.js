@@ -174,7 +174,9 @@ function create(ctx) {
       const out = {};
 
       // P1
-      out.P1 = feat({ typed: mine.length, queued: sum(b => b.queued) }, mine.every(p => p.how === 'origin') ? M : E);
+      // misurato se ogni prompt lo dice origin.kind / turnOrigin; derivato se qualcuno viene dall'entrypoint (l'app desktop,
+      // CMP-REAL-1); stimato se qualcuno si deduce dal testo
+      out.P1 = feat({ typed: mine.length, queued: sum(b => b.queued) }, mine.some(p => p.how === 'guess') ? E : mine.some(p => p.how === 'entry') ? D : M);
 
       const first = mine[0] || null;
       const text = first ? personText(first.text) : '';

@@ -14,15 +14,20 @@
 // Gli hash dell'harness guardano solo la configurazione, non quello che è successo nella sessione: di H1 i modelli e
 // l'effort per agente (non quante chiamate), di H4 gli hook configurati (non quanti sono partiti), di H6 che cosa c'è
 // (non quante volte è stato lanciato), di H9 i plugin definiti e abilitati (non quelli usati); H10 (le decisioni sui
-// permessi) è comportamento e non entra. Così due sessioni con la stessa impalcatura hanno lo stesso hash.
+// permessi) è comportamento e non entra; di H3 i server per presenza (non quanti strumenti caricati, CMP-REAL-2). Così due
+// sessioni con la stessa impalcatura hanno lo stesso hash.
 
 const S = require('./session');
 const { hmac, feat, none, weakest, isRecord } = require('./common');
 
 // la versione degli estrattori: cambia quando cambia il catalogo o il modo di calcolare (K2 ricalcola o marca vecchie
 // le impronte di una versione diversa). 2 (K7): C11 e O11 con il denominatore, insieme; le parti di preparazione degli
-// esperimenti (experiments.js setupParts) non cambiano, quindi le corse già messe non risultano "ricalcolate" (CMP-STAT-30)
-const VERSION = 2;
+// esperimenti (experiments.js setupParts) non cambiano, quindi le corse già messe non risultano "ricalcolate" (CMP-STAT-30).
+// 3 (CMP-REAL-1): le sessioni dell'app desktop (entrypoint claude-desktop, prompt con promptSource e turnOrigin 'sdk')
+// sono interattive, non scripted (L1), e i loro prompt sono della persona (P1, la prima richiesta P2–P5 e P9, L2). Le
+// impronte v2 di quelle sessioni erano sbagliate: si rifanno (history.js); la preparazione delle corse dell'app desktop
+// già messe cambia (L1.kind, la prima richiesta) e risulta "ricalcolata", com'è giusto. Le altre sessioni non cambiano
+const VERSION = 3;
 
 const EXTRACTORS = ['prompt', 'context', 'harness', 'loop', 'outcomes'].map(l => require('./' + l));
 const IDS = Object.fromEntries(EXTRACTORS.map(x => [x.LAYER, x.IDS]));
@@ -54,6 +59,8 @@ function configOf(id, f) {
       return { lead: (models.lead || []).sort(), effort: effort.lead || null };
     }
     case 'H2': return pick(v, ['default']); // il modo usato alla fine è comportamento (CMP-HARNESS-1)
+    // i server MCP per presenza: quanti strumenti e quali seguono gli strumenti differiti caricati (CMP-REAL-2)
+    case 'H3': return { servers: Object.keys((v && v.tools) || {}).sort(), more: (v && v.more) || 0, unloaded: v && Number.isFinite(v.unloaded) ? v.unloaded : null };
     case 'H4': return pick(v, ['handlers', 'hmac', 'ours']);
     case 'H6': return pick(v, ['available', 'runner']);
     case 'H9': return pick(v, ['defined', 'enabled']);

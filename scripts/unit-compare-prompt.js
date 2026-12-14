@@ -153,6 +153,46 @@ function run(ok) {
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 
+  // ---- CMP-REAL-1: l'app desktop (entrypoint claude-desktop su ogni riga) manda i prompt della persona con promptSource
+  // sdk e turnOrigin sdk, con origin.kind human o senza origin; una riga promptSource system non è della persona
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-prompt-'));
+    try {
+      const first = 'Please tidy the invoice module and keep every public name exactly as it is today.';
+      const mk = (name, entrypoint, rows) => {
+        const f = path.join(tmp, name + '.jsonl');
+        fs.writeFileSync(f, rows.map(([text, extra], i) => JSON.stringify({ type: 'user', uuid: 'u' + i, sessionId: name, entrypoint, version: '2.1.350', message: { role: 'user', content: text }, ...extra })).join('\n') + '\n');
+        return S.runOne(P, S.filesOf(f), { secret: SECRET });
+      };
+      const both = [[first, { promptSource: 'sdk', turnOrigin: 'sdk', origin: { kind: 'human' } }], ['Now run the formatting script once please.', { promptSource: 'sdk', turnOrigin: 'sdk', origin: { kind: 'human' } }]];
+      let r = mk('desk1', 'claude-desktop', both);
+      ok(r.P1.value.typed === 2 && r.P1.label === 'measured' && typeof r.P9.value === 'string' && r.P2.value.chars === first.length,
+        `prompt P1: nell'app desktop i prompt con origin.kind human e turnOrigin sdk sono della persona, misurati; la prima richiesta c'è (CMP-REAL-1: ${JSON.stringify(r.P1)}, P9 ${r.P9.reason || 'ok'})`);
+      r = mk('desk2', 'claude-desktop', [[first, { promptSource: 'sdk', turnOrigin: 'sdk' }], ['<desktop-app-activity>window focused</desktop-app-activity>', { promptSource: 'system', turnOrigin: 'sdk' }], ['Now run the formatting script once please.', { promptSource: 'sdk', turnOrigin: 'sdk' }]]);
+      ok(r.P1.value.typed === 2 && r.P1.label === 'derived' && typeof r.P9.value === 'string',
+        `prompt P1: senza origin, turnOrigin sdk su una riga dell'app desktop è la persona (derivato dall'entrypoint); la riga promptSource system no (${JSON.stringify(r.P1)})`);
+      // CMP-REAL-4, CMP-REAL-6 (M6): nella via dell'entrypoint non contano le lettere degli agenti, le notifiche, l'attività
+      // dell'app, un promemoria da solo, né una riga con un origin che non è la persona
+      const sdk = { promptSource: 'sdk', turnOrigin: 'sdk' }, bare = { turnOrigin: 'sdk' };
+      const notPerson = [
+        ['task-notification', ['<task-notification><task-id>t1</task-id><status>completed</status><summary>Agent finished the review</summary></task-notification>', sdk]],
+        ['teammate', ['Another Claude session sent a message:\n<teammate-message teammate_id="reviewer">The review is done, two notes.</teammate-message>', sdk]],
+        ['desktop-app-activity', ['<desktop-app-activity>window focused on the editor pane</desktop-app-activity>', bare]],
+        ['system-reminder', ['<system-reminder>The date changed while the session was open.</system-reminder>', sdk]],
+        ['origin task-notification', ['The background check of the build finished without errors.', { ...sdk, origin: { kind: 'task-notification' } }]],
+        ['origin peer', ['Please look at the second file next, I took the first one.', { ...sdk, origin: { kind: 'peer' } }]],
+        // una riga di testo semplice, senza tag, che il sistema ha scritto (promptSource system)
+        ['promptSource system', ['Continue with the remaining steps of the plan you wrote before.', { promptSource: 'system', turnOrigin: 'sdk' }]],
+      ];
+      const counted = notPerson.filter(([, row]) => mk('np', 'claude-desktop', [row]).P1.value.typed !== 0).map(([w]) => w);
+      r = mk('desk3', 'claude-desktop', [...notPerson.map(([, row]) => row), [first, sdk]]);
+      ok(!counted.length && r.P1.value.typed === 1 && r.P2.value.chars === first.length,
+        `prompt P1: nell'app desktop senza origin non sono della persona notifiche, lettere di agenti, attività dell'app, un promemoria da solo, né origin task-notification o peer (CMP-REAL-4: contati ${JSON.stringify(counted)}, ${JSON.stringify(r.P1)})`);
+      r = mk('sdk1', 'sdk-ts', [[first, { promptSource: 'sdk', turnOrigin: 'sdk' }]]);
+      ok(r.P1.value.typed === 0 && r.P9.reason === 'not-applicable', `prompt P1: turnOrigin sdk da uno script (sdk-ts) senza origin non è la persona (${JSON.stringify(r.P1)})`);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+
   // ---- privacy: nessun pezzo di 12+ caratteri dei testi delle fixture nell'uscita (il marcatore esce, come id opachi)
   {
     let leaks = 0, windows = 0;

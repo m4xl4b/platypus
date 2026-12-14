@@ -58,6 +58,40 @@ function run(ok) {
     ok(val(fp('old'), 'L1').kind === 'interactive' && val(fp('old'), 'L1').certainty === 'low' && fp('old').L1.label === 'estimated', 'loop L1: senza entrypoint (versione vecchia) interattiva ma di certezza bassa, quindi stimata (CMP-LOOP-2)');
     ok(val(fp('board'), 'L1').kind === 'interactive', 'loop L1: una bacheca di compiti non è un loop');
 
+    // CMP-REAL-1: l'app desktop scrive entrypoint claude-desktop su ogni riga e manda i prompt della persona con
+    // promptSource sdk (qualche riga anche system); turnOrigin sdk o human, origin.kind human o niente. Testo inventato.
+    {
+      const desk = (name, entrypoint) => {
+        const T = Date.parse('2026-12-01T09:00:00.000Z');
+        let n = 0;
+        const c = () => ({ parentUuid: null, isSidechain: false, cwd: CWD, sessionId: 'fx-' + name, version: '2.1.350', entrypoint, timestamp: new Date(T + (++n) * 2000).toISOString() });
+        const u = (content, extra) => ({ ...c(), type: 'user', uuid: 'u' + n + '-' + name, message: { role: 'user', content }, ...extra });
+        const a = (block, stop) => ({ ...c(), type: 'assistant', uuid: 'a' + n + '-' + name, message: { id: 'msg_' + n, role: 'assistant', model: 'claude-opus-5-5', content: [block], stop_reason: stop } });
+        const lines = [
+          u('Please tidy the invoice module and keep every public name as it is today.', { promptSource: 'sdk', turnOrigin: 'sdk', origin: { kind: 'human' } }),
+          a({ type: 'tool_use', id: 'dk1', name: 'Read', input: { file_path: CWD + '/src/invoice.js' } }, 'tool_use'),
+          u([{ type: 'tool_result', tool_use_id: 'dk1', content: 'function totalOfInvoice() { return 1; }' }], {}),
+          a({ type: 'text', text: 'The invoice module is tidy now.' }, 'end_turn'),
+          u('<desktop-app-activity>window focused</desktop-app-activity>', { promptSource: 'system', turnOrigin: 'host_synthetic' }),
+          u('Now run the formatting script once please.', { promptSource: 'sdk', turnOrigin: 'sdk' }),
+          a({ type: 'tool_use', id: 'dk2', name: 'Bash', input: { command: 'node scripts/format.js' } }, 'tool_use'),
+          u([{ type: 'tool_result', tool_use_id: 'dk2', content: 'formatted 3 files' }], {}),
+          u('And add a line to the changelog too.', { promptSource: 'sdk', turnOrigin: 'human', origin: { kind: 'human' } }),
+          a({ type: 'text', text: 'Changelog line added.' }, 'end_turn'),
+        ];
+        const f = path.join(tmp, name + '.jsonl');
+        fs.writeFileSync(f, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+        return S.runOne(L, S.filesOf(f, { cwd: CWD, home }), { secret: SECRET, ids: { loop: L.IDS } });
+      };
+      r = desk('desktop', 'claude-desktop');
+      ok(same(val(r, 'L1'), { kind: 'interactive', certainty: 'high' }) && r.L1.label === 'derived', `loop L1: l'app desktop con promptSource sdk è interattiva, certezza alta, derivata (CMP-REAL-1: ${JSON.stringify(r.L1)})`);
+      ok(same(val(r, 'L2'), { messages: 3, actions: 2, perMessage: 0.67 }), `loop L2: nell'app desktop i tre prompt della persona contano (turnOrigin sdk con origin.kind human o senza origin, turnOrigin human), la riga system no (${JSON.stringify(val(r, 'L2'))})`);
+      r = desk('vscode', 'claude-vscode');
+      ok(same(val(r, 'L1'), { kind: 'interactive', certainty: 'high' }), 'loop L1: anche l\'estensione per VS Code con promptSource sdk è interattiva');
+      r = desk('sdkpy', 'sdk-py');
+      ok(same(val(r, 'L1'), { kind: 'scripted', certainty: 'high' }) && r.L1.label === 'measured' && val(r, 'L2').messages === 2, `loop L1: lo stesso transcript da sdk-py resta scripted, e turnOrigin sdk senza origin non è la persona (${JSON.stringify(val(r, 'L2'))})`);
+    }
+
     // ---- L2 autonomia
     r = fp('interactive');
     ok(same(val(r, 'L2'), { messages: 2, actions: 3, perMessage: 1.5 }) && r.L2.label === 'derived', 'loop L2: 2 messaggi, 3 azioni, 1.5 per messaggio');

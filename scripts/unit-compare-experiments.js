@@ -130,8 +130,21 @@ async function run(ok) {
       ['un file di memoria letto dopo l\'avvio', f => { f.context.C2.value.push({ path: 'docs/x.md', role: 'nested', pathHash: 'bbbbbbbbbbbbbbb3', chars: 10, lines: 1, hash: 'ccccccccccccccc3', sends: 1, at: 'later' }); }],
       ['un piano scritto nella sessione (non c\'era)', f => { f.loop.L4.value.pathHash = '9999999999999992'; }],
       ['come è andata la corsa (esiti, azioni)', f => { f.outcomes.O2.value = 'no'; f.loop.L2.value.actions = 999; }],
+      // CMP-REAL-2: i server per presenza, mai il numero o l'elenco degli strumenti caricati; il capo, mai i sottoagenti
+      ['gli strumenti differiti caricati di un server (H3, quanti e quali)', f => { f.harness.H3.value.tools = { github: 9 }; f.harness.H3.value.deferred = { github: 7 }; f.harness.H3.value.hmac = { github: 'ddddddddddddddd9' }; }],
+      ['modelli ed effort dei sottoagenti (H1)', f => { f.harness.H1.value.models = { 'lead:claude-opus-5-5': 40, 'other:claude-haiku-5': 2 }; f.harness.H1.value.effort = { lead: 'high', other: 'low' }; }],
     ];
     const bad = noChange.filter(([, m]) => LAYERS.some(l => vary(m)[l] !== h[l])).map(([w]) => w);
+    // CMP-REAL-6 (M13, M14): i server entrano nella preparazione solo se la parte tools è misurata; i non caricati entrano
+    const estTools = fresh(f => { f.harness.H3.labels = { tools: 'estimated', deferred: 'estimated', hmac: 'estimated', unloaded: 'measured' }; });
+    const pEst = XP.setupParts(estTools).harness.H3, pOk = XP.setupParts(fresh()).harness.H3;
+    const unl = XP.setupHashes(SECRET, fresh(f => { f.harness.H3.value.unloaded = 2; }));
+    ok(!('servers' in pEst) && j(pOk) === j({ servers: ['github'], unloaded: 0 }) && unl.harness !== h.harness && unl.prompt === h.prompt,
+      `preparazione H3: senza server se gli strumenti sono stimati, con i server e i non caricati se misurati (${j([pEst, pOk])})`);
+    // l'hash dell'harness dell'impronta segue la stessa regola: i server per presenza, il capo (CMP-REAL-2)
+    const hh = m => F.harnessHash(SECRET, fresh(m).harness).elements;
+    const h0 = hh(), hTools = hh(noChange[noChange.length - 2][1]), hSubs = hh(noChange[noChange.length - 1][1]), hJira = hh(withJira);
+    ok(h0.H3 === hTools.H3 && h0.H1 === hSubs.H1 && h0.H3 !== hJira.H3, 'hash dell\'harness: gli strumenti caricati e i sottoagenti non lo cambiano, un server MCP in più sì');
     ok(!bad.length, `preparazione: restano fuori ${noChange.map(x => x[0]).join(', ')}${bad.length ? ' — NON fuori: ' + bad.join(', ') : ''}`);
     const changes = [
       ['P9', 'prompt', f => { f.prompt.P9.value = 'aaaaaaaaaaaaaaa2'; }],
@@ -166,6 +179,19 @@ async function run(ok) {
     // la medoide: la maggioranza fa il riferimento anche se la prima corsa è quella diversa
     const rm = XP.analyse(def2(), runsOf({ mutA: (f, i) => { if (i === 0) f.prompt.P9.value = 'aaaaaaaaaaaaaaa9'; } }));
     ok(XP.numbersOf(rm).variants[0].ref === 'a01' && XP.numbersOf(rm).variants[0].deviating === 1, 'pulizia: il riferimento è la medoide (meno cambi), non la prima corsa se è quella diversa');
+    // CMP-REAL-2: corse che differiscono solo per gli strumenti differiti caricati e per i sottoagenti sono pulite; una
+    // corsa con un server MCP in più no (esce dalla sua variante), e una variante del prompt con un server in più non è pulita
+    {
+      const noise = (f, i) => { f.harness.H3.value.tools.github = 6 + (i % 4); f.harness.H3.value.hmac.github = 'dddddddddddddd' + String(i % 4).padStart(2, '0'); f.harness.H1.value.models = { 'lead:claude-opus-5-5': 40, ['other:claude-' + (i % 2 ? 'haiku-5' : 'sonnet-5')]: 3 }; f.harness.H1.value.effort = { lead: 'high', other: i % 2 ? 'low' : 'high' }; };
+      // B è una variante del prompt; i riferimenti dei due lati hanno strumenti caricati e sottoagenti diversi (i + 1)
+      const defP = def2({ variants: [{ id: IDA, name: 'A', layer: null }, { id: IDB, name: 'B', layer: 'prompt' }] });
+      const noJira = f => { delete f.harness.H3.value.tools.jira; delete f.harness.H3.value.hmac.jira; };
+      const rq = XP.numbersOf(XP.analyse(defP, runsOf({ mutA: noise, mutB: (f, i) => { noJira(f); noise(f, i + 1); f.prompt.P9.value = 'aaaaaaaaaaaaaaa7'; } })));
+      const rs = XP.numbersOf(XP.analyse(defP, runsOf({ mutA: (f, i) => { noise(f, i); if (i === 3) f.harness.H3.value.tools.linear = 5; }, mutB: (f, i) => { noJira(f); noise(f, i + 1); f.prompt.P9.value = 'aaaaaaaaaaaaaaa7'; } })));
+      const rp = XP.numbersOf(XP.analyse(defP, runsOf({ mutA: noise, mutB: (f, i) => { noise(f, i + 1); f.prompt.P9.value = 'aaaaaaaaaaaaaaa7'; } })));
+      ok(rq.comparisons[0].clean && rq.variants.every(v => v.counted === 12 && v.deviating === 0) && rs.variants[0].deviating === 1 && rs.variants[0].counted === 11 && !rp.comparisons[0].clean && j(rp.comparisons[0].notClean) === j(['harness']),
+        `pulizia: strumenti caricati e sottoagenti diversi restano puliti; un server MCP in più fa uscire la corsa, e sporca una variante del prompt (CMP-REAL-2: ${j([rq.comparisons[0].clean, rq.variants.map(v => v.deviating), rs.variants[0].deviating, rp.comparisons[0].notClean])})`);
+    }
     // non pulito: B cambia anche il contesto
     const ru = XP.analyse(def2(), runsOf({ mutB: f => { f.context.C2.value[0].hash = 'ccccccccccccccc9'; } }));
     const cu = XP.numbersOf(ru).comparisons[0];
