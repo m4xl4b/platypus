@@ -37,11 +37,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
-      # temporary probe for CMP-RUNNER-8 (slow descendant scan on this image); remove once the cause is found
-      - if: runner.os == 'Windows' && matrix.node == 24
-        continue-on-error: true
-        timeout-minutes: 15
-        run: node scripts/probe-winscan.js
       # the tests refuse to start unless the data folder is a temporary one (scripts/test-guard.js)
       - run: node scripts/smoke-test.js
         env:

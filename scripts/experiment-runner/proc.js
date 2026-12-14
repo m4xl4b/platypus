@@ -171,11 +171,16 @@ function powershellPath(env) {
   const p = root && localPath(root, 'win32') ? path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : null;
   return p && fs.existsSync(p) ? p : null;
 }
-// PowerShell cerca Get-CimInstance in tutti i moduli di PSModulePath (o di quello predefinito, che comprende Program Files e i
-// Documenti): senza la sua cache (un LOCALAPPDATA nuovo) e con molti moduli installati l'avvio costa decine di secondi, e una
-// raccolta lenta non vede vivo un intermedio che esce presto (CMP-RUNNER-6). Solo i moduli di Windows: veloce anche a freddo, e
-// nessun modulo messo altrove prende il posto di CimCmdlets
+// Solo i moduli di Windows: nessun modulo messo altrove prende il posto di CimCmdlets
 function psEnv(env, ps) { return { ...env, PSModulePath: path.join(path.dirname(ps), 'Modules') }; }
+// l'ambiente delle raccolte: quello di claude più PSModuleAnalysisCachePath, se c'è. Dove è impostata (l'immagine Windows
+// della CI la fa puntare alla sua cache dei moduli) senza di lei ogni avvio di PowerShell ricostruisce l'analisi dei moduli:
+// una raccolta costava 22 s invece di mezzo secondo, e una raccolta lenta non vede vivo un intermedio che esce presto
+// (CMP-RUNNER-8). È un percorso, non un segreto, ma a claude non serve: va solo alla PowerShell della raccolta
+function scanEnv(parent, child) {
+  const cache = envGet(parent, 'PSModuleAnalysisCachePath', 'win32');
+  return cache ? { ...child, PSModuleAnalysisCachePath: cache } : { ...child };
+}
 // → { found: [{pid, ft}] discendenti nati dopo sinceMs, alive: [{pid, ft}] di quelli in check ancora vivi (stesso ft) }
 function winScan(env, roots, sinceMs, check = []) {
   const ps = powershellPath(env);
@@ -281,4 +286,4 @@ class StreamWatch {
 }
 
 module.exports = { resolveClaude, findGit, gitVersion, readClaude, childEnv, ADDED, ENV_ALLOW, ENV_SHOWN, shownEnv, maskUrl, envGet, killTree, taskkillPath, StreamWatch,
-  treeOps, sweepTree, winScan, psScript, psEnv, fileTime, SID_RE, VERSION_RE, GIT_MIN };
+  treeOps, sweepTree, winScan, psScript, psEnv, scanEnv, fileTime, SID_RE, VERSION_RE, GIT_MIN };

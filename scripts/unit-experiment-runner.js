@@ -69,6 +69,8 @@ function mkWorld(root) {
     [WIN ? 'Path' : 'PATH']: PATHV, SystemRoot: process.env.SystemRoot, windir: process.env.windir, ComSpec: process.env.ComSpec, PATHEXT: process.env.PATHEXT,
     TEMP: path.join(root, 'tmp'), TMP: path.join(root, 'tmp'), USERPROFILE: home, HOME: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     CLAUDE_CONFIG_DIR: cfg, LANG: 'it_IT.UTF-8', ANTHROPIC_API_KEY: 'sk-finta-per-le-prove',
+    // come l'ambiente di chi la usa: dove il sistema imposta la cache dei moduli di PowerShell, c'è (CMP-RUNNER-8)
+    ...(P.envGet(process.env, 'PSModuleAnalysisCachePath', 'win32') ? { PSModuleAnalysisCachePath: P.envGet(process.env, 'PSModuleAnalysisCachePath', 'win32') } : {}),
     // quello che deve restare fuori (CMP-RUN-5)
     NODE_OPTIONS: '--max-old-space-size=4096', PLATYPUS_DATA_DIR: path.join(root, 'pd'), PLATYPUS_PORT: '47999', GITHUB_TOKEN: 'ghp_finto', AWS_SECRET_ACCESS_KEY: 'aws-finto',
     CLAUDE_CODE_USE_BEDROCK: '1', GIT_CONFIG_GLOBAL: hostile, GIT_DIR: path.join(root, 'non-esiste'), GIT_AUTHOR_NAME: 'Max',
@@ -383,10 +385,13 @@ async function run(ok) {
       // l'intermedio vive tre raccolte più un secondo, misurate qui: su un desktop una raccolta è sotto il secondo, sul runner
       // Windows della CI qualche secondo, e con 1,5 s fissi nessuna raccolta lo trovava vivo (CMP-RUNNER-6)
       const pe = P.psEnv({ PSModulePath: 'C:\\Users\\x\\Documents\\WindowsPowerShell\\Modules;C:\\Program Files\\WindowsPowerShell\\Modules', TEMP: 'C:\\t' }, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
-      ok(pe.PSModulePath === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules' && pe.TEMP === 'C:\\t', 'albero (CMP-RUNNER-6): il PowerShell della raccolta cerca i comandi solo nei moduli di Windows (veloce anche senza la sua cache, e nessun modulo messo altrove prende il posto di CimCmdlets)');
+      ok(pe.PSModulePath === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules' && pe.TEMP === 'C:\\t', 'albero (CMP-RUNNER-6): il PowerShell della raccolta cerca i comandi solo nei moduli di Windows (nessun modulo messo altrove prende il posto di CimCmdlets)');
+      const par = { psmoduleanalysiscachepath: 'C:\\cache\\m.txt', FOO: 'x', Path: 'C:\\bin' }, se = P.scanEnv(par, P.childEnv(par, {}, 'win32')), ce = P.childEnv(par, {}, 'win32');
+      ok(se.PSModuleAnalysisCachePath === 'C:\\cache\\m.txt' && se.Path === 'C:\\bin' && !('FOO' in se) && !Object.keys(ce).some(k => /analysiscache/i.test(k)) && !('PSModuleAnalysisCachePath' in P.scanEnv({ FOO: 'x' }, {})),
+        'albero (CMP-RUNNER-8): la raccolta riceve la cache dei moduli di PowerShell, se c\'è (senza, sulla CI una raccolta costava 22 s); claude no');
       // la raccolta si misura con l'ambiente che il runner le dà (sulla CI quello completo era veloce e quello del runner no);
       // le raccolte della corsa passano da un involucro che ne prende i tempi, scritti nel messaggio
-      const runEnv = P.childEnv(w.env, {}, 'win32'), realTree = P.treeOps({ platform: 'win32', env: runEnv }), scans = [];
+      const runEnv = P.scanEnv(w.env, P.childEnv(w.env, {}, 'win32')), realTree = P.treeOps({ platform: 'win32', env: runEnv }), scans = [];
       const timedTree = { kill: realTree.kill, scan: async (...a) => { const t = Date.now(); const r = await realTree.scan(...a); scans.push(Date.now() - t); return r; } };
       const s0 = Date.now(); await P.winScan(runEnv, [process.pid], Date.now(), []); const scanMs = Date.now() - s0;
       const life = Math.max(1500, 3 * scanMs + 1000);

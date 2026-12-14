@@ -306,7 +306,7 @@ async function afterLock({ a, io, say, plan, claude, childEnvBase, gitPath, gitV
       try { fs.writeFileSync(lp, JSON.stringify({ kind: 'plan', v: LOG_V, slug: plan.slug, seed, k, names: plan.variants.map(v => v.name), runsPerVariant: n, order, commit: plan.commit, fp: plan.fp, work: path.basename(work.w), created: io.now() }) + '\n', { flag: 'wx' }); }
       catch { try { W.removeWork(work, { rm: io.rm }); } catch {} refuse('locked', 'Il registro di questo esperimento è appena stato creato da un altro runner: non parto.'); }
     }
-    const tree = io.tree || P.treeOps({ platform: io.platform, env: childEnvBase });
+    const tree = io.tree || P.treeOps({ platform: io.platform, env: P.scanEnv(io.env, childEnvBase) });
     const ctx = { plan, work, io, claude, claudeInfo, env: io.env, gitPath, childEnvBase, order, child: null, kill: null, interrupted: false, tree };
     const onAbort = () => { ctx.interrupted = true; if (ctx.kill) ctx.kill('interrupted'); };
     if (io.abort) { if (io.abort.aborted) onAbort(); else io.abort.addEventListener('abort', onAbort, { once: true }); }
