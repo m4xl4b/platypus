@@ -328,6 +328,13 @@ function orderIndex(tc, tv) {
 }
 // il calendario consigliato (regola 4.2): blocchi di 2k, una permutazione a caso (fissa per l'esperimento) e la sua
 // rovescia (AB BA BA AB …). Platypus lo suggerisce soltanto
+// l'ordine a blocchi da leggere: i nomi di un blocco separati da uno spazio, i blocchi da " · " (prima si incollavano,
+// "haikusonnet sonnethaiku", CMP-CLI-5)
+function orderText(names, k) {
+  const out = [];
+  for (let i = 0; i < names.length; i += k) out.push(names.slice(i, i + k).join(' '));
+  return out.join(' · ');
+}
 function schedule(id, k, blocks) {
   const out = [];
   for (let b = 0; b < blocks; b++) {
@@ -926,7 +933,7 @@ function describe(res, def) {
     tr('Conta solo la preparazione (quello che si decide prima di partire): come è andata una corsa è quello che l\'esperimento misura.'),
   ];
   return { head, warnings, variants, leftOut, late, comparisons, foot, tail: TAIL(),
-    next: { variant: res.next, text: tr('Prossima corsa consigliata: {v}. Ordine bilanciato suggerito: {order} … (Platypus lo suggerisce soltanto).', { v: vName(def, res.next), order: res.order.reduce((acc, x, i) => acc + (i && i % def.variants.length === 0 ? ' ' : '') + x, '') }) } };
+    next: { variant: res.next, text: tr('Prossima corsa consigliata: {v}. Ordine bilanciato suggerito: {order} … (Platypus lo suggerisce soltanto).', { v: vName(def, res.next), order: orderText(res.order, def.variants.length) }) } };
 }
 
 // ---------------------------------------------------------------- il servizio (motore)
@@ -1399,7 +1406,7 @@ function numbersOf(res) {
 
 module.exports = {
   Experiments, FIELDS, FRESH_MS, onTime, timely, settingsHash, analyse, describe, numbersOf, runRange, cleanDefs, cleanDef, cleanDelta, slugOf, setupParts, setupKey, setupHashes, lateParts, ignored, setupChanges,
-  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, pooledSd, plannedOf, badgeOf, BADGE_WORD, MAX_PLANNED, PLANNED_FROM, MIN_N,
+  advisedProp, advisedMean, advise, deltaOf, holm, orderIndex, schedule, orderText, pooledSd, plannedOf, badgeOf, BADGE_WORD, MAX_PLANNED, PLANNED_FROM, MIN_N,
   weightsOf, weightRow, costPerClosed, closedRuns, W_ROWS, // il peso degli strati (K7)
   SETUP_KEYS, BY_AGE, LAYERS, OUTCOME_IDS, TYPE_OF, DEFAULT_PRIMARY, MAX_VARIANTS, MAX_EXPERIMENTS, MAX_NAME, MAX_TASK, OPS, ID_RE, SID_RE, PILOT, U_HIGH, U_LOW, VERSION_GAP, Z975, Z80,
 };

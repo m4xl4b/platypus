@@ -131,7 +131,7 @@ function confirmText(c) {
   const wide = plan.variants.filter(v => broad(v.allowedTools) || v.mcp).map(v => v.name);
   if (wide.length) L.push(`Attenzione: ${wide.join(', ')} permette Bash, strumenti di file senza percorso o server MCP: l'agente può leggere e cambiare qualunque cosa il tuo utente può, e usare la rete.`);
   L.push('');
-  L.push(`Ordine (blocchi specchiati, seme ${seed}): ` + order.map(i => plan.variants[i].name).reduce((acc, x, i) => acc + (i && i % k === 0 ? ' ' : '') + x, ''));
+  L.push(`Ordine (blocchi specchiati, seme ${seed}): ` + XP.orderText(order.map(i => plan.variants[i].name), k));
   L.push(`Tetti: ${usd(cp.perRunUSD)} per corsa · ${usd(cp.totalUSD)} in tutto · ${cp.maxTurns} turni · ${cp.timeoutMin} minuti per corsa`);
   L.push(`Caso peggiore: ${remaining} × ${usd(cp.perRunUSD)} = ${usd(worst)}` + (spent ? ` (già spesi ${usd(spent)})` : ''));
   if (spent + worst > cp.totalUSD) L.push(`Il caso peggiore supera il tetto totale: l'esperimento può fermarsi prima della fine e restare senza verdetto.`);

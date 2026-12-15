@@ -158,7 +158,8 @@ function create(ctx) {
       else if (isInterruption(itext) || o.interruptedByShutdown === true) b.interr++;
       const origin = typeof o.turnOrigin === 'string' ? o.turnOrigin : isRecord(o.origin) && typeof o.origin.kind === 'string' ? o.origin.kind.replace(/-/g, '_') : null;
       if (origin) { const k = ORIGINS.includes(origin) ? origin : 'other'; b.origins[k] = (b.origins[k] || 0) + 1; b.seen++; }
-      const hp = C.humanPrompt(o);
+      // il primo prompt può essere quello del runner (claude -p con il marcatore, CMP-CLI-4): lo script vale come la persona
+      const hp = C.humanPrompt(o) || (firstOf.has(sid) ? null : C.runnerPrompt(o));
       if (hp) {
         const p = { sid, how: hp.how, corr: isCorrection(hp.text), text: null, uuid: typeof o.uuid === 'string' ? o.uuid : null };
         if (!firstOf.has(sid)) { firstOf.add(sid); p.text = hp.text; }

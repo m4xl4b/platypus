@@ -276,7 +276,7 @@ async function run(ok) {
     ok(race.code === 2 && /appena stato creato/.test(race.out) && raceText === 'di un altro\n' && race.spawns.length === 0 && works(w).length === worksBefore,
       'registro (CMP-RUN-14): se il registro compare mentre si conferma, la testa non si scrive sopra (in esclusiva): non parte, e la cartella appena fatta se ne va');
     ok(/9\.9\.9/.test(wrong.out) && wrong.out.includes(fs.realpathSync(FAKE)) && wrong.out.includes(gp) && wrong.out.includes(fs.realpathSync(w.src)) && wrong.out.includes(w.sha) && /seme seme-prova/.test(wrong.out) &&
-      /Ordine .*: (AB BA|BA AB) /.test(wrong.out) && /Caso peggiore: 20 × \$1\.00 = \$20\.00/.test(wrong.out) && /supera il tetto totale/.test(wrong.out) && wrong.out.includes(R.LIMITS[1]) && /Dichiara 10 corse previste/.test(wrong.out) &&
+      /Ordine .*: (A B · B A|B A · A B) /.test(wrong.out) && /Caso peggiore: 20 × \$1\.00 = \$20\.00/.test(wrong.out) && /supera il tetto totale/.test(wrong.out) && wrong.out.includes(R.LIMITS[1]) && /Dichiara 10 corse previste/.test(wrong.out) &&
       /strumenti permessi: Read · Edit\(\.\/\*\*\)/.test(wrong.out) && /\(30\)|\(2\)/.test(wrong.asked[0]),
       'conferma (CMP-RUN-9): claude e git con percorso e versione, il repository vero e il commit, l\'ordine con il seme, il caso peggiore, gli strumenti per variante, i limiti, le corse da dichiarare nel pannello');
 
@@ -338,6 +338,18 @@ async function run(ok) {
       'corse (CMP-RUN-8, CMP-STAT-37): la memoria automatica di quel percorso è vuota a ogni corsa (la nota della corsa prima non c\'è), quella di un altro progetto resta; i transcript restano, tutti nella stessa cartella di progetto');
     ok(positive && snapshot(w) === before && !canaries(w).length && fs.existsSync(path.join(canaryDir, 'keep.txt')) && recs.filter(r => r !== byV.E).every(r => r.junction === true) && keptNoClone(w, 'cinque') && path.dirname(recs[0].cwd) === workOfLog(w, 'cinque'),
       'corse (CMP-RUN-1, -2, -3): il repository sorgente è intatto (riferimenti, HEAD, albero, config, hook); il post-checkout e core.fsmonitor (del sorgente e di una config globale ostile, che con un clone normale girano) non girano mai; una giunzione nel clone non porta la cancellazione fuori; fermato dal tetto, il clone se ne va e la cartella del registro resta per riprendere');
+    // dal transcript della corsa al marcatore che K6 legge (CMP-CLI-4): la prima riga è quella di uno script (-p), e il marcatore
+    // esce lo stesso, con la variante della corsa; P1 conta quel prompt
+    const SS = require(path.join(__dirname, '..', 'src', 'core', 'compare', 'session'));
+    const PP = require(path.join(__dirname, '..', 'src', 'core', 'compare', 'prompt'));
+    const marks = runs5.map(r => {
+      const f = path.join(proj, r.session + '.jsonl');
+      const first = JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]);
+      const fp = SS.runOne(PP, SS.filesOf(f, { source: 'code' }), { secret: 'prova', ids: { prompt: PP.IDS } });
+      return { sdk: first.turnOrigin === 'sdk' && first.entrypoint === 'sdk-cli' && first.promptSource === 'sdk' && first.origin === undefined, mk: fp._marker, typed: fp.P1 && fp.P1.value.typed, variant: r.variant };
+    });
+    ok(marks.length === 5 && marks.every(m => m.sdk && m.mk && m.mk.experiment === 'cinque' && m.mk.variant === m.variant && m.typed === 1),
+      'corse → K6 (CMP-CLI-4): il transcript di ogni corsa ha la prima riga di claude -p (uno script) e il marcatore si legge lo stesso, con la variante giusta');
     const logText = fs.readFileSync(R.logPath(realBase, 'cinque'), 'utf8');
     ok(!/\u001b/.test(r5.out) && !/TESTO-DELLO-STREAM|rumoroso|titolo rubato/.test(r5.out) && !/cruscotto|TESTO-DELLO-STREAM|Altro compito|rumoroso/.test(logText) &&
       log5.filter(l => l.kind === 'run').every(l => j(Object.keys(l).sort()) === j(['attempt', 'charged', 'cost', 'counted', 'end', 'exit', 'kind', 'session', 'slot', 'start', 'stop', 'turns', 'variant', 'version'])),

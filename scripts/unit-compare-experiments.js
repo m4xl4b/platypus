@@ -358,6 +358,13 @@ async function run(ok) {
     const okBlocks = [0, 1, 2, 3].every(b => { const s = sch.slice(b * 6, b * 6 + 6); return [0, 1, 2].every(v => s.filter(x => x === v).length === 2) && j(s.slice(3)) === j(s.slice(0, 3).reverse()); });
     ok(okBlocks && j(XP.schedule(EXP, 3, 4)) === j(sch) && XP.numbersOf(XP.analyse(def2(), [])).next === [IDA, IDB][XP.schedule(EXP, 2, 1)[0]],
       'ordine bilanciato: blocchi di 2k, ogni variante due volte, la seconda metà rovescia la prima (AB BA); fisso per l\'esperimento; il prossimo è la posizione dopo le corse messe');
+    // i nomi dentro un blocco separati, i blocchi da " · " (CMP-CLI-5: prima "haikusonnet sonnethaiku")
+    const d2 = def2(), r0 = XP.analyse(d2, []);
+    const nextText = XP.describe(r0, d2).next.text;
+    const names = r0.order;
+    ok(XP.orderText(['haiku', 'sonnet', 'sonnet', 'haiku'], 2) === 'haiku sonnet · sonnet haiku' && XP.orderText(['a', 'b', 'c'], 3) === 'a b c' && names.length === 8 &&
+      nextText.includes(': ' + names[0] + ' ' + names[1] + ' · ' + names[2] + ' ' + names[3] + ' · ') && nextText.includes(XP.orderText(names, 2)) && !nextText.includes(names[0] + names[1]),
+      'ordine bilanciato (CMP-CLI-5): nel testo del motore i nomi di un blocco sono separati e i blocchi divisi da " · "');
   }
 
   console.log('esperimenti: definizioni, corse, marcatore');

@@ -133,6 +133,19 @@ function humanPrompt(o) {
 }
 const isInterruption = text => /^\s*\[Request interrupted/.test(String(text || ''));
 
+// il prompt di una corsa del runner degli esperimenti (K9): `claude -p` lo scrive come quello di uno script (turnOrigin
+// 'sdk', entrypoint 'sdk-cli', promptSource 'sdk'), quindi humanPrompt non lo prende e il marcatore non si leggeva mai
+// (CMP-CLI-4). Vale come primo prompt della sessione (solo il primo: lo decide prompt.js) se porta un marcatore valido;
+// uno script senza marcatore resta uno script. { text, how: 'marker' } oppure null
+function runnerPrompt(o) {
+  if (!isRecord(o) || o.type !== 'user' || !isRecord(o.message) || o.turnOrigin !== 'sdk') return null;
+  if (o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly || o.promptSource === 'system' || o.origin !== undefined) return null;
+  const c = o.message.content;
+  if (hasToolResult(c)) return null;
+  const text = textOf(c);
+  return parseMarker(text) ? { text, how: 'marker' } : null;
+}
+
 // ---------------------------------------------------------------- errori
 // nel log solo la classe dell'errore, mai il messaggio (un errore di JSON.parse può riportare un pezzo di riga, CMP-PRIV-7)
 const errClass = e => (e && e.constructor && /^[A-Za-z]{1,40}$/.test(e.constructor.name) ? e.constructor.name : 'Error');
@@ -141,5 +154,5 @@ module.exports = {
   M, D, E, LABELS, REASONS, feat, none, weakest,
   NAME_RE, isName, nameOr, closedName, nameList, MAX_LIST,
   hmac, MARKER_RE, parseMarker, stripMarker, markerHash, EXP_SLUG_RE, VARIANT_SLUG_RE, personText, normalise, taskKey, KEY_MIN_CHARS, KEY_MIN_WORDS,
-  textOf, hasToolResult, isRecord, humanPrompt, isInterruption, errClass, INTERACTIVE_ENTRIES, sdkEntry,
+  textOf, hasToolResult, isRecord, humanPrompt, runnerPrompt, isInterruption, errClass, INTERACTIVE_ENTRIES, sdkEntry,
 };

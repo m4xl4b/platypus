@@ -27,7 +27,10 @@ const { hmac, feat, none, weakest, isRecord } = require('./common');
 // sono interattive, non scripted (L1), e i loro prompt sono della persona (P1, la prima richiesta P2–P5 e P9, L2). Le
 // impronte v2 di quelle sessioni erano sbagliate: si rifanno (history.js); la preparazione delle corse dell'app desktop
 // già messe cambia (L1.kind, la prima richiesta) e risulta "ricalcolata", com'è giusto. Le altre sessioni non cambiano
-const VERSION = 3;
+// 4 (CMP-CLI-4): il prompt di una corsa del runner (claude -p, una riga di script con il marcatore) è la prima richiesta:
+// le impronte v3 di quelle sessioni non avevano il marcatore né la prima richiesta, quindi non entravano nell'esperimento;
+// si rifanno. Le altre sessioni non cambiano
+const VERSION = 4;
 
 const EXTRACTORS = ['prompt', 'context', 'harness', 'loop', 'outcomes'].map(l => require('./' + l));
 const IDS = Object.fromEntries(EXTRACTORS.map(x => [x.LAYER, x.IDS]));
