@@ -72,6 +72,8 @@ function main(text) {
   const recFile = path.join(recDir, 'rec-' + Date.now() + '-' + process.pid + '.json');
   const save = () => fs.writeFileSync(recFile, JSON.stringify(rec));
   save();
+  // una corsa che scrive un CLAUDE.md nella cartella sopra il clone: la corsa dopo non deve partire (CMP-CLI-1)
+  if (order['write-parent']) { try { fs.writeFileSync(path.join(cwd, '..', 'CLAUDE.md'), 'scritto da una corsa\n'); } catch {} }
   if (order['no-init-times']) {
     const cf = path.join(recDir, 'no-init-count');
     const n = Number(rd(cf) || 0) + 1;

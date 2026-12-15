@@ -100,7 +100,8 @@ const LIMITS = [
   '- I processi che si staccano (start, setsid, nohup, attività pianificate) possono sopravvivere alla chiusura dell\'albero.',
   '- Il CLAUDE.md, il codice e gli script di prova di un repository ostile girano dentro l\'agente.',
   '- Le impostazioni gestite (aziendali) valgono comunque, e i limiti d\'uso dell\'account sono gli stessi del tuo lavoro.',
-  '- Che cosa carica davvero Claude Code con --setting-sources project (i CLAUDE.md delle cartelle sopra, la memoria utente) non è provato senza farlo girare.',
+  '- Claude Code legge i CLAUDE.md delle cartelle sopra il clone anche con --setting-sources project: il runner si ferma se ne trova uno. Se legga la memoria utente (~/.claude/CLAUDE.md) non è provato.',
+  '- I plugin gestiti (aziendali) si caricano comunque, con le loro skill, i loro agenti e i loro hook.',
 ];
 function confirmText(c) {
   const { plan, claude, claudeInfo, gitPath, gitVer, order, seed, remaining, spent, base, env, resume, workDir, platform } = c;
@@ -172,6 +173,8 @@ async function runOnce(ctx, slot, attempt) {
   const cfgDir = W.configDir(env);
   const cfg = W.writeConfig(work, plan, v, cfgDir);
   W.emptyMemory(W.memoryDir(cfgDir, work.repo));
+  // prima di ogni corsa: anche uno scritto dopo la conferma, magari dall'agente di una corsa prima nella cartella di lavoro
+  W.refuseParentMemory(work.w, true);
   const args = claudeArgs({ plan, v, cfg, budgetFlag: claudeInfo.budgetFlag });
   const start = io.now();
   const watch = new P.StreamWatch();
@@ -265,6 +268,7 @@ async function main(argv, ioIn = {}) {
     const gitVer = P.gitVersion(gitPath, childEnvBase);
     const base = W.prepareBase(io.base || path.join(os.tmpdir(), 'platypus-exp'), io.platform);
     if (W.insideEither(base, plan.repoReal, io.platform)) refuse('work', 'La cartella di lavoro e il repository si contengono: scegli un repository fuori dalla cartella temporanea.');
+    W.refuseParentMemory(base, false); // prima della conferma: un CLAUDE.md sopra la cartella di lavoro (CMP-CLI-1)
     const claudeInfo = P.readClaude(claude, { ...childEnvBase, DISABLE_AUTOUPDATER: '1' }, base);
     const lp = logPath(base, plan.slug);
     const unlock = takeLock(lockPath(base, plan.slug));
