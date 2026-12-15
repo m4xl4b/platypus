@@ -43,7 +43,7 @@ function run(ok) {
   const fp = F.fingerprint(S.filesOf(main, { cwd: '' }), { secret: SECRET });
   ok(fp.version === F.VERSION && fp.source === 'code' && j(fp.errors) === '{}', 'impronta: versione, fonte, nessun estrattore fallito');
   // CMP-REAL-6 (M16): la versione è 3 (CMP-REAL-1: le sessioni dell'app desktop si rifanno); un'altra va scritta qui apposta
-  ok(F.VERSION === 3, `impronta: VERSION 3 (${F.VERSION})`);
+  ok(F.VERSION === 4, `impronta: VERSION 4 (${F.VERSION})`);
   const layersOk = Object.entries(F.IDS).every(([layer, ids]) => ids.every(id => {
     const f = fp[layer] && fp[layer][id];
     return f && (f.value === null ? typeof f.reason === 'string' : typeof f.label === 'string');

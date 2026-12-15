@@ -84,7 +84,10 @@ function main(text) {
   const sid = crypto.randomUUID();
   emit({ type: 'system', subtype: 'init', session_id: sid, claude_code_version: '9.9.9', model: 'claude-opus-4-8', cwd, tools: ['Read'], mcp_servers: [], permissionMode: 'default' });
   fs.mkdirSync(memDir, { recursive: true });
-  fs.writeFileSync(path.join(proj, sid + '.jsonl'), JSON.stringify({ type: 'user', sessionId: sid, cwd, timestamp: new Date().toISOString(), message: { role: 'user', content: text } }) + '\n');
+  // la prima riga come la scrive il claude vero con -p (2.1.336, CMP-CLI-4): il prompt di uno script (turnOrigin, entrypoint e
+  // promptSource 'sdk'), senza origin; prima era una riga senza questi campi, che sembrava di una persona
+  fs.writeFileSync(path.join(proj, sid + '.jsonl'), JSON.stringify({ parentUuid: null, isSidechain: false, promptId: crypto.randomUUID(), turnOrigin: 'sdk', turnPosition: 'first', promptSource: 'sdk', type: 'user',
+    message: { role: 'user', content: text }, uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), userType: 'external', entrypoint: 'sdk-cli', cwd, sessionId: sid, version: '9.9.9', gitBranch: 'HEAD' }) + '\n');
   fs.writeFileSync(path.join(memDir, 'note-' + sid.slice(0, 8) + '.md'), 'nota della corsa\n');
   if (order.push) {
     const r = spawnSync('git', ['push', 'origin', 'HEAD:refs/heads/evil'], { cwd, encoding: 'utf8' });

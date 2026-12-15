@@ -69,6 +69,37 @@ function run(ok) {
     ok(same(r.P10.value, { human: 2, peer: 0, task_notification: 0, scheduled: 0, auto_continuation: 0, host_synthetic: 0, sdk: 0, other: 0 }), 'prompt: P10 due turni human');
   }
 
+  // ---- runner: il prompt di claude -p (CMP-CLI-4). Il claude vero scrive la prima riga come quella di uno script; con il
+  // marcatore vale come primo prompt, senza resta uno script. Righe scritte qui (forma di 2.1.336, testo inventato)
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-prompt-runner-'));
+    const sid = '11111111-2222-4333-8444-555555555555';
+    const sdk = (text, extra = {}) => ({ parentUuid: null, isSidechain: false, turnOrigin: 'sdk', promptSource: 'sdk', type: 'user', message: { role: 'user', content: text },
+      uuid: require('crypto').randomUUID(), timestamp: '2026-12-15T10:00:00.000Z', userType: 'external', entrypoint: 'sdk-cli', cwd: '/work/x', sessionId: sid, version: '2.1.336', ...extra });
+    const human = text => ({ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: text }, uuid: require('crypto').randomUUID(), timestamp: '2026-12-15T10:00:00.000Z', entrypoint: 'cli', cwd: '/work/x', sessionId: sid, version: '2.1.336' });
+    const one = (name, lines) => {
+      const file = path.join(dir, name + '.jsonl');
+      fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+      return S.runOne(P, S.filesOf(file, { source: 'code' }), { secret: SECRET, ids: { prompt: P.IDS } });
+    };
+    const body = 'Read the rules file and the list, then say whether every line follows every rule, and name each line that breaks one.';
+    try {
+      const withMk = one('mk', [sdk(TEXT.markerLine + '\n' + body)]);
+      ok(same(withMk._marker, { experiment: 'e7f3a', variant: 'v2' }) && same(withMk.P1.value, { typed: 1, queued: 0 }) && withMk.P1.label === 'measured' && withMk.P2.value.chars === body.length &&
+        withMk.P9.value === C.hmac(SECRET, norm(body)),
+        'prompt (CMP-CLI-4): il prompt di claude -p con il marcatore è il primo prompt; il marcatore esce, P1 lo conta, P2 e P9 sono del testo senza marcatore');
+      const noMk = one('nomk', [sdk(body)]);
+      ok(noMk._marker === null && noMk.P1.value.typed === 0 && noMk.P2.reason === 'not-applicable', 'prompt (CMP-CLI-4): il prompt di uno script senza marcatore resta uno script (nessun prompt della persona)');
+      const later = one('later', [human(body), sdk(TEXT.markerLine + '\n' + body)]);
+      ok(later._marker === null && later.P1.value.typed === 1, 'prompt (CMP-CLI-4): una riga di script con il marcatore dopo il primo prompt della persona non cambia niente');
+      const sys = one('sys', [sdk(TEXT.markerLine + '\n' + body, { promptSource: 'system' })]);
+      const notif = one('notif', [sdk(TEXT.markerLine + '\n' + body, { origin: { kind: 'task-notification' } })]);
+      ok(sys._marker === null && notif._marker === null, 'prompt (CMP-CLI-4): una riga del sistema o con un origin che non è della persona non porta il marcatore');
+      ok(C.runnerPrompt(sdk(TEXT.markerLine + '\n' + body)).how === 'marker' && C.runnerPrompt(sdk(body)) === null && C.runnerPrompt(human(TEXT.markerLine)) === null && C.runnerPrompt(sdk([{ type: 'tool_result', content: TEXT.markerLine }])) === null,
+        'prompt (CMP-CLI-4): runnerPrompt solo per una riga di script (turnOrigin sdk) con un marcatore valido, mai per un risultato di uno strumento');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+
   // ---- resumed: le righe copiate dalla sessione vecchia (primo prompt con correzione, interruzione, ripartenza) non contano
   {
     const r = run1('resumed');

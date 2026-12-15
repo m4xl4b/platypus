@@ -14,6 +14,8 @@
   const E = { open: false, data: null, titles: new Map(), error: null, loading: false, busy: false, msg: null,
     tag: null, form: null, results: new Map(), shown: new Set(), runsOpen: new Set(), seq: 0 };
   const box = () => $('#experiments');
+  // l'ordine a blocchi come lo scrive il motore (compare/experiments.js orderText): i blocchi separati da " · " (CMP-CLI-5)
+  const orderText = (names, k) => { const out = []; for (let i = 0; i < names.length; i += Math.max(1, k)) out.push(names.slice(i, i + Math.max(1, k)).join(' ')); return out.join(' · '); };
 
   function h(tag, attrs, ...kids) {
     const e = document.createElement(tag);
@@ -313,7 +315,7 @@
     }
     sec.append(ul);
     const next = x.variants.find(v => v.id === x.next);
-    if (next) sec.append(h('p', { class: 'dim', text: tr('Prossima corsa consigliata: {v}. Ordine bilanciato suggerito: {order} …', { v: next.name, order: x.order.join(' ') }) }));
+    if (next) sec.append(h('p', { class: 'dim', text: tr('Prossima corsa consigliata: {v}. Ordine bilanciato suggerito: {order} …', { v: next.name, order: orderText(x.order, x.variants.length) }) }));
     if (E.shown.has(x.id)) { sec.append(runsList(x)); sec.append(resultsView(x)); }
     return sec;
   }
