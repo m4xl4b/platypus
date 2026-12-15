@@ -156,6 +156,26 @@ function writeConfig(work, plan, v, cfgDir) {
   return { settings: work.settings, mcp, deny: denyRules(work, plan, cfgDir) };
 }
 
+// ---------------------------------------------------------------- i CLAUDE.md nelle cartelle sopra (CMP-CLI-1)
+// Claude Code legge anche i CLAUDE.md e i CLAUDE.local.md delle cartelle sopra il progetto, con --setting-sources project
+// compreso (provato sul claude vero 2.1.336): uno sopra il clone (nella cartella temporanea o più su, fino alla radice)
+// entrerebbe in ogni corsa di ogni variante, istruzioni che nessuno ha scelto. Questi sono quelli che ci sono, da dir in su
+const PARENT_MEMORY = ['CLAUDE.md', 'CLAUDE.local.md'];
+function parentMemory(dir) {
+  const found = [];
+  let d = path.resolve(dir);
+  for (;;) {
+    for (const f of PARENT_MEMORY) { const p = path.join(d, f); try { fs.lstatSync(p); found.push(p); } catch {} }
+    const up = path.dirname(d);
+    if (up === d) return found;
+    d = up;
+  }
+}
+function refuseParentMemory(dir, during) {
+  const found = parentMemory(dir);
+  if (found.length) refuse('parent-memory', `C'è ${found[0]}: Claude Code legge i CLAUDE.md delle cartelle sopra il progetto anche con --setting-sources project, quindi entrerebbe in ogni corsa. Spostalo (o fai puntare la cartella temporanea altrove)` + (during ? ' e riprendi con --resume.' : ' e riprova.'));
+}
+
 // ---------------------------------------------------------------- la memoria automatica di quel percorso (CMP-RUN-8)
 // Claude Code tiene i transcript e la memoria automatica in <config>/projects/<percorso con ogni carattere che non è una
 // lettera o una cifra cambiato in "-">/; Platypus non ha bisogno di questa codifica altrove (legge i transcript dal cwd
@@ -188,4 +208,4 @@ function emptyMemory(m) {
 }
 
 module.exports = { prepareBase, makeWork, openWork, checkWork, removeRepo, removeWork, insideEither, same, cloneArgs, checkoutArgs, remoteArgs, gitBase, gitEnv, cloneAt, cleanClone, applyVariant,
-  settingsOf, denyRules, writeConfig, rulePath, projectDirName, configDir, memoryDir, emptyMemory, MARKER, MARKER_TEXT, DENY_STATIC, REMOVED, WORK_RE };
+  settingsOf, denyRules, writeConfig, parentMemory, refuseParentMemory, PARENT_MEMORY, rulePath, projectDirName, configDir, memoryDir, emptyMemory, MARKER, MARKER_TEXT, DENY_STATIC, REMOVED, WORK_RE };

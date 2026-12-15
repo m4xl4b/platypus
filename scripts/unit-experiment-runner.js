@@ -357,6 +357,25 @@ async function run(ok) {
       if (rec && rec.grandchild) procs.push(rec.grandchild);
       return { ...r, file, runs, rec, ms: Date.now() - t0, stop: logOf(w, slug).filter(l => l.kind === 'stop').pop() };
     };
+    // CMP-CLI-1: Claude Code legge i CLAUDE.md delle cartelle sopra il progetto (provato sul claude vero): il runner li cerca
+    {
+      const top = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-sopra-')), deep = path.join(top, 'a', 'b');
+      fs.mkdirSync(deep, { recursive: true });
+      fs.writeFileSync(path.join(top, 'CLAUDE.local.md'), 'x'); fs.writeFileSync(path.join(deep, 'CLAUDE.md'), 'x');
+      const mine = W.parentMemory(deep).filter(p => p.startsWith(top));
+      fs.rmSync(top, { recursive: true, force: true });
+      ok(j(mine) === j([path.join(deep, 'CLAUDE.md'), path.join(top, 'CLAUDE.local.md')]), 'memoria sopra (CMP-CLI-1): i CLAUDE.md e CLAUDE.local.md da una cartella fino alla radice, il più vicino prima');
+      const above = path.join(path.dirname(w.base), 'CLAUDE.md');
+      fs.writeFileSync(above, 'istruzioni che nessuno ha scelto\n');
+      clearFake(w);
+      const r0 = await runExp(w, writeExp(w, spec(w, { experiment: 'memoria-sopra-prima' })));
+      fs.rmSync(above, { force: true });
+      ok(r0.code === 2 && r0.asked.length === 0 && r0.out.includes(above) && /--setting-sources project/.test(r0.out) && !recsOf(w).length,
+        'memoria sopra (CMP-CLI-1): un CLAUDE.md sopra la cartella di lavoro → non parte, prima della conferma, e lo nomina');
+      const mid = await capRun('memoria-sopra-durante', 'fake:write-parent\nfake:cost=0.1\n', { perRunUSD: 0.2, totalUSD: 1 });
+      ok(mid.runs.length === 1 && mid.stop && mid.stop.reason === 'error' && /CLAUDE\.md/.test(mid.out) && /--resume/.test(mid.out),
+        `memoria sopra (CMP-CLI-1): una corsa scrive un CLAUDE.md nella cartella di lavoro → la corsa dopo non parte, l'esperimento si ferma e si riprende (${mid.runs.length} corsa, fermo: ${mid.stop && mid.stop.reason})`);
+    }
     const over = await capRun('tetto-corsa', 'fake:overspend\n', {});
     ok(over.runs.length === 1 && over.runs[0].stop === 'run-cap' && over.runs[0].counted && over.runs[0].cost === null && over.runs[0].charged >= 1 && over.rec && over.rec.hung && over.ms < 20000 && !alive(over.rec.pid) && over.stop.reason === 'total-cap',
       `tetti: la stima dallo stream passa il tetto per corsa → la corsa si chiude (${over.ms} ms), conta, e senza result vale almeno il tetto (${over.runs[0] && over.runs[0].charged})`);
