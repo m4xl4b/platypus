@@ -21,6 +21,7 @@ const { load: loadTimeline } = require('./timeline');
 const { canon, sha256, checkSeal, userText, resultText } = require('./ledger');
 const { forEachLine, isRecord } = require('./parcel/reader');
 const { scrub } = require('./store/privacy');
+const { INTERACTIVE_ENTRIES } = require('./compare/common');
 const { tr } = require('../i18n');
 
 const FORMAT = 'platypus-session-report-1';
@@ -241,17 +242,23 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
     model: { compactions: rows.filter(r => r.kind === 'compaction').map(r => pickRow(r, ['t', 'agent', 'trigger', 'pre', 'post'])) },
     errors: actions.filter(r => r.result === 'error').map(brief),
     rules: T.rules,
-    limits: limitsOf({ T, actions, officeSeen, seal, kinds, demo }),
+    limits: limitsOf({ T, rows, actions, officeSeen, seal, kinds, demo }),
     timeline: events,
   };
   return jsonClean(report);
 }
 
 // i limiti di questo report, scritti per questo report
-function limitsOf({ T, actions, officeSeen, seal, kinds, demo }) {
+function limitsOf({ T, rows = [], actions, officeSeen, seal, kinds, demo }) {
   const out = [];
   if (demo) out.push(tr('È una sessione della demo: niente di questo è successo davvero.'));
   if (T.from === 'ledger') out.push(tr('Il transcript non c\'è più: il report viene dal registro di Platypus, senza testo e senza quello che il registro non tiene.'));
+  // il registro tiene la lettura di quando la riga è stata letta, e non si riscrive (il sigillo resta): prima della
+  // correzione i turni scritti da te nell'app desktop o in un IDE vi stanno come "sdk". Oggi su una sessione così "sdk"
+  // nel transcript principale non viene più fuori (ledger.js, deskOrigin)
+  const deskOld = T.from === 'ledger' && rows.some(r => r.kind === 'session' && INTERACTIVE_ENTRIES.has(r.entry))
+    ? rows.filter(r => r.kind === 'prompt' && r.agent === 'main' && r.origin === 'sdk').length : 0;
+  if (deskOld) out.push(tr('Il registro ha letto questa sessione dell\'app desktop o di un IDE con una versione di Platypus che segnava come "sdk" i turni scritti da te: {n} turni "sdk" sono probabilmente tuoi. Il registro non si riscrive, per non rompere il sigillo.', { n: deskOld }));
   const derived = actions.filter(a => a.source && a.source.approval === 'derived').length;
   if (derived) out.push(tr('Per {n} azioni Claude Code non ha scritto chi le ha approvate (una versione più vecchia): l\'approvazione è dedotta dal risultato.', { n: derived }));
   if (!officeSeen) out.push(tr('Nessuna risposta dall\'ufficio di Platypus: gli hook non c\'erano o Platypus era chiuso, e il tempo di risposta non si conosce.'));

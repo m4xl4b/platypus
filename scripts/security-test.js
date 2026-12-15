@@ -130,7 +130,10 @@ async function engine(ok) {
     const { scrub, excerpt, guardDoc, MAX_SCRUB } = core('store', 'privacy');
     const GEN = { dashes: n => 'a-'.repeat(n / 2), dashpw: n => '--' + 'a-'.repeat(n / 2) + ' ', atdot: n => 'a@a' + '.a'.repeat(n / 2), dotsA: n => 'a.'.repeat(n / 2) };
     const N = 30000; // senza il limite: più di 2 s l'uno
-    const ms = f => { const t0 = process.hrtime.bigint(); f(); return Number(process.hrtime.bigint() - t0) / 1e6; };
+    // il migliore di tre: una pausa del runner (sulla CI macOS lo stesso codice è andato da 55 a 469 ms) non è il costo
+    // del filtro, mentre il costo quadratico (più di 2 s senza il limite) c'è a ogni giro (CMP-RUNNER-9)
+    const once = f => { const t0 = process.hrtime.bigint(); f(); return Number(process.hrtime.bigint() - t0) / 1e6; };
+    const ms = f => Math.min(once(f), once(f), once(f));
     let worst = 0, longest = 0;
     for (const g of Object.values(GEN)) {
       // i due casi veri: il tipo di un sottoagente (history.recordStep) e il nome di un tag nei rilasci del giorno
@@ -138,7 +141,7 @@ async function engine(ok) {
       worst = Math.max(worst, ms(() => excerpt('v' + g(N))));
       worst = Math.max(worst, ms(() => guardDoc({ _id: 'x', text: 'v' + g(N) }, { text: 'excerpt' }, [])));
     }
-    ok(worst < 400 && MAX_SCRUB > 0 && longest <= MAX_SCRUB, `SEC-FUZZ-3: scrub() ed excerpt() su ${N} caratteri scelti male: al massimo ${worst.toFixed(0)} ms (limite 400), testo guardato fino a ${MAX_SCRUB} caratteri`);
+    ok(worst < 400 && MAX_SCRUB > 0 && longest <= MAX_SCRUB, `SEC-FUZZ-3: scrub() ed excerpt() su ${N} caratteri scelti male: al massimo ${worst.toFixed(0)} ms (il migliore di tre; limite 400), testo guardato fino a ${MAX_SCRUB} caratteri`);
     // quello che serviva resta: i segreti nei testi normali si tolgono, e gli estratti sono quelli di prima
     const long = 'riga '.repeat(100) + 'password=hunter2 ' + 'coda '.repeat(2000);
     ok(scrub('curl -H "Authorization: Bearer abcdefgh12345678" x') === 'curl -H "Authorization: [secret] [token]" x' && !/hunter2/.test(scrub(long)) && !/hunter2/.test(excerpt(long, 600))

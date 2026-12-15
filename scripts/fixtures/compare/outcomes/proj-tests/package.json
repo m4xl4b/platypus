@@ -1,0 +1,8 @@
+{
+  "name": "demo-tests",
+  "scripts": {
+    "test": "node t.js",
+    "check:unit": "node u.js",
+    "build": "node b.js"
+  }
+}

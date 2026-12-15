@@ -98,7 +98,7 @@ function cleanValue(v, where) {
     const out = {};
     for (const k of Object.keys(v)) {
       if (v[k] === undefined) continue; // come in JSON: un campo undefined non c'è
-      if (k === '' || k.includes('.') || k.includes('$')) fail('invalid-document', `${where}: nome di campo non permesso ${JSON.stringify(k)} (niente "." né "$")`);
+      if (k === '' || k.includes('.') || k.includes('$')) fail('invalid-document', `${where || 'documento'}: un nome di campo non permesso (niente "." né "$"; il nome non si ripete: può essere un dato, CMP-STORE-2)`);
       setOwn(out, k, cleanValue(v[k], where ? `${where}.${k}` : k));
     }
     return out;

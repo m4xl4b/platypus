@@ -1,0 +1,7 @@
+{
+  "name": "demo-notests",
+  "scripts": {
+    "build": "node b.js",
+    "start": "node s.js"
+  }
+}

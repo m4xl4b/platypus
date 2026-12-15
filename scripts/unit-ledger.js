@@ -234,10 +234,81 @@ function sealTests(ok) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// le righe di una sessione dell'app desktop come le scrive Claude Code (verifica finale 2.21 sui dati veri): entrypoint
+// claude-desktop su ogni riga, le parole della persona con turnOrigin/promptSource 'sdk' e spesso senza origin
+function deskLines(cwd, sid, ep = 'claude-desktop') {
+  const c = { sessionId: sid, cwd, version: '2.1.340', entrypoint: ep, userType: 'external' };
+  const u = (uuid, n, content, extra = {}) => ({ ...c, type: 'user', uuid, timestamp: ts(n), turnOrigin: 'sdk', promptSource: 'sdk', ...extra, message: { role: 'user', content } });
+  return [
+    u('d1', 0, 'fix the login bug please'),                                                   // la persona, senza origin
+    u('d2', 10, [{ type: 'text', text: 'and now the tests' }], { origin: { kind: 'human' } }), // la persona, con origin.kind
+    u('d3', 20, '<task-notification>done</task-notification>'),                                // l'ambiente: un tag in apertura
+    u('d4', 30, 'Continue from where you left off.', { promptSource: 'system' }),             // scritto dal sistema
+    u('d5', 40, '<system-reminder>be brief</system-reminder>'),                               // nessuna parola della persona
+    { ...c, type: 'attachment', uuid: 'd6', timestamp: ts(50), turnOrigin: 'sdk', attachment: { type: 'queued_command', prompt: 'also update the docs' } }, // in coda, della persona
+    u('d9', 70, '<teammate-message>hi</teammate-message>', { origin: { kind: 'peer' } }),      // un altro agente: lo dice origin.kind
+    { ...c, type: 'attachment', uuid: 'd7', timestamp: ts(60), turnOrigin: 'sdk', attachment: { type: 'queued_command', prompt: '<tools-used-before-summary>x</tools-used-before-summary>' } },
+  ];
+}
+const deskOrigins = (lines, aid = 'main') => {
+  const ctx = { sid: 'desk', aid, cwd: '' }, out = {};
+  lines.forEach((j, i) => { for (const e of L.extract(j, ctx, i)) if (e.doc.kind === 'prompt') out[e.doc._id.split(':p:')[1]] = e.doc.origin; });
+  return out;
+};
+
+// chi ha cominciato i turni nell'app desktop e negli IDE: la regola del confronto 2.21 (compare/common.js humanPrompt).
+// Il registro già scritto non si rilegge: i sigilli fatti con la lettura di prima restano intatti
+function deskTests(ok) {
+  console.log('registro: i turni dell\'app desktop');
+  const d = deskOrigins(deskLines('D:/w/app', 'desk'));
+  ok(d.d1 === 'human' && d.d2 === 'human' && d.d6 === 'human', `app desktop: le parole della persona (turnOrigin "sdk" senza origin, con origin.kind "human", in coda) sono "human" (${d.d1}, ${d.d2}, ${d.d6})`);
+  ok(d.d3 === 'system' && d.d4 === 'system' && d.d5 === 'system' && d.d7 === 'system' && d.d9 === 'peer', `app desktop: un tag dell'ambiente, promptSource "system", un promemoria da solo, un riassunto in coda sono del sistema; un altro agente è quello che dice origin.kind (${d.d3}, ${d.d4}, ${d.d5}, ${d.d7}, ${d.d9})`);
+  const cli = deskOrigins(deskLines('D:/w/app', 'desk', 'cli')), ide = deskOrigins(deskLines('D:/w/app', 'desk', 'claude-vscode')), sdk = deskOrigins(deskLines('D:/w/app', 'desk', 'sdk-ts'));
+  ok(cli.d1 === 'human' && ide.d1 === 'human' && ide.d3 === 'system', 'la riga di comando e gli IDE come l\'app desktop');
+  ok(sdk.d1 === 'sdk' && sdk.d2 === 'human' && sdk.d3 === 'sdk', 'un ingresso SDK vero resta "sdk" (uno script); origin.kind "human" vince comunque');
+  const sub = deskOrigins(deskLines('D:/w/app', 'desk'), 'sub1');
+  ok(sub.d1 !== 'human' && sub.d3 !== 'human', 'in un sottoagente niente di questo: il compito non è della persona');
+
+  // un registro scritto e sigillato con la lettura di prima (i turni della persona come "sdk")
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-desk-'));
+  try {
+    const base = path.join(tmp, 'claude'), cwd = path.join(tmp, 'work', 'app').replace(/\\/g, '/');
+    const sid = 'desk-1';
+    const main = write(path.join(base, 'projects', 'p1', sid + '.jsonl'), deskLines(cwd, sid));
+    const h = rejectHistory(), coll = h.store.collection('ledger');
+    const ctx = { sid, aid: 'main', cwd: '' };
+    deskLines(cwd, sid).forEach((j, i) => { for (const e of L.extract(j, ctx, i)) { const doc = { ...e.doc, project: 'proj-1' }; if (doc.kind === 'prompt') doc.origin = 'sdk'; h.queue('ledger', doc, { merge: e.merge }); } });
+    const c0 = L.chainOf(sid, coll.find({ session: sid }));
+    let now = T0 + 3600000;
+    h.queue('ledger', { _id: `${sid}:main:seal:${c0.count}`, project: 'proj-1', t: now, session: sid, agent: 'main', kind: 'seal', head: c0.head, count: c0.count, first: c0.first, last: c0.last });
+    h.store.setMeta(L.META, JSON.stringify({ [path.relative(base, main).replace(/\\/g, '/')]: { off: fs.statSync(main).size, seen: now, cwd } }));
+    h.store.setMeta(L.META_PAST, 'done');
+    const sdkBefore = coll.count({ session: sid, kind: 'prompt', origin: 'sdk' });
+    const parcels = { files: id => (id === sid ? { main, cwd, source: 'code', subs: [] } : null) };
+    const office = ended => ({ sessions: new Map([[sid, { id: sid, cwd, demo: false, ended }]]) });
+    const led = new L.Ledger({ history: h, parcels, base, clock: () => now, readSettings: () => null });
+    led.sweep(office(true));
+    const st0 = L.checkSeal(coll.find({ session: sid }), sid);
+    ok(h.rejected === 0 && sdkBefore === 8 && coll.count({ session: sid, kind: 'prompt', origin: 'sdk' }) === 8 && st0.state === 'intact',
+      `la lettura nuova non riscrive il registro già letto: i turni restano come sono stati sigillati, il sigillo è intatto (${st0.state})`);
+    // la sessione ripresa: le righe nuove con la lettura nuova, il vecchio sigillo copre la sua parte, poi uno nuovo
+    append(main, [{ sessionId: sid, cwd, version: '2.1.340', entrypoint: 'claude-desktop', type: 'user', uuid: 'd8', timestamp: new Date(now + 1000).toISOString(), turnOrigin: 'sdk', promptSource: 'sdk', message: { role: 'user', content: 'one more thing' } }]);
+    now += 2000;
+    led.sweep(office(false));
+    const st1 = L.checkSeal(coll.find({ session: sid }), sid);
+    now += L.SEAL_ENDED_MS + 1000;
+    led.sweep(office(true));
+    const st2 = L.checkSeal(coll.find({ session: sid }), sid);
+    ok(coll.get(`${sid}:main:p:d8`).origin === 'human' && st1.state === 'grown' && st1.added === 1 && st2.state === 'intact' && st2.seals === 2 && h.rejected === 0,
+      `ripresa: la riga nuova è "human", il sigillo vecchio copre ancora la sua parte (${st1.state}), poi un sigillo nuovo (${st2.state}, ${st2.seals})`);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 function run(ok) {
   extractTests(ok);
   ledgerTests(ok);
   sealTests(ok);
+  deskTests(ok);
 }
 
 module.exports = { run };
