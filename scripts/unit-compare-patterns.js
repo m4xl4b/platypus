@@ -495,7 +495,6 @@ async function run(ok) {
     const store = declareCollections(openStore({ backend: 'memory', guard: 'reject', requireFields: true }));
     const history = { store, keys: { canonical: k => k, allKeys: k => [k] } };
     const kinds = new KM.Kinds({ history, secret: 'prova-k5' });
-    const pat = new P.Patterns({ history, kinds });
     const R = rng(8), K = '0123456789abcdef', N = 5000;
     const base = U.base();
     for (let i = 0; i < N; i++) {
@@ -509,16 +508,26 @@ async function run(ok) {
       store.collection('fingerprints').put({ _id: 'p' + i, project: K, t: T0 + i * 60000, ...CS.toDoc(fp, { at: T0 }) });
     }
     kinds.view(); // la vista dei tipi c'è già nel motore (10 s di cache): qui si misura solo il calcolo degli schemi
-    let worst = 0, last = Date.now();
-    const iv = setInterval(() => { const now = Date.now(); worst = Math.max(worst, now - last); last = now; }, 5);
-    const t0 = Date.now();
-    const v = await pat.view({ project: K });
-    const ms = Date.now() - t0;
-    const t1 = Date.now();
-    await pat.view({ project: K });
-    const cached = Date.now() - t1;
-    clearInterval(iv);
-    ok(v.status === 200 && v.body.n === N && worst < Math.max(300, ms / 10) && cached < 500, `5000 impronte: la prima vista ${ms} ms in tutto, ma il motore non resta fermo più di ${worst} ms di fila (pezzi da ${25} ms; al più 300 ms o un decimo del totale, su una macchina lenta); la stessa vista dalla cache ${cached} ms; m = ${v.body.result.m}`);
+    // fino a tre prove, ci si ferma alla prima che sta nel tempo: una pausa del runner della CI (su macOS lo stesso codice
+    // cambia di parecchie volte da un giro all'altro) non è il costo del codice, mentre un codice lento è lento a ogni prova
+    // (CMP-RUNNER-10)
+    const measure = async () => {
+      const pat = new P.Patterns({ history, kinds }); // nuovo: niente cache dalla prova prima
+      let worst = 0, last = Date.now();
+      const iv = setInterval(() => { const now = Date.now(); worst = Math.max(worst, now - last); last = now; }, 5);
+      const t0 = Date.now();
+      const v = await pat.view({ project: K });
+      const ms = Date.now() - t0;
+      const t1 = Date.now();
+      await pat.view({ project: K });
+      const cached = Date.now() - t1;
+      clearInterval(iv);
+      return { v, ms, worst, cached };
+    };
+    let r, tries = 0;
+    do { r = await measure(); tries++; } while (tries < 3 && !(r.worst < 300 && r.cached < 500));
+    const { v, ms, worst, cached } = r;
+    ok(v.status === 200 && v.body.n === N && worst < 300 && cached < 500, `5000 impronte: la prima vista ${ms} ms in tutto, ma il motore non resta fermo più di ${worst} ms di fila (pezzi da ${25} ms; limite 300; prove ${tries} di 3); la stessa vista dalla cache ${cached} ms; m = ${v.body.result.m}`);
   }
 }
 
