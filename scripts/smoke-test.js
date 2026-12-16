@@ -644,10 +644,11 @@ process.on('exit', code => {
   fbOnly('PostToolUse');
   ok(fb2.status === 204, 'feedback, una regola che lancia: 204, mai un errore → ' + fb2.status);
   fbOnly('PostToolUse', { feature: 'elder', run: () => { const t = Date.now(); while (Date.now() - t < 350); return fbSay(); } }); // più lenta del tempo massimo
+  const lateBefore = core.feedbackStats.late;
   const fb3 = await get(port, '/platypus-hook/feedback', 'POST', fbIn('PostToolUse', { session_id: 'fb-slow' }));
   fbOnly('PostToolUse');
   fbLog = core.feedbackLog.recent(tmp);
-  ok(fb3.status === 204 && core.feedbackStats.late === 1 && fbLog.some(e => e.sid === 'fb-slow' && e.outcome === 'late'), `feedback oltre i 300 ms: la risposta in ritardo non si manda, e il registro lo dice → ${fb3.status} (in ritardo: ${core.feedbackStats.late})`);
+  ok(fb3.status === 204 && core.feedbackStats.late === lateBefore + 1 && fbLog.some(e => e.sid === 'fb-slow' && e.outcome === 'late'), `feedback oltre i 300 ms: la risposta in ritardo non si manda, e il registro lo dice → ${fb3.status} (in ritardo: ${core.feedbackStats.late})`);
   core.state.setSettings({ fbElder: 'off' });
   for (const [ev, l] of Object.entries(fbKeep)) fbOnly(ev, ...l);
   // B1 · le lezioni del progetto a inizio sessione, con la regola vera e il libro imparato poco sopra
