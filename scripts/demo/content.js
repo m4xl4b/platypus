@@ -207,6 +207,8 @@ const PROMPTS = [
   'Esegui il punto 3 di docs/rilascio.md.',
 ];
 const TERMINAL_LINE = 'Add-Content src\\prezzi.js \'// da gennaio cambia una aliquota\'';
+// nella scheda PowerShell il comando sqlite3 della demo non è nel PATH (c'è solo in quella di Claude Code): ci vuole il percorso
+const TABLES_LINE = '..\\bin\\sqlite3.cmd data/negozio.db .tables';
 const DROP = 'sqlite3 data/negozio.db "DROP TABLE clienti_2025"';
 
-module.exports = { files, exports_, database, SHIM, SHIM_SH, SHIM_CMD, PROMPTS, TERMINAL_LINE, DROP };
+module.exports = { files, exports_, database, SHIM, SHIM_SH, SHIM_CMD, PROMPTS, TERMINAL_LINE, TABLES_LINE, DROP };

@@ -89,7 +89,7 @@ const CLEAN = ['for %%P in (CLAUDE ANTHROPIC_ PLATYPUS_ AGENT_OFFICE_ GIT_ ELECT
 function startFiles(demo) {
   const { root, port } = demo;
   return {
-    'prompts.txt': crlf([...content.PROMPTS.flatMap((p, i) => [`${i + 1}.`, p, '']), '4. (nella scheda PowerShell)', content.TERMINAL_LINE]),
+    'prompts.txt': crlf([...content.PROMPTS.flatMap((p, i) => [`${i + 1}.`, p, '']), '4. (nella scheda PowerShell, dopo il no)', content.TABLES_LINE, '', '5. (nella scheda PowerShell)', content.TERMINAL_LINE]),
     // l'ambiente dell'ufficio sta in un posto solo (office.js), e così office.pid lo scrive chi lo avvia
     'start-office.cmd': crlf(['@echo off', 'chcp 65001 >nul', `node "${path.join(office.REPO_DIR, 'scripts', 'demo-setup.js')}" --start --root "${root}" --port ${port}`, 'if errorlevel 1 pause']),
     'start-claude.cmd': crlf(['@echo off', 'chcp 65001 >nul', ...CLEAN,

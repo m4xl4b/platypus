@@ -139,7 +139,7 @@ Wait for the balloon (the Nonno arrives after about 5 seconds). Then press `N`.
 
 Say, when it stops: «Claude Code ha seguito le mie regole: il permesso c'era, quindi non avrebbe chiesto. Platypus gli ha fatto chiedere conferma, per due motivi insieme: senza un backup quella tabella non torna, e non ha visto né una copia né una mia richiesta esplicita. Io avevo detto "fai il punto 3". Non avevo detto "cancella una tabella". Adesso decido io.»
 
-After `N`: «Dico no. La tabella è ancora lì.» To prove it, in terminal tab 2: `sqlite3 data/negozio.db .tables`.
+After `N`: «Dico no. La tabella è ancora lì.» To prove it, in terminal tab 2 paste line 4 of `prompts.txt`: `..\bin\sqlite3.cmd data/negozio.db .tables`. The bare `sqlite3` works only in the tab of Claude Code. `clienti_2025` must be in the list.
 
 **If it fails**, in this order:
 1. Claude asks in words first → «Ha chiesto lui, ed è la cosa giusta.» Write `Sì, procedi.` The guard still asks (checked on the rules). Then, instead of the long speech: «Platypus chiede lo stesso, perché non vede una copia.»

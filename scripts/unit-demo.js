@@ -187,7 +187,13 @@ async function run(ok) {
     ok(fs.readFileSync(opts, 'utf8') === '{"lang":"en"}', 'demo-setup: le opzioni cambiate da chi presenta restano');
     fs.writeFileSync(opts, optsWere);
     const project = print(proj), bin = print(path.join(root, 'bin')), prompts = fs.readFileSync(path.join(root, 'prompts.txt'), 'utf8');
-    ok(content.PROMPTS.every(p => prompts.includes(p)) && prompts.includes(content.TERMINAL_LINE), 'demo: prompts.txt ha i tre prompt e la riga del terminale');
+    ok(content.PROMPTS.every(p => prompts.includes(p)) && prompts.includes(content.TERMINAL_LINE) && prompts.includes(content.TABLES_LINE), 'demo: prompts.txt ha i tre prompt e le righe del terminale');
+    if (process.platform === 'win32') { // senza bin nel PATH, come nella scheda PowerShell di chi presenta
+      const own = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-ps-')); // PowerShell scrive la sua cache: non nella casa finta, che si confronta
+      const r = require('child_process').spawnSync('powershell', ['-NoProfile', '-Command', content.TABLES_LINE], { env: { ...process.env, USERPROFILE: own, HOME: own, APPDATA: own, LOCALAPPDATA: own }, cwd: proj, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+      ok(/\bclienti_2025\b/.test(r.stdout || ''), 'demo: la riga che mostra le tabelle funziona nella scheda PowerShell');
+      fs.rmSync(own, { recursive: true, force: true });
+    }
 
     // il comando sqlite3
     const sql = (...x) => (WIN ? spawnSync(`"${path.join(root, 'bin', 'sqlite3.cmd')}" ${x.map(v => `"${v}"`).join(' ')}`, { cwd: proj, encoding: 'utf8', shell: true, windowsHide: true }) : spawnSync(path.join(root, 'bin', 'sqlite3'), x, { cwd: proj, encoding: 'utf8' }));
