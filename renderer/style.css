@@ -302,6 +302,7 @@ body.app .win { display: flex; }
   white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } /* due righe, il resto al passaggio del mouse */
 .balloon .fbk.sh { color: var(--dgrey); border-top-style: dashed; border-top-color: var(--dgrey); }
 .balloon.st-waiting .fbk { border-top-color: var(--black); }
+.balloon.st-waiting .fbk.sh { color: var(--black); } /* grigio scuro sul rosso: 1,81:1 (R22-PERM-4) */
 /* permessi dal fumetto */
 .balloon.asking { animation: none; }
 .balloon.asking .act { white-space: normal; }
