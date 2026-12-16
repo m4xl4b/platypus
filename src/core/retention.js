@@ -19,7 +19,8 @@ const DEFAULT_MAX_MB = 200;
 // le opzioni: i giorni di conservazione per collezione (0 = per sempre) e il limite in MB (0 = nessun limite)
 const SETTINGS = { storeKeepSteps: 'steps', storeKeepSessions: 'sessions', storeKeepFeedback: 'feedback', storeKeepLessons: 'lessons' };
 
-// dalle opzioni ai giorni per collezione: { steps: 90, sessions: 365, … } (experiments segue feedback, risks segue sessions)
+// dalle opzioni ai giorni per collezione: { steps: 90, sessions: 365, … } (experiments segue feedback, risks e
+// fingerprints seguono sessions)
 function retentionFromSettings(settings = {}) {
   const out = {};
   for (const [k, coll] of Object.entries(SETTINGS)) {
@@ -29,7 +30,7 @@ function retentionFromSettings(settings = {}) {
     if (Number.isFinite(n) && n >= 0) out[coll] = Math.min(n, 3650);
   }
   if ('feedback' in out) out.experiments = out.feedback;
-  if ('sessions' in out) out.risks = out.sessions; // le azioni rischiose (2.14) seguono le sessioni
+  if ('sessions' in out) { out.risks = out.sessions; out.fingerprints = out.sessions; out.experiment_runs = out.sessions; out.daily_lines = out.sessions; } // le azioni rischiose (2.14), le impronte, le corse degli esperimenti e le righe del report su schemi ed esperimenti (2.21) seguono le sessioni
   return out;
 }
 function maxBytes(settings = {}) {
@@ -73,8 +74,9 @@ async function trimForSize(store, limit) {
 }
 
 // Applica conservazione e limite. bottega: il Libro del motore (le lezioni che ha in memoria vanno tolte anche lì,
-// altrimenti il prossimo salvataggio le riporterebbe). Restituisce quello che ha fatto.
-async function runRetention({ store, bottega = null, settings = {}, now = Date.now() } = {}) {
+// altrimenti il prossimo salvataggio le riporterebbe). kinds: i tipi di lavoro (2.21, compare/kinds.js): le loro
+// sessioni scadono come le sessioni, i tipi rimasti vuoti se ne vanno con il nome. Restituisce quello che ha fatto.
+async function runRetention({ store, bottega = null, kinds = null, settings = {}, now = Date.now() } = {}) {
   if (!store || store.closed) return null;
   if (store.fallback) return null; // in memoria non c'è niente da tenere a bada
   const overrides = retentionFromSettings(settings);
@@ -100,8 +102,14 @@ async function runRetention({ store, bottega = null, settings = {}, now = Date.n
     }
     removed[name] = await deleteOld(store, name, { t: { $lt: cutoff } });
   }
+  let kindSessions;
+  if (kinds) {
+    const r = retentionOf('sessions', overrides);
+    try { const k = kinds.prune({ cutoff: r && r.days ? now - r.days * DAY : null }); removed.kinds = k.kinds; kindSessions = k.sessions; } catch {}
+  }
   const size = await trimForSize(store, maxBytes(settings));
   const result = { at: now, removed, trimmedForSize: size.removed, usedBytes: size.usedBytes, limitBytes: maxBytes(settings) };
+  if (kindSessions !== undefined) result.kindSessions = kindSessions; // le sessioni scadute tolte dai tipi (non sono documenti)
   try { store.setMeta('retentionLast', JSON.stringify(result)); } catch {}
   return result;
 }

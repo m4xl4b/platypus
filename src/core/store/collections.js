@@ -12,12 +12,21 @@
 //   risks        le azioni rischiose (2.14): regola, livello, prudenze, com'è finita            365 giorni
 //   daily        le statistiche per giorno e per settimana (lo stats.json di prima)            per sempre (sono piccole)
 //   parcels      il pacco di ogni chiamata a Claude (2.19): solo numeri, token per categoria   180 giorni
+//   ledger       il registro di una sessione (2.20): chi ha approvato che cosa, in ordine       365 giorni
+//   fingerprints l'impronta di ogni sessione (2.21): numeri, flag, nomi e hash per livello      365 giorni
+//   kinds        i tipi di lavoro (2.21): id, versione, sessioni, regole come hash; mai i nomi   come le sessioni (sotto)
+//   experiment_runs le corse degli esperimenti (2.21): id generati, preparazione come HMAC        365 giorni, come le sessioni
+//   daily_lines  le righe del report giornaliero sugli schemi e sugli esperimenti (2.21, K8)   365 giorni, come le impronte
 //
 // Mai il testo: niente richieste, risposte, uscite dei comandi, contenuto dei file. Dove resta una riga
 // ('excerpt') è perché l'ufficio la mostrava già (la prova di una lezione, la riga dell'errore, il titolo di un
 // commit), e passa dal filtro dei segreti. 'note' è solo per le frasi che Platypus stesso ha scritto a un agente.
 
 const { fail, isPlain } = require('./common');
+const fingerprint = require('../compare/store');
+const kinds = require('../compare/kinds');
+const experiments = require('../compare/experiments');
+const dailyLines = require('../compare/daily');
 
 const DAY = 86400000;
 const NUM = { '*': 'number' };
@@ -120,6 +129,80 @@ const COLLECTIONS = {
     },
     indexes: [['project', 't'], ['session', 't']],
     retention: { days: 180 },
+  },
+  ledger: {
+    // _id: "<sessione>:<agente>:…" (ledger.js); t: quando è successo. Il registro del report di sessione (2.20,
+    // docs/plans/2.20-session-report.md P1): un documento per evento che conta per la ricostruzione, mai il testo.
+    // Del testo resta solo lo sha256 (sha); di un comando la forma (cmd); dei file il percorso relativo. Le regole dei
+    // permessi sono l'unica configurazione scritta: una riga ciascuna, dal filtro dei segreti.
+    fields: {
+      session: 'id', agent: 'id', kind: 'string', seq: 'number', at: 'number',
+      // un'azione: lo strumento, su che cosa, la forma del comando, l'impronta dell'input, com'è finita
+      tool: 'string', act: 'string', target: 'path', cmd: 'excerpt', sha: 'id', result: 'string', child: 'id', agentType: 'string',
+      // chi l'ha approvata o rifiutata: i campi di permissionDecision e toolDenialKind di Claude Code (misurati)
+      decision: 'string', by: 'string', reason: 'string', ruleSource: 'string', scope: 'string', category: 'string', breaker: 'string', denial: 'string',
+      refusal: 'string', // senza permissionDecision (un Claude Code più vecchio): il testo fisso del rifiuto, user-text o permission-text
+      level: 'number', riskIds: ['string'], effect: 'string', // il rischio dalla chiamata (risk.js): il livello, le regole, l'effetto di un comando (read, local, remote)
+      mcpWrite: 'string', sandboxed: 'boolean',
+      // un turno: chi l'ha cominciato; la modalità dei permessi; un'interruzione (anche da spegnimento)
+      origin: 'string', mode: 'string', shutdown: 'boolean',
+      // una risposta dall'ufficio: quale e dopo quanti millisecondi
+      answer: 'string', latency: 'number',
+      // una compattazione; un checkpoint dei file di Claude Code; il contatore dei rifiuti
+      trigger: 'string', pre: 'number', post: 'number', file: 'path', version: 'number', backup: 'boolean', consecutive: 'number', total: 'number',
+      // la sessione: versione di Claude Code e da dove è partita
+      cc: 'string', entry: 'string',
+      // le regole dei permessi in vigore ("<dove>: <regola>"), con l'impronta dell'elenco
+      rules: { allow: ['excerpt'], deny: ['excerpt'], ask: ['excerpt'] }, hash: 'id',
+      // il sigillo a fine sessione (P4): la testa della catena sui documenti della sessione, quanti, il primo e l'ultimo istante
+      head: 'id', count: 'number', first: 'number', last: 'number',
+      // un'esportazione del report (P5): la testa della sua catena e quali testi conteneva; mai il testo, mai la cartella
+      kinds: ['string'],
+    },
+    indexes: [['project', 't'], ['session', 't']],
+    retention: { days: 365 },
+  },
+  fingerprints: {
+    // _id: l'id della sessione; t: il suo inizio. L'impronta della sessione (2.21, K2 di docs/plans/2.21-session-comparison.md):
+    // i cinque livelli (prompt, context, harness, loop, outcomes) con le caratteristiche del catalogo, gli hash
+    // dell'harness, la versione degli estrattori. I campi, uno per uno, sono in compare/store.js (FIELDS), con i soli tipi
+    // stretti: number, boolean, name, hash, relpath, enum. Le mappe con chiavi libere sono elenchi di coppie { k, v }
+    fields: fingerprint.FIELDS,
+    // mk: l'HMAC del marcatore di un esperimento (K6), che gli esperimenti cercano per riconoscere le loro corse
+    indexes: [['project', 't'], 'mk', 't'], // t da solo: il segno per l'archivio legge le impronte più recenti di tutti i progetti (K8, CMP-OFFICE-1)
+    retention: { days: 365 },
+  },
+  kinds: {
+    // _id: l'id del tipo (16 cifre esadecimali); t: quando è nato. I tipi di lavoro (2.21, K3): chi sta in quale tipo,
+    // le regole automatiche (progetto, prima richiesta) come hash, la versione dei gruppi. I nomi scritti da Max non
+    // stanno qui: sono nelle opzioni (decisione 6). I campi sono in compare/kinds.js (FIELDS). project: solo se il tipo
+    // tocca un progetto solo; "Dimentica" passa comunque da compare/kinds.js, che guarda anche `projects`
+    fields: kinds.FIELDS,
+    indexes: [],
+    // nessuna conservazione per data del tipo: le sue sessioni scadono come le sessioni, e un tipo vuoto se ne va
+    // (compare/kinds.js prune, chiamato da retention.js)
+    retention: null,
+  },
+  experiment_runs: {
+    // _id: "<sessione>|office" o "<sessione>|marker"; t: l'inizio della sessione. Le corse degli esperimenti (2.21, K6):
+    // gli id generati dell'esperimento e della variante, la versione degli estrattori, i quattro HMAC della preparazione
+    // (uno per livello), quando e come è stata messa. Il nome, il compito, lo slug e i nomi delle varianti stanno nelle
+    // opzioni (decisione 6), il marcatore non si salva mai (CMP-PRIV-13). I campi sono in compare/experiments.js (FIELDS).
+    // La conservazione segue le sessioni, come le impronte (regola 6.3: almeno quanto le impronte)
+    fields: experiments.FIELDS,
+    indexes: ['experiment', 'sid'],
+    retention: { days: 365 },
+  },
+  daily_lines: {
+    // _id: "p:<tipo>:<rev>:<HMAC della riga e dell'esito>" o "e:<esperimento>"; t: quando è stata scritta. Le righe del
+    // REPORT GIORNALIERO (2.21, K8): l'id del tipo (o dell'esperimento e delle varianti), la rev, l'esito, gli elementi
+    // come nomi già ammessi nelle impronte (modelli, server MCP, skill, percorsi relativi, valori di elenchi chiusi) e i
+    // numeri. Mai il nome di un tipo o di un esperimento scritto da Max: si legge dalle opzioni quando il report si mostra
+    // (CMP-UX-21, CMP-PRIV-5). I campi sono in compare/daily.js (FIELDS). project: il primo dei progetti; "Dimentica"
+    // passa comunque da compare/daily.js, che guarda anche `projects`. La conservazione segue le impronte
+    fields: dailyLines.FIELDS,
+    indexes: ['day', 'kind'],
+    retention: { days: 365 },
   },
   daily: {
     // _id: "day:2026-11-19", "week:2026-W47", "last:<sessione>"; kind dice quale dei tre

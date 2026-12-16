@@ -9,3 +9,5 @@ Thumbs.db
 !.claude/agents/
 .platypus-dev/
 .review/
+# 2.21 K1: the harness fixtures are generated into a temporary folder by the test; make.js without an argument writes here
+scripts/fixtures/compare/harness/generated/

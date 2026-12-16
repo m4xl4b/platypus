@@ -179,10 +179,28 @@ process.on('exit', code => {
   require('./unit-npc').run(ok); // 2.17 (V6): il gatto vero (updateNpcs, drawCat) in una vm, con un piano finto
   require('./unit-parcel').run(ok); // 2.19: il pacco (chiamate, differenze, regressione, affitto, posta, guardia di `parcels`)
   require('./unit-parcel-history').run(ok); // 2.19 (C9): il pacco nello storico, le sue metriche, heavy-read e context-diet
+  require('./unit-ledger').run(ok); // 2.20 (P1): il registro delle sessioni, chi ha approvato che cosa
+  require('./unit-timeline').run(ok); // 2.20 (P2, P3): la timeline del report di sessione, le conseguenze
+  require('./unit-report').run(ok); // 2.20 (P5): il report di sessione, l'esportazione e la verifica
   require('./unit-parcel-times').run(ok); // 2.19.1 (K4): l'ultima pagina per prima, le righe dei sottoagenti fuori dal capo, i tempi della demo
   require('./unit-parcel-wire').run(ok); // 2.19.1 (K5): la richiesta vera (api-request*), l'etichetta exact, gli hash mancanti, i server MCP
   require('./unit-parcel-view').run(ok); // 2.19.1 (K1): il dente di sega leggibile (asse del tempo, pause, compattazioni)
   require('./unit-parcel-resume').run(ok); // 2.19.1 (K4): le sessioni riprese, senza le chiamate copiate e senza la sessione fantasma
+  require('./unit-compare-common').run(ok); // 2.21 (K1): l'impronta di una sessione, le parti comuni
+  require('./unit-compare-prompt').run(ok); // 2.21 (K1): l'impronta di una sessione, il livello prompt
+  require('./unit-compare-context').run(ok); // 2.21 (K1): l'impronta di una sessione, il livello context
+  require('./unit-compare-harness').run(ok); // 2.21 (K1): l'impronta di una sessione, il livello harness
+  require('./unit-compare-loop').run(ok); // 2.21 (K1): l'impronta di una sessione, il livello loop
+  require('./unit-compare-outcomes').run(ok); // 2.21 (K1): l'impronta di una sessione, il livello outcomes
+  require('./unit-compare-fingerprint').run(ok); // 2.21 (K1): l'impronta di una sessione, i cinque livelli insieme e gli hash dell'harness
+  await require('./unit-compare-store').run(ok); // 2.21 (K2): le impronte nello storico (schema, codec, quando si calcolano)
+  await require('./unit-compare-kinds').run(ok); // 2.21 (K3): i tipi di lavoro (un tipo per sessione, unire, dividere, nomi, dimentica)
+  require('./unit-compare-diff').run(ok); // 2.21 (K4): il confronto di due sessioni (per livello, esiti, la frase di lettura)
+  await require('./unit-compare-patterns').run(ok); // 2.21 (K5): gli schemi di molte sessioni (p esatti, correzione su tutta la vista, simulazioni)
+  await require('./unit-compare-experiments').run(ok); // 2.21 (K6): gli esperimenti (pulizia, risultati, corse consigliate, marcatore, riservatezza)
+  await require('./unit-compare-office').run(ok); // 2.21 (K8): la riga del report, le corse previste, la carta d'identità e il segno, il Libro
+  await require('./unit-compare-demo').run(ok); // 2.21 (K10): la demo del confronto (lo schema del verificatore, i due esperimenti, sempre la stessa)
+  await require('./unit-experiment-runner').run(ok); // 2.21 (K9): il runner degli esperimenti, con un claude finto (mai quello vero)
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);
@@ -220,7 +238,9 @@ process.on('exit', code => {
   fs.utimesSync(oldFile, new Date(T1), new Date(T1));
   const { startCore } = require(path.join(ROOT, 'src', 'core'));
   // il significato resta lessicale, anche se su questo computer gira un Ollama: i numeri delle prove non cambiano
-  fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf' }));
+  // un nome di tipo di lavoro già nelle opzioni all'avvio (2.21, K3): non deve arrivare allo stato (unit-compare-kinds, CMP-KINDS-3)
+  // e un esperimento (2.21, K6): il suo nome e il suo compito restano fuori dallo stato e da /api/settings (CMP-PRIV-5)
+  fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', kindNames: { aaaaaaaaaaaaaaaa: require('./unit-compare-kinds').BOOT_NAME }, experiments: require('./unit-compare-experiments').BOOT_EXPERIMENTS }));
   // PLATYPUS_TEST_PORT: la porta la sceglie chi lancia le prove; se no una a caso fuori da 47900–47909, che sono del giro
   // (scripts/tour.js) e dei membri della squadra in parallelo
   // Una porta occupata per caso (in CI queste stanno tra le porte effimere) non ferma le prove: si riprova (engine-start.js),
@@ -284,8 +304,8 @@ process.on('exit', code => {
   }
   // lo storico: il motore apre il database accanto alle opzioni e lo dice nello stato (S9 di docs/plans/2.13-storage.md)
   const hist0 = await core.historyReady(), sse0 = await sseFirst(port);
-  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 9,
-    'storico: il motore apre platypus.db accanto alle opzioni, con le sue nove collezioni, e non ha avvisi da dare');
+  ok(st.history && st.history.backend === 'sqlite' && st.history.notice === '' && sse0.history && sse0.history.notice === '' && fs.existsSync(path.join(tmp, 'platypus.db')) && hist0 && hist0.done === true && core.history.store.info().collections.length === 14,
+    'storico: il motore apre platypus.db accanto alle opzioni, con le sue quattordici collezioni, e non ha avvisi da dare');
   {
     // un database rovinato non ferma niente: l'ufficio parte lo stesso e lo dice
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
@@ -318,7 +338,7 @@ process.on('exit', code => {
   const live = wfs.find(r => r.name === 'policy-review'), past = wfs.find(r => r.name === 'gap-analysis');
   ok(live && live.status === 'running' && live.phases.length === 4 && past && past.status === 'completed' && past.phases.some(p => p.failed), `demo: workflow in corso (${live && live.phases.map(p => p.done + '/' + p.total).join(' ')}) e uno finito con un fallimento`);
   ok(st.sessions.some(s => (s.messages || []).length), 'demo: un messaggio tra agenti (SendMessage)');
-  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
+  for (const p of ['/', '/session.js', '/i18n.js', '/i18n-runtime.js', '/game.js', '/worldmap.js', '/bottega.js', '/store-ui.js', '/sreport.js', '/report', '/api/settings', '/api/stats/costs', '/api/report']) {
     const r = await get(port, p);
     ok(r.status === 200, `GET ${p} → ${r.status}`);
   }
@@ -848,6 +868,8 @@ process.on('exit', code => {
   const malformed = await get(port, '/%');
   const stillUp = await get(port, '/api/settings');
   ok(malformed.status === 400 && stillUp.status === 200, `URL malformato (GET /%) → ${malformed.status}, il server risponde ancora → ${stillUp.status}`);
+  // la demo del confronto (2.21, K10): con la demo accesa archivio, tipi, schemi, esperimenti, carta e report dalla sua demo
+  const cmpDemo = await require('./unit-compare-demo').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json') });
   // C3 · la demo finisce: il suo registro di feedback si svuota e i suoi messaggi non aspettano più un esito
   const p1Cwd = p1 && p1.cwd;
   // UI-BUG-5 (2.17): spenta la demo, la striscia in basso non tiene le sue righe; quelle delle sessioni vere restano
@@ -862,6 +884,7 @@ process.on('exit', code => {
   const drAfter = JSON.parse((await get(port, '/api/report')).body);
   ok(!core.demo.on && drAfter.trend && !drAfter.trend.demo && drAfter.trend.recent >= 1 && drAfter.trend.min === 5 && drAfter.trend.metrics.loops.verdict === 'not-enough',
     `demo spenta: il report torna allo storico vero (${drAfter.trend && drAfter.trend.recent} sessioni nelle ultime 4 settimane: dati insufficienti)`);
+  await require('./unit-compare-demo').afterStop(ok, { port, get, core }, cmpDemo); // e a demo spenta non resta niente
 
   // Cowork su un albero finto di Windows (docs/plans/cowork-structure.md): percorso noto, titolo e stato dai metadati
   console.log('Cowork (albero finto di Windows)');
@@ -901,6 +924,34 @@ process.on('exit', code => {
     await get(port, '/api/settings', 'POST', JSON.stringify({ coworkDirs: '' }));
   }
   {
+    // il report di sessione (2.20, P5) dal motore, sulla sessione finta del Libro: senza testo, poi esportato con le
+    // richieste, e controllato; mai senza conferma, mai in una cartella relativa
+    core.ledger.sweep(core.state);
+    const srSid = 'bottega-smoke-0001';
+    const sr = JSON.parse((await get(port, '/api/session-report?sid=' + srSid)).body);
+    const sr404 = await get(port, '/api/session-report?sid=nessuna-sessione'), srBad = await get(port, '/api/session-report?sid=' + encodeURIComponent('../x'));
+    const srNo = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid }));
+    const srRel = await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: 'relativa' }));
+    const srDir = path.join(tmp, 'report-sessione');
+    const srEx = JSON.parse((await get(port, '/api/session-report/export', 'POST', JSON.stringify({ sid: srSid, confirm: true, dir: srDir, text: { prompts: true } }))).body);
+    const srV = JSON.parse((await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: srDir }))).body);
+    const srVRel = await get(port, '/api/session-report/verify', 'POST', JSON.stringify({ dir: 'relativa' }));
+    const srJson = srEx.ok ? fs.readFileSync(path.join(srDir, 'report.json'), 'utf8') : '';
+    ok(sr.ok && sr.report.cover.session === srSid && sr.report.timeline.length > 0 && !JSON.stringify(sr.report).includes('Sistema il login') && sr404.status === 404 && srBad.status === 400 && srNo.status === 400 && srRel.status === 400 &&
+      srEx.ok && fs.readdirSync(srDir).length === 5 && srJson.includes('Sistema il login') && srV.ok && srV.result.ok && srV.result.exported && srVRel.status === 400,
+      `report di sessione: /api/session-report senza testo (${sr.report ? sr.report.timeline.length : 0} eventi), l'esportazione con le richieste e la sua verifica, Platypus ne tiene la testa; mai senza conferma né in una cartella relativa`);
+  }
+  // i tipi di lavoro (2.21, K3): l'API sul motore vero, con le sue protezioni; i nomi nelle opzioni, "Dimentica"
+  await require('./unit-compare-kinds').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json'), withSession });
+  // il confronto di due sessioni (2.21, K4): l'API con le sue protezioni, il calcolo a richiesta, skipped, old, missing
+  await require('./unit-compare-diff').apiTests(ok, { port, get, core, withSession });
+  // gli schemi (2.21, K5): l'API con le sue protezioni, tipo, progetto, rev, Dimentica
+  await require('./unit-compare-patterns').apiTests(ok, { port, get, core, withSession });
+  // gli esperimenti (2.21, K6): l'API con le sue protezioni, le opzioni, i tipi, "Dimentica"
+  await require('./unit-compare-experiments').apiTests(ok, { port, get, core, settingsPath: path.join(tmp, 'settings.json'), withSession });
+  // l'ufficio del confronto (2.21, K8): la carta e il segno, le righe nel report, "Dimentica"
+  await require('./unit-compare-office').apiTests(ok, { port, get, core });
+  {
     // le API dello storico (S10): stato, compatta, esporta, dimentica (con conferma), conservazione
     const si = JSON.parse((await get(port, '/api/store')).body);
     // 2.14: le azioni rischiose salvate; un progetto sconosciuto risponde 404, come le altre API dello storico
@@ -911,13 +962,13 @@ process.on('exit', code => {
     const rk = JSON.parse((await get(port, '/api/risks')).body), rkm = JSON.parse((await get(port, '/api/risks?missed=1&limit=5')).body), rk404 = await get(port, '/api/risks?project=nonesiste');
     ok(rk.ok && Array.isArray(rk.risks) && rk.demo === false && rkm.ok && rkm.risks.every(x => x.missed) && rk404.status === 404, `paura, /api/risks: risponde (${rk.risks.length} eventi), filtra le paure mancate, 404 per un progetto sconosciuto`);
     const fkKey = core.history.keys.keyNow(fakeCwd);
-    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 9 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
+    ok(si.ok && si.backend === 'sqlite' && si.persistent && si.sizeBytes > 0 && si.usedBytes > 0 && si.limitMB === 200 && si.retention.steps === 90 && si.collections.length === 14 && si.notice === '' && si.projects.some(p => p.key === fkKey && p.name === 'progetto') && Array.isArray(si.backups),
       `storico, /api/store: ${si.backend}, ${si.sizeBytes} byte, ${si.collections.length} collezioni, ${si.projects.length} progetti`);
     const cp = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'compact' }))).body);
     const exDir = path.join(tmp, 'esportazione');
     const ex = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: exDir }))).body);
     const exRel = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'export', dir: 'relativa' }));
-    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 9 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
+    ok(cp.ok && cp.size && cp.size.after > 0 && ex.ok && ex.dir === exDir && fs.readdirSync(exDir).length === 14 && exRel.status === 400, 'storico: compatta, ed esporta in una cartella scelta (un percorso relativo è rifiutato)');
     const noConfirm = await get(port, '/api/store', 'POST', JSON.stringify({ action: 'forget', cwd: fakeCwd }));
     // con la demo accesa: il suo Libro è finto e non si dimentica
     core.demo.start({ scale: 0.02 }); await sleep(800);

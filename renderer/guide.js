@@ -357,7 +357,7 @@
     if (!closeSettings()) return false; // modifiche non salvate: le opzioni restano aperte e avvisano
     $('#help').hidden = true; $('#search').hidden = true;
     closeHooks();
-    try { if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); } catch {}
+    try { if (window.closeSessionReport) closeSessionReport(); if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); } catch {}
     const el = document.createElement('div');
     el.id = 'guide';
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'guide-t'); el.setAttribute('aria-describedby', 'guide-d');
@@ -501,7 +501,8 @@
   // ================================================================ [ e ] tra le schede (UI-A11Y-10)
   function tabStep(dir) {
     let tabs = null;
-    if (window.worldMapOpen && worldMapOpen()) tabs = document.querySelectorAll('#worldmap .wm-views button[data-v]');
+    if (window.sessionReportOpen && sessionReportOpen()) tabs = document.querySelectorAll('#sreport .tabs [data-tab]');
+    else if (window.worldMapOpen && worldMapOpen()) tabs = document.querySelectorAll('#worldmap .wm-views button[data-v]');
     else if (window.bottegaOpen && bottegaOpen()) tabs = document.querySelectorAll('#bottega .tabs [data-tab]');
     else if (window.teamsOpen && teamsOpen()) return false;
     else if (shown($('#board'))) tabs = document.querySelectorAll('#board .tabs [data-tab]');
@@ -509,7 +510,7 @@
     const list = [...tabs], i = list.findIndex(b => b.classList.contains('on'));
     const next = list[(Math.max(0, i) + dir + list.length) % list.length];
     next.click();
-    const again = [...document.querySelectorAll('#worldmap .wm-views button.on, #bottega .tabs .on, #board .tabs .on')].find(shown);
+    const again = [...document.querySelectorAll('#sreport .tabs .on, #worldmap .wm-views button.on, #bottega .tabs .on, #board .tabs .on')].find(shown);
     if (again) announce(again.textContent.trim());
     return true;
   }
@@ -536,7 +537,7 @@
     if (k === '[' || k === ']' || k === ',' || k === '.') { if (tabStep(k === ']' || k === '.' ? 1 : -1)) { e.preventDefault(); e.stopImmediatePropagation(); } return; }
     if (k === 'y' || k === 'e' || k === 'n') {
       // con un pannello aperto sopra l'ufficio i fumetti non si vedono: niente risposte alla cieca
-      const over = (window.worldMapOpen && worldMapOpen()) || (window.teamsOpen && teamsOpen()) || (window.bottegaOpen && bottegaOpen()) || !$('#settings').hidden || !$('#help').hidden || !$('#search').hidden;
+      const over = (window.sessionReportOpen && sessionReportOpen()) || (window.worldMapOpen && worldMapOpen()) || (window.teamsOpen && teamsOpen()) || (window.bottegaOpen && bottegaOpen()) || !$('#settings').hidden || !$('#help').hidden || !$('#search').hidden;
       if (!over && permKey(k, e.repeat)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }
   }, true);

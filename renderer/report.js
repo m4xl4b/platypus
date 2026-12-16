@@ -24,6 +24,15 @@ function trendLine(tr0) {
   return tr('Tendenza della settimana, tutti i progetti (ultime 4 settimane contro le 4 prima, {a} e {b} sessioni): {list}.', { a: tr0.recent, b: tr0.before, list: parts.join(', ') }) + (tr0.demo ? ' ' + tr('(dati finti della demo)') : '');
 }
 
+// le righe su SCHEMI ed ESPERIMENTI (2.21, K8): già con le parole dal motore; il posto nell'ufficio è scritto, non un link
+// (il report è una pagina a parte, senza strada verso l'ufficio)
+function leadLines(l) {
+  if (!l || !Array.isArray(l.items) || !l.items.length) return [];
+  const out = [];
+  for (const x of l.items) out.push([x.text, x.more, x.changed, x.place].filter(Boolean).join(' '));
+  if (l.more) out.push(l.more);
+  return out;
+}
 // la paura (2.14): le paure mancate per agente e le cicatrici del giorno
 function fearLines(f) {
   if (!f || (!f.total && !f.scars.length)) return [];
@@ -44,7 +53,7 @@ function text() {
   const t = data.totals;
   const lines = [tr('Report Platypus del {day}', { day: data.day }), '',
     tr('Costo: {cost} · Token: {tokens} · Sessioni: {sessions} · Sottoagenti conclusi: {completed}', { cost: money(t.cost), tokens: tok(t.tokens), sessions: t.sessions, completed: t.completed }),
-    tr('Commit: {commits} · PR: {prs} · Avvisi: {alerts}', { commits: t.commits, prs: t.prs, alerts: t.alerts }), ...(data.trend ? [trendLine(data.trend)] : []), '', tr('Per progetto:')];
+    tr('Commit: {commits} · PR: {prs} · Avvisi: {alerts}', { commits: t.commits, prs: t.prs, alerts: t.alerts }), ...(data.trend ? [trendLine(data.trend)] : []), ...leadLines(data.lines), '', tr('Per progetto:')];
   for (const p of data.projects) lines.push('- ' + tr('{name}: {cost}, {completed} sottoagenti, {commits} commit, {prs} PR', { name: p.name, cost: money(p.cost), completed: p.completed, commits: p.commits, prs: p.prs }));
   const fl = fearLines(data.fear);
   if (fl.length) lines.push('', ...fl);
@@ -70,6 +79,7 @@ async function load(day) {
       <div class="tile"><b>${t.alerts}</b><span>${esc(trn('avviso', 'avvisi', t.alerts))}</span></div>
     </div>` +
     (data.trend ? `<p class="trend">${esc(trendLine(data.trend))}</p>` : '') +
+    (data.lines && data.lines.items && data.lines.items.length ? leadLines(data.lines).map(x => `<p class="trend lead">${esc(x)}</p>`).join('') : '') +
     `<h2>${esc(tr('PROGETTI'))}</h2>` +
     (data.projects.length ? `<table><thead><tr><th>${esc(tr('PROGETTO'))}</th><th></th><th>${esc(tr('COSTO'))}</th><th>${esc(tr('TOKEN'))}</th><th>${esc(tr('SESSIONI'))}</th><th>${esc(tr('SOTTOAG.'))}</th><th>${esc(tr('COMMIT'))}</th><th>PR</th></tr></thead><tbody>` +
       data.projects.map(p => `<tr><td>${esc(p.name)}</td><td><span class="tag ${p.wing === 'cowork' ? 'w-cowork' : 'w-code'}">${p.wing === 'cowork' ? 'COWORK' : 'CODE'}</span></td><td class="n">${money(p.cost)}</td><td class="n">${tok(p.tokens)}</td><td class="n">${p.sessions}</td><td class="n">${p.completed}</td><td class="n">${p.commits}</td><td class="n">${p.prs}</td></tr>`).join('') + '</tbody></table>'
@@ -88,5 +98,8 @@ $('#next').onclick = () => load(shift($('#day').value, 1));
 $('#day').onchange = () => load($('#day').value);
 $('#print').onclick = () => window.print();
 $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(text()); $('#copy').textContent = tr('COPIATO!'); setTimeout(() => { $('#copy').textContent = tr('COPIA TESTO'); }, 1500); } catch {} };
-$('#mail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent(tr('Report Platypus {day}', { day: data.day })) + '&body=' + encodeURIComponent(text().slice(0, 1800)); };
+// il corpo della mail si taglia per caratteri interi (code point): mai mezza coppia di un'emoji, che encodeURIComponent
+// rifiuterebbe (CMP-PRIV-24)
+function cutCodePoints(s, n) { return Array.from(s).slice(0, n).join(''); }
+$('#mail').onclick = () => { location.href = 'mailto:?subject=' + encodeURIComponent(tr('Report Platypus {day}', { day: data.day })) + '&body=' + encodeURIComponent(cutCodePoints(text(), 1800)); };
 load(new URLSearchParams(location.search).get('day') || today());

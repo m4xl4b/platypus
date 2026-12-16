@@ -164,6 +164,12 @@ function toast(msg, ok = true) {
   clearTimeout(toast._t); toast._t = setTimeout(() => { el.hidden = true; }, 3500);
 }
 // MAPPA sulla bacheca del piano (UI-FLOW-5): la mappa della realtà del capo del piano
+// REPORT sulla bacheca del piano (2.20, P6): chi ha approvato che cosa in questa sessione; Cowork resta fuori
+function sessionReportButton(s) { return s && s.kind !== 'cowork' && window.openSessionReport ? '<button data-do="sreport" title="' + esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare')) + '">' + tr('REPORT') + '</button>' : ''; }
+// CONFRONTA sulla bacheca del piano (2.21, K4): questa sessione con un'altra, scelta poi da un elenco (compare.js)
+function compareButton(s) { return s && !s.demo && window.openCompare ? '<button data-do="compare" title="' + esc(tr('La carta d\'identità della sessione e il confronto con un\'altra')) + '">' + tr('CONFRONTA') + '</button>' : ''; }
+// ESPERIMENTO sulla bacheca del piano (2.21, K6): mettere questa sessione come corsa di un esperimento (experiments.js)
+function experimentButton(s) { return s && !s.demo && s.kind !== 'cowork' && window.openExperiments ? '<button data-do="experiment" title="' + esc(tr('Metti questa sessione come corsa di un esperimento')) + '">' + tr('ESPERIMENTO') + '</button>' : ''; }
 function mapButton() { return '<button data-do="map" title="' + esc(tr('La mappa della realtà del capo di questo piano: che cosa sa e come sta lavorando (G)')) + '">' + tr('MAPPA') + '</button>'; }
 // SQUADRE: workflow, squadre e messaggi tra agenti della sessione (solo se ce ne sono)
 function teamsButton(s) {
@@ -174,6 +180,9 @@ function teamsButton(s) {
 async function sessionAction(what, sid) {
   if (what === 'book') return window.openBottega && openBottega(sid);
   if (what === 'teams') return window.openTeams && openTeams(sid);
+  if (what === 'sreport') return window.openSessionReport && openSessionReport(sid);
+  if (what === 'compare') return window.openCompare && openCompare(sid);
+  if (what === 'experiment') return window.openExperiments && openExperiments({ tag: sid });
   if (what === 'mail') return showMailList(sid); // posta interna (2.19, C7)
   if (what === 'map') { const s = getSession(sid); return s && window.openWorldMap && openWorldMap(sid, 'main', !!s._replay); }
   if (what === 'focus') {
@@ -361,43 +370,70 @@ function updateVcr() {
 
 // ================================================================ archivio
 let archiveData = null, archiveT = 0, archiveSig = '';
+// il segno HARNESS CAMBIATO (2.21, K8): sessione → la precedente del progetto, solo dalle impronte già nello storico
+let harnessSign = {};
 async function refreshArchive(force) {
   if (!force && archiveData && Date.now() - archiveT < 10000) return renderArchive();
   archiveT = Date.now();
   try { archiveData = await (await apiFetch('/api/archive')).json(); } catch { archiveData = []; }
+  try { const g = await (await apiFetch('/api/compare?signs=1')).json(); harnessSign = g && g.ok && g.signs && typeof g.signs === 'object' ? g.signs : {}; } catch { harnessSign = {}; }
   renderArchive();
 }
 function dur(ms) { const m = Math.round(ms / 60000); return m < 60 ? tr('{m} min', { m }) : tr('{h} h {mm}', { h: Math.floor(m / 60), mm: p2(m % 60) }); }
 function renderArchive() {
   const list = Array.isArray(archiveData) ? archiveData : [];
-  const sig = JSON.stringify(list.map(x => [x.key, x.end, x.live, x.title, x.workflows]));
+  const sig = JSON.stringify([list.map(x => [x.key, x.end, x.live, x.title, x.workflows, !!x.demo]), harnessSign]);
   if (sig === archiveSig) return;
   archiveSig = sig;
   const el = $('#archive');
-  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>`, false) +
+  // TIPI DI LAVORO (2.21, K3): i gruppi entro cui si confrontano le sessioni (kinds.js)
+  const kindsBtn = (window.openKinds ? `<button type="button" class="rl" data-do="kinds" title="${esc(tr('I tipi di lavoro: le sessioni si confrontano solo dentro lo stesso tipo'))}">${tr('TIPI DI LAVORO')}</button>` : '') +
+    // ESPERIMENTI (2.21, K6): un compito, più varianti, più corse (experiments.js)
+    (window.openExperiments ? `<button type="button" class="rl" data-do="experiments" title="${esc(tr('Gli esperimenti: lo stesso compito con varianti che cambiano un livello solo'))}">${tr('ESPERIMENTI')}</button>` : '');
+  el.innerHTML = panelHead(`<h2>${tr('ARCHIVIO SESSIONI')} <span>${esc(trn('seminterrato · {n} sessione', 'seminterrato · {n} sessioni', list.length))}</span></h2>` + kindsBtn, false) +
     (list.length ? `<table><thead><tr><th>${tr('QUANDO')}</th><th>${tr('DURATA')}</th><th>${tr('PROGETTO')}</th><th class="c-kind">${tr('ORIGINE')}</th><th>${tr('SOTTOAG.')}</th><th></th></tr></thead><tbody>` +
     list.map(x => {
       const kind = x.kind || 'unknown';
       const name = kind === 'cowork' ? (x.title || x.project) : x.project;
-      return `<tr data-key="${esc(x.key)}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</td>` +
+      // il segno sotto la data (CMP-UX-17): a 560 px nella cella del progetto si tagliava; parole, mai solo un colore
+      const hs = x.id && !x.live && harnessSign[x.id] && window.openCompare ? `<button type="button" class="hsign" data-do="hsign" data-prev="${esc(harnessSign[x.id])}" aria-label="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}" title="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}">${tr('HARNESS CAMBIATO')}</button>` : '';
+      return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${hs}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
         `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
-        `<td class="acts"><button data-do="replay">${tr('REPLAY')}</button>` +
-        (kind !== 'cowork' && !x.live ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
-        `<button data-do="folder">${tr('CARTELLA')}</button></td></tr>`;
+        // una sessione della demo del confronto (2.21, K10) non ha transcript: niente replay, cartella, report
+        // i bottoni in un div: la cella resta una cella di tabella e prende l'altezza della riga (con il segno sotto la
+        // data, a 560 px, una cella flex restava bassa e lasciava un buco scuro sotto i bottoni)
+        `<td class="acts"><div class="acts-in">${x.demo ? '' : `<button data-do="replay">${tr('REPLAY')}</button>`}` +
+        (kind !== 'cowork' && !x.live && !x.demo ? `<button data-do="resume" title="${esc(tr('Apre un terminale con claude --resume'))}">${tr('RIPRENDI')}</button>` : '') +
+        (x.demo ? '' : `<button data-do="folder">${tr('CARTELLA')}</button>`) +
+        (kind !== 'cowork' && x.id && !x.demo ? `<button data-do="sreport" title="${esc(tr('Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare'))}">${tr('REPORT')}</button>` : '') +
+        (x.id && window.openCompare ? `<button data-do="compare" title="${esc(tr('La carta d\'identità della sessione e il confronto con un\'altra'))}">${tr('CONFRONTA')}</button>` : '') +
+        (kind !== 'cowork' && x.id && window.openExperiments ? `<button data-do="experiment" title="${esc(tr('Metti questa sessione come corsa di un esperimento'))}">${tr('ESPERIMENTO')}</button>` : '') + '</div></td></tr>';
     }).join('') + '</tbody></table>' : '<div class="none">' + esc(tr('Scaffali vuoti: qui finiscono le sessioni di Claude Code trovate in .claude/projects. Avvia claude in un terminale, lavora un po\' e le ritrovi qui, pronte per il replay. Se Claude Code sta in un\'altra cartella (WSL, un altro utente) indicala nelle opzioni, tasto O.')) + '</div>') +
     `<div class="foot">${tr('Il replay ricostruisce il piano dai transcript, minuto per minuto, saltando le pause lunghe. RIPRENDI apre un nuovo terminale con <code>claude --resume</code>.')}</div>`;
+  { const kb = el.querySelector('.phead [data-do=kinds]'); if (kb) kb.onclick = () => openKinds(); }
+  { const eb = el.querySelector('.phead [data-do=experiments]'); if (eb) eb.onclick = () => openExperiments(); }
   for (const row of el.querySelectorAll('tr[data-key]')) {
     const key = row.dataset.key;
-    row.querySelector('[data-do=replay]').onclick = async () => {
+    const rp = row.querySelector('[data-do=replay]');
+    if (rp) rp.onclick = async () => {
       toast(tr('Preparo il replay…'));
       const r = await api('/api/replay', { action: 'start', key, speed: 30 });
       if (r.ok) goTo('replay'); else toast(r.error || tr('Replay non disponibile'), false);
     };
     const rs = row.querySelector('[data-do=resume]');
     if (rs) rs.onclick = async () => { const r = await api('/api/resume', { key }); toast(r.ok ? tr('Apro un terminale con la sessione ripresa') : r.reason, r.ok); };
-    row.querySelector('[data-do=folder]').onclick = async () => { const r = await api('/api/open-folder', { key }); if (!r.ok) toast(r.reason, false); };
+    const fo = row.querySelector('[data-do=folder]');
+    if (fo) fo.onclick = async () => { const r = await api('/api/open-folder', { key }); if (!r.ok) toast(r.reason, false); };
+    const sr = row.querySelector('[data-do=sreport]');
+    if (sr) sr.onclick = () => window.openSessionReport && openSessionReport(row.dataset.sid);
+    const cm = row.querySelector('[data-do=compare]');
+    if (cm) cm.onclick = () => window.openCompare && openCompare(row.dataset.sid); // CONFRONTA (2.21, K4)
+    const hsb = row.querySelector('[data-do=hsign]');
+    if (hsb) hsb.onclick = () => window.openCompare && openCompare(hsb.dataset.prev, row.dataset.sid); // la precedente e questa (K8)
+    const ex = row.querySelector('[data-do=experiment]');
+    if (ex) ex.onclick = () => window.openExperiments && openExperiments({ tag: row.dataset.sid }); // ESPERIMENTO (2.21, K6)
   }
 }
 
@@ -1289,7 +1325,7 @@ function updateFloorLabels() {
       `<em>${tr('{n} token', { n: tokText((s.tokens || {}).total) })}</em></div>` +
       (alertsOf(s).length ? `<ul class="alerts">${alertsOf(s).slice(0, 4).map(a => `<li class="lv-${a.level}">${esc(a.text)}</li>`).join('')}</ul>` : '') +
       `<div class="t">${esc(s.cwd || '')}</div>` +
-      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + mailButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + '</div>'));
+      (!s._replay ? '<div class="btns">' + (!s.demo ? '<button data-do="focus" title="' + esc(tr('Porta in primo piano il terminale o la finestra di questa sessione')) + '">' + tr('FINESTRA') + '</button><button data-do="folder">' + tr('CARTELLA') + '</button>' : '') + '<button data-do="book" title="' + esc(tr('Le lezioni di questo progetto, dedotte dalle sessioni')) + '">' + tr('LIBRO') + '</button>' + mapButton() + teamsButton(s) + mailButton(s) + sessionReportButton(s) + compareButton(s) + experimentButton(s) + '</div>' : '<div class="btns">' + mapButton() + teamsButton(s) + compareButton(s) + '</div>'));
     for (const btn of b.querySelectorAll('button[data-do]')) btn.onclick = () => sessionAction(btn.dataset.do, s.id);
     b.style.pointerEvents = 'auto';
     placeLabel(b, bx * scale, (WALL_H + 10) * scale, Math.min(320, avail) * scale);
@@ -3747,7 +3783,7 @@ function frame(t) {
   // Con il Libro della bottega o le squadre aperti di lato l'ufficio si vede accanto, ma anche lì basta un fotogramma
   // al secondo (scelta di Max, P4 #1b di docs/plans/2.16-performance.md), finché il mouse non ci torna sopra
   const side = !!((window.bottegaOpen && bottegaOpen()) || (window.teamsOpen && teamsOpen())) && t - officePoke > 1000;
-  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || side;
+  const covered = widgetOn || !!(window.worldMapOpen && worldMapOpen()) || !!(window.sessionReportOpen && sessionReportOpen()) || !!(window.kindsOpen && kindsOpen()) || !!(window.compareOpen && compareOpen()) || !!(window.patternsOpen && patternsOpen()) || !!(window.experimentsOpen && experimentsOpen()) || side;
   const unseen = covered && t - (frame.coveredDraw || 0) < 1000;
   if (covered && !unseen) frame.coveredDraw = t;
   const items = [];
@@ -4205,11 +4241,13 @@ $('#btn-close').onclick = () => isApp && window.officeApp.close();
 }
 window.addEventListener('keydown', e => {
   if (window.arcadeOpen && arcadeOpen()) return; // il cabinato ha i suoi tasti
-  if (e.target.closest && e.target.closest('input,textarea')) return; // si sta scrivendo
+  // si sta scrivendo; da una casella da spuntare (o un bottone radio) passa solo Esc, che chiude il pannello (CMP-UX-12)
+  const field = e.target.closest && e.target.closest('input,textarea');
+  if (field && !(e.key === 'Escape' && field.matches('input[type=checkbox], input[type=radio]'))) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   // con la mappa, le squadre o il Libro aperti l'ufficio dietro non si vede: valgono solo Esc e il tasto che li chiude
-  const over = window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
+  const over = (window.sessionReportOpen && sessionReportOpen()) || (window.kindsOpen && kindsOpen()) || (window.compareOpen && compareOpen()) || (window.patternsOpen && patternsOpen()) || (window.experimentsOpen && experimentsOpen()) ? '' : window.worldMapOpen && worldMapOpen() ? 'g' : window.teamsOpen && teamsOpen() ? 'w' : window.bottegaOpen && bottegaOpen() ? '' : null;
   // su un menu a tendina i tasti scelgono una voce: passano solo Esc e il tasto che chiude il pannello aperto
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
@@ -4244,6 +4282,12 @@ window.addEventListener('keydown', e => {
   else if (k === 'escape') {
     // dall'area relax si torna in atrio, se non c'è niente di aperto da chiudere
     if (viewSid === 'relax' && $('#help').hidden && $('#settings').hidden && $('#search').hidden && !(window.worldMapOpen && worldMapOpen())) goTo(null);
+    // il report della sessione sta sopra a tutto: Esc chiude prima lui
+    if (window.sessionReportOpen && sessionReportOpen()) { closeSessionReport(); return; }
+    if (window.patternsOpen && patternsOpen()) { closePatterns(); return; } // gli schemi (2.21, K5), sopra ai tipi
+    if (window.compareOpen && compareOpen()) { closeCompare(); return; } // il confronto (2.21, K4), sopra all'archivio e ai tipi
+    if (window.experimentsOpen && experimentsOpen()) { closeExperiments(); return; } // gli esperimenti (2.21, K6), sopra all'archivio
+    if (window.kindsOpen && kindsOpen()) { closeKinds(); return; } // i tipi di lavoro (2.21, K3), sopra all'archivio
     if (window.closeWorldMap) closeWorldMap(); if (window.closeBottega) closeBottega(); if (window.closeTeams) closeTeams(); hideInfo(); $('#help').hidden = true; $('#roomlist').hidden = true; { const sb = $('#settings'); if (!sb.hidden) { if (sb._tryClose) sb._tryClose(); else sb.hidden = true; } } roomListKey = null;
   }
 });

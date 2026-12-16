@@ -13,7 +13,14 @@
 //      'excerpt'  un estratto di una riga: passa dal filtro dei segreti (scrub) e si ferma a 200 caratteri
 //      'note'     una frase scritta da Platypus stesso (il messaggio a un agente): anche su più righe, passa dal
 //                 filtro dei segreti e si ferma a 2000 caratteri. Mai per testo che viene da una sessione
+//      'name'     un nome (2.21, CMP-PRIV-1): lettere, cifre e _ . : -, da 1 a 128 caratteri; niente spazi, niente @
+//                 (il nome di uno strumento, di un server MCP, di un modello, "agente:modello")
+//      'hash'     un hash: 16 cifre esadecimali minuscole
+//      'enum:a|b' uno dei valori dell'elenco (che devono essere nomi)
+//      'relpath'  un percorso relativo corto: lettere, cifre e _ . / -, al massimo 100 caratteri, mai "..", mai da "/"
 //      { a: tipo, … }   un oggetto con quei campi          { '*': tipo }   un oggetto con chiavi qualsiasi
+//      { '*': tipo, '*key': 'name' o 'enum:…' }   un oggetto con chiavi di quel tipo: una chiave sbagliata non si
+//                       salva (e nel registro non si scrive, perché è un valore)
 //      [tipo]           un elenco (al massimo 200 voci)
 //    `_id`, `project` e `t` ci sono sempre. null è permesso ovunque.
 // 2. PERCORSI. relPath(file, radice) li rende relativi; quelli fuori dal progetto diventano
@@ -23,16 +30,34 @@
 const crypto = require('crypto');
 const { fail, isPlain, setOwn } = require('./common');
 
-const TYPES = ['string', 'id', 'number', 'boolean', 'path', 'excerpt', 'note'];
+const TYPES = ['string', 'id', 'number', 'boolean', 'path', 'excerpt', 'note', 'name', 'hash', 'relpath']; // più 'enum:a|b|…'
 const MAX_NOTE = 2000, MAX_STRING = 300, MAX_EXCERPT = 200, MAX_PATH = 400, MAX_ID = 128, MAX_LIST = 200, MAX_KEY = 128;
 // quanto testo guarda al massimo il filtro dei segreti (il campo più lungo che serve è una nota, MAX_NOTE), e quanto
 // testo grezzo guarda un estratto prima di compattare gli spazi
 const MAX_SCRUB = 2 * MAX_NOTE, MAX_RAW = 8 * MAX_SCRUB;
 const ID_RE =/^[A-Za-z0-9._:@#+-]+$/;
+// i tipi stretti (2.21, CMP-PRIV-1): un nome, un hash, un percorso relativo corto
+const NAME_RE = /^[A-Za-z0-9_.:-]{1,128}$/, HASH_RE = /^[0-9a-f]{16}$/, RELPATH_RE = /^[A-Za-z0-9_./-]{1,100}$/;
+const isName = v => typeof v === 'string' && NAME_RE.test(v);
+const isRelpath = v => typeof v === 'string' && RELPATH_RE.test(v) && !v.startsWith('/') && !v.split('/').includes('..');
+// i valori di un tipo 'enum:a|b|c', letti una volta
+const ENUMS = new Map();
+function enumOf(spec) {
+  let set = ENUMS.get(spec);
+  if (!set) { set = new Set(spec.slice(5).split('|')); ENUMS.set(spec, set); }
+  return set;
+}
+function checkEnum(spec, where) {
+  const list = spec.slice(5).split('|');
+  if (!spec.slice(5) || !list.every(isName)) fail('invalid-argument', `${where}: un elenco chiuso si dichiara come enum:a|b|c, con valori che sono nomi`);
+  return spec;
+}
+const isKeyType = spec => spec === 'name' || (typeof spec === 'string' && spec.startsWith('enum:'));
 
 // ---------------------------------------------------------------- dichiarazione dei campi
 function parseFieldSpec(spec, where) {
   if (typeof spec === 'string') {
+    if (spec.startsWith('enum:')) return checkEnum(spec, where);
     if (!TYPES.includes(spec)) fail('invalid-argument', `${where}: tipo sconosciuto ${JSON.stringify(spec)} (ci sono: ${TYPES.join(', ')})`);
     return spec;
   }
@@ -43,6 +68,12 @@ function parseFieldSpec(spec, where) {
   if (isPlain(spec)) {
     const keys = Object.keys(spec);
     if (!keys.length) fail('invalid-argument', `${where}: un oggetto deve dichiarare i suoi campi`);
+    if (keys.includes('*key')) {
+      // una mappa con il tipo della chiave: solo { '*': tipo, '*key': 'name' | 'enum:…' }
+      if (keys.length !== 2 || !keys.includes('*')) fail('invalid-argument', `${where}: "*key" va con "*" e con nient'altro`);
+      if (!isKeyType(spec['*key'])) fail('invalid-argument', `${where}: il tipo della chiave può essere solo 'name' o 'enum:…'`);
+      return { '*': parseFieldSpec(spec['*'], `${where}.*`), '*key': parseFieldSpec(spec['*key'], `${where}.*key`) };
+    }
     if (keys.includes('*') && keys.length > 1) fail('invalid-argument', `${where}: "*" non si mescola con altri campi`);
     const out = {};
     for (const k of keys) {
@@ -58,7 +89,7 @@ function parseFields(name, fields) {
   const out = {};
   for (const k of Object.keys(fields)) {
     if (k === '_id' || k === 'project' || k === 't') continue; // ci sono sempre, con il loro tipo
-    if (k === '*') fail('invalid-argument', `declare(${name}): al primo livello i campi vanno dichiarati uno per uno`);
+    if (k === '*' || k === '*key') fail('invalid-argument', `declare(${name}): al primo livello i campi vanno dichiarati uno per uno`);
     if (!k || k.includes('.') || k.includes('$')) fail('invalid-argument', `declare(${name}): nome di campo non valido ${JSON.stringify(k)}`);
     out[k] = parseFieldSpec(fields[k], `declare(${name}).${k}`);
   }
@@ -160,10 +191,14 @@ function excerpt(text, max = MAX_EXCERPT) {
 // Applica la dichiarazione a un documento già controllato da cleanDoc. Restituisce il documento da salvare;
 // i problemi vanno in `problems` come { field, why } (mai il valore).
 const DROP = Symbol('drop');
+// il nome di un campo non dichiarato nel problema (che va nell'errore e nel registro): solo se ha la forma di un nome
+// di campo scritto nel codice; altrimenti "?", perché una chiave può essere un dato (un nome, un testo: CMP-PRIV-15)
+const keyShown = k => (/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(k) ? k : '?');
 function guardValue(v, spec, where, problems) {
   if (v === null) return null;
   const no = why => { problems.push({ field: where, why }); return DROP; };
   if (typeof spec === 'string') {
+    if (spec.startsWith('enum:')) return typeof v !== 'string' ? no('tipo') : enumOf(spec).has(v) ? v : no('valore');
     switch (spec) {
       case 'number': return typeof v === 'number' ? v : no('tipo');
       case 'boolean': return typeof v === 'boolean' ? v : no('tipo');
@@ -171,6 +206,9 @@ function guardValue(v, spec, where, problems) {
       case 'id': return typeof v !== 'string' ? no('tipo') : (v.length > MAX_ID || !ID_RE.test(v)) ? no('forma') : v;
       case 'path': return typeof v !== 'string' ? no('tipo') : v.length > 4 * MAX_PATH ? no('testo') : guardPath(v).slice(0, MAX_PATH);
       case 'excerpt': return typeof v !== 'string' ? no('tipo') : excerpt(v);
+      case 'name': return typeof v !== 'string' ? no('tipo') : isName(v) ? v : no('forma');
+      case 'hash': return typeof v !== 'string' ? no('tipo') : HASH_RE.test(v) ? v : no('forma');
+      case 'relpath': return typeof v !== 'string' ? no('tipo') : isRelpath(v) ? v : no('forma');
       case 'note': { if (typeof v !== 'string') return no('tipo'); const s = scrub(v); return s.length > MAX_NOTE ? s.slice(0, MAX_NOTE - 1) + '…' : s; }
     }
   }
@@ -182,11 +220,13 @@ function guardValue(v, spec, where, problems) {
     return out;
   }
   if (!isPlain(v)) return no('tipo');
-  const out = {}, any = spec['*'];
+  const out = {}, any = spec['*'], keyType = spec['*key'];
   for (const k of Object.keys(v)) {
     const sub = any || spec[k], at = `${where}.${any ? '*' : k}`;
-    if (!sub) { problems.push({ field: `${where}.${k}`.slice(0, 200), why: 'non dichiarato' }); continue; }
+    if (!sub) { problems.push({ field: `${where}.${keyShown(k)}`.slice(0, 200), why: 'non dichiarato' }); continue; }
     if (any && k.length > MAX_KEY) { problems.push({ field: at, why: 'chiave troppo lunga' }); continue; }
+    // la chiave di una mappa tipata: se non è del tipo dichiarato non si salva, e nel registro va solo "*"
+    if (keyType && (keyType === 'name' ? !isName(k) : !enumOf(keyType).has(k))) { problems.push({ field: at, why: 'chiave' }); continue; }
     const x = guardValue(v[k], sub, at, problems);
     if (x !== DROP) setOwn(out, k, x);
   }
@@ -197,11 +237,11 @@ function guardDoc(doc, fields, problems) {
   for (const k of Object.keys(doc)) {
     if (k === '_id') continue;
     if (k === 'project' || k === 't') { out[k] = doc[k]; continue; }
-    if (!fields[k]) { problems.push({ field: k.slice(0, 80), why: 'non dichiarato' }); continue; }
+    if (!fields[k]) { problems.push({ field: keyShown(k), why: 'non dichiarato' }); continue; }
     const x = guardValue(doc[k], fields[k], k, problems);
     if (x !== DROP) out[k] = x;
   }
   return out;
 }
 
-module.exports = { TYPES, parseFields, parseFieldSpec, guardDoc, relPath, guardPath, scrub, excerpt, ibanOk, MAX_STRING, MAX_EXCERPT, MAX_PATH, MAX_SCRUB };
+module.exports = { TYPES, isName, isRelpath, NAME_RE, HASH_RE, RELPATH_RE, parseFields, parseFieldSpec, guardDoc, relPath, guardPath, scrub, excerpt, ibanOk, MAX_STRING, MAX_EXCERPT, MAX_PATH, MAX_SCRUB };
