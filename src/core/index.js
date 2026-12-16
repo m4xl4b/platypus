@@ -524,7 +524,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // La chiamano l'hook vero e la demo, che recita i suoi scenari senza passare dalla rete.
   function feedbackAnswer(j) {
     const t0 = Date.now();
-    let out = null, entry = null, cwd = '', log = feedbackLog;
+    let out = null, entry = null, asked = null, cwd = '', log = feedbackLog;
     feedbackStats.calls++;
     try {
       const ev = j && j.hook_event_name;
@@ -566,9 +566,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           if (g.ask) out = guard.answer(g, ctxText);
           // nel registro dei messaggi: "on" se ha chiesto, "shadow" se in automatico ha stimato che nessuno può rispondere
           try {
-            log.append(cwd, { t: Date.now(), sid: j.session_id, agent: j.agent_id || 'main', name: a ? displayName(a) : '', feature: 'guard', mode: g.ask ? 'on' : 'shadow', event: 'PreToolUse',
+            const row = log.append(cwd, { t: Date.now(), sid: j.session_id, agent: j.agent_id || 'main', name: a ? displayName(a) : '', feature: 'guard', mode: g.ask ? 'on' : 'shadow', event: 'PreToolUse',
               tag: g.risk.ruleIds[0] + '/' + g.mode, text: g.reason, local: g.estimate ? g.estimate.why : '', about: { kind: 'guard', cmd: g.risk.shape, pat: g.risk.ruleIds[0] },
               toolUseId: typeof j.tool_use_id === 'string' ? j.tool_use_id.slice(0, 80) : undefined });
+            if (g.ask) asked = row.id;
           } catch {}
           if (g.ask) feedbackStats.guard = (feedbackStats.guard || 0) + 1;
         }
@@ -580,6 +581,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (out && Date.now() - t0 > FEEDBACK_MS) {
       feedbackStats.late++; out = null;
       try { if (entry && entry.id) log.setOutcome(cwd, entry.id, 'late'); } catch {} // nel registro risultava mandata: non lo è stata
+      try { if (asked) { log.setOutcome(cwd, asked, 'late'); feedbackStats.guard--; } } catch {} // e la domanda della guardia non l'ha vista nessuno
       try { if (entry && entry.lessonId) feedbackGate.untell(j, entry.lessonId); } catch {}
     }
     if (out) feedbackStats.said++;

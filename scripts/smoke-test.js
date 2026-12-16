@@ -627,9 +627,15 @@ process.on('exit', code => {
     ok(badMode.status === 400 && badRule.status === 400 && foreignG === 403 && stillOn === 'on', `guardia: un modo o una regola che non esistono → ${badMode.status}, ${badRule.status}; da un'altra origine → ${foreignG}, e resta ${stillOn}`);
     await post({ action: 'unaccept', rule: 'git-push-main' });
     await post({ action: 'unaccept', rule: 'git-push-force-shared' });
+    // una risposta calcolata tardi non parte: nel registro la domanda è «late», e il report non la conta (R22-BOOK-4)
+    const G = require('../src/core/guard'), decide = G.decide;
+    G.decide = o => { const r = decide(o), t0 = Date.now(); while (Date.now() - t0 < 350); return r; };
+    let gLate; try { gLate = await get(port, '/platypus-hook/feedback', 'POST', pre('git push --force origin main')); } finally { G.decide = decide; }
+    const lateRow = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard')[0] || {};
+    ok(gLate.status === 204 && lateRow.outcome === 'late' && lateRow.toolUseId === 'g-' + gn, `guardia: in ritardo non chiede (${gLate.status}) e nel registro resta «${lateRow.outcome}»`);
     const gOff = JSON.parse((await post({ action: 'guard', mode: 'off' })).body);
     const g4 = await get(port, '/platypus-hook/feedback', 'POST', pre('git push --force origin main'));
-    const logG = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard');
+    const logG = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard' && e.outcome !== 'late');
     ok(gOff.guard === 'off' && g4.status === 204 && logG.length === 1 && logG[0].mode === 'on' && logG[0].event === 'PreToolUse', `guardia: rispenta → ${g4.status}; nel registro una domanda sola (${logG.length})`);
   }
   fbOnly('PostToolUseFailure');
