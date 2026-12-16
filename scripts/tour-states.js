@@ -85,6 +85,9 @@ const STATES = [
     const x = l.find(y => /Login/.test((k.names || {})[y.id] || '')) || l[0]; openPatterns({ kind: x.id || x._id, name: (k.names || {})[x.id] }); return true; })()`,
     until: "patternsOpen() && document.querySelector('#patterns').textContent.length > 600", settle: 1500, close: 'closePatterns()' },
 
+  { name: 'kinds', group: 'compare', what: 'KINDS OF WORK (demo data)', js: "(async () => { __T.clean(); await __T.go('archive'); openKinds(); return true; })()", until: "/DEMO/.test(document.querySelector('#kinds h3').textContent)", settle: 1500, close: 'closeKinds()' },
+  { name: 'experiments', group: 'compare', what: 'EXPERIMENTS (demo data)', js: "(async () => { __T.clean(); await __T.go('archive'); openExperiments(); return true; })()", until: "/DEMO/.test(document.querySelector('#experiments h3').textContent)", settle: 1500, close: 'closeExperiments()' },
+
   // ---- piani
   { name: 'floor-busy', group: 'office', what: 'portale-clienti: the team lead with subagents', js: `(async () => { __T.clean(); await ${GO(PROJ.portale)}; return true; })()`, until: 'chars.size > 5', settle: 2500 },
   { name: 'floor-crowded', group: 'office', what: 'officina-web: 26 agents on one floor', js: `(async () => { __T.clean(); await ${GO(PROJ.mes)}; return true; })()`, until: 'chars.size > 10', settle: 2500 },
