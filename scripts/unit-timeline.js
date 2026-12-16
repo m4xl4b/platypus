@@ -48,6 +48,7 @@ function approvalTests(ok) {
   const a = d => { const x = TL.approvalOf(d); return (x.approvedBy || '-') + '/' + (x.refusedBy || '-') + '/' + x.source; };
   ok(a({ decision: 'reject', by: 'user_reject' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_abort' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'other' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'rule' }) === '-/rule/measured',
     'un No nel terminale o la domanda chiusa (user_reject, user_abort): di una persona, non della macchina (R22-PERM-2)');
+  ok(a({ decision: 'reject', by: 'user_reject', reason: 'rule', denial: 'user-rejected' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'subcommandResults', denial: 'permission-rule' }) === '-/rule/measured', 'se Claude Code scrive il tipo di rifiuto, decide quello (R22-PERM-9)');
   ok(a({ decision: 'reject', by: 'config', reason: 'rule' }) === '-/rule/measured' && a({ decision: 'reject', by: 'hook' }) === '-/hook/measured' && a({ decision: 'reject', by: 'nuovo' }) === '-/config/measured' && a({ decision: 'accept', by: 'user_reject' }) === 'config/-/measured',
     'un no di una regola, di un hook o di una fonte sconosciuta resta della macchina');
 }

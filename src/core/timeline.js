@@ -37,7 +37,8 @@ function approvalOf(d) {
     if (d.by === 'user_temporary') who = d.decision === 'reject' ? 'human' : d.scope === 'session' ? 'human-session' : 'human-once';
     else if (d.by === 'user_permanent') who = d.decision === 'reject' ? 'human' : 'human-always';
     // un No nel terminale, o la domanda chiusa (Esc), come li scrive Claude Code (R22-PERM-2)
-    else if ((d.by === 'user_reject' || d.by === 'user_abort') && d.decision === 'reject' && d.reason !== 'rule') who = 'human'; // senza terminale (-p) anche una regola può scriverlo
+    // senza terminale (-p) anche una regola può scriverlo: decide il tipo di rifiuto, se c'è
+    else if ((d.by === 'user_reject' || d.by === 'user_abort') && d.decision === 'reject' && (d.denial === 'user-rejected' || (d.reason !== 'rule' && d.denial !== 'permission-rule'))) who = 'human';
     else if (d.by === 'hook' || d.reason === 'hook') who = 'hook';
     else if (d.reason === 'rule' || d.reason === 'subcommandResults') who = 'rule';
     else if (d.reason === 'mode') who = 'mode';
@@ -249,4 +250,4 @@ function load(sid, { files = null, store = null, classify = consequenceOf, maxFi
   return { from, ...build({ sid, events, ledger, feedback, risks, classify }) };
 }
 
-module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf, isQuestion, isMessage };
+module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf, isQuestion, isMessage, wasSent };
