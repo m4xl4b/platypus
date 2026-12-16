@@ -2,7 +2,7 @@
 
 Debug and polish plan, run by an **agent team**, one task at a time. It goes in the repository as `docs/plans/release-22-december.md`, branch `release-2.21.x`, worktree `../platypus-release`. It starts from `main` at 2.21.0.
 
-**Status: proposed.** Push, PR, merge, tags and releases each need Max's explicit OK.
+**Status: in progress** (R0 closed on 2026-12-16). Push, PR, merge, tags and releases each need Max's explicit OK.
 
 Checkboxes:
 - `[ ]` to do;
@@ -55,7 +55,7 @@ If a date slips, the order of priorities does not change: **P0 first, then the d
 
 1. **Orient yourself.**
    - Check that you are on branch `release-2.21.x` and look at today's date: the calendar decides what is allowed. After Sun 20, only P0 fixes.
-   - If the tree is dirty, finish the `[~]` task or `git stash` it, and note the choice.
+   - If the tree is dirty, finish the `[~]` task or commit it as work in progress, and note the choice (never `git stash`: the stash is shared between the worktrees).
 2. **Prepare.**
    - Take the first `[ ]` task and mark it `[~]`.
    - Read it and the Journal.
@@ -153,7 +153,7 @@ Each role is a file in `.claude/agents/`, written in R0, following `docs/plans/t
 
 ---
 
-## R0 · Freeze, team and baseline  [ ]
+## R0 · Freeze, team and baseline  [x]
 
 - Create branch `release-2.21.x` and the worktree. Confirm that nothing of 2.22 is in `main`.
 - Write the agent files and add `.review/` to `.gitignore` if it is not there yet.
@@ -385,3 +385,26 @@ Move the backlog into the next plans.
 (to fill in at the release candidate)
 
 ## Journal
+
+### 2026-12-16 · R0: freeze, team and baseline
+
+- **Branch:** `release-2.21.x` and its worktree at `39a30bc`, the same commit as `main` (2.21.0 plus the test-port fix of PR 50). Nothing of 2.22 in the code: only its plan file. The branch is not on GitHub.
+- **Team:** ten role files in `.claude/agents/` (six new; `bug-hunter`, `visual-critic`, `implementer` and `verifier` rewritten for this plan). `.review/` was already in `.gitignore`. A session opened in another worktree loads that worktree's role files: the lead tells each member to read the file here, or works from a session opened here.
+- **Baseline** on Max's Windows machine (Node 24.13.0, Electron 45.5.0, temporary homes; logs in `.review/r22/baseline/`):
+
+| Check | Result |
+|---|---|
+| `npm test` | 2986 ok, 0 failed, 168 s; 2 checks skipped on this system (symbolic links without developer mode, file permissions on Linux and macOS only) |
+| `npm run i18n:check` | 3114 texts, 0 missing |
+| Store conformance | 64 ok in memory, 64 ok on SQLite |
+| Security tests | 155 ok |
+| `scripts/platform-test.js` | 27 ok; the window focus test was not run (it needs `CI=true` or `--focus`) |
+| Hidden characters | 509 files, nothing hidden |
+| Fuzzers | `ci.js` 60 s: nothing found. `hookfuzz.js`: the engine answered after all 80 payloads. `redos.js`: one timeout (R22-SEC-1) |
+| Perf, `busy` (median of 3) | CPU 57.3% (reference 47.7), memory 552.6 MB (534.5), SSE 7.76 KB/s (8.43), event-loop p99 23.3 ms (23.1): no big regression |
+| Perf, `idle` and `hidden` | CPU 21.9% and 17.2% in two series (9.0 in 2.16: R22-PERF-1); hidden 6.5% (6.7), 488 MB |
+| First useful paint | 0.6–0.8 s; 2.2–2.4 s in two `busy` runs of three, not seen again by the verifier: to watch in R2 |
+
+- **CI:** on `39a30bc` (`main`) 10 jobs of 11 green, the macOS engine job on Node 24 red for a timing check (R22-CI-1). On the same code PR 50 was all green. Tauri on the tag `v2.21.0`: green on the three systems. macOS runners were available. Two steps fail without turning the run red (R22-CI-2, R22-CI-3), and the perf job can only warn: its profile has no numbers yet.
+- **`verifier`:** re-ran the checks with the same counts, confirmed the baseline, four findings and the role files, and added three. No P0 and no P1.
+- **For R2:** the tour needs the projector sizes first (R22-TOOLS-1); `soak` in the harness lasts 30 minutes, so the 2 hours need `--secs 7200`; `compare.js` covers only `busy`, the other scenarios are compared by hand.
