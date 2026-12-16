@@ -1051,7 +1051,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sui tipi veri con la demo accesa
         const r = K.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...K.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
+        return json(res, 200, { ...K.listing({ fresh: false }), ...(w ? { demo: true } : {}), result: { id: r.id, rev: r.rev } });
       }
       // gli ESPERIMENTI (2.21, K6): ogni ingresso si controlla in compare/experiments.js; gli errori sono codici, mai
       // l'ingresso; la risposta porta il listato nuovo
@@ -1063,7 +1063,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sugli esperimenti veri con la demo accesa
         const r = X.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...X.listing(), result: { id: r.id } });
+        return json(res, 200, { ...X.listing(), ...(w ? { demo: true } : {}), result: { id: r.id } });
       }
       default:
         res.writeHead(404); return res.end();
@@ -1401,12 +1401,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       if (!v.ok) return json(res, 400, { ok: false, reason: v.reason });
       try { history.flush(); } catch {}
       const dc = demoCompare(); // con la demo accesa, gli SCHEMI della sua demo del confronto (K10)
-      (dc ? dc.then(w => (w ? w.patterns : patterns)) : Promise.resolve(patterns)).then(P => P.view(v.q)).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+      (dc ? dc.then(w => (w ? w.patterns : patterns)) : Promise.resolve(patterns)).then(P => P.view(v.q).then(r => (P === patterns || !r.body.ok ? r : { ...r, body: { ...r.body, demo: true } }))).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
     if (url.pathname === '/api/kinds') {
-      const dc = demoCompare(); // con la demo accesa, i tipi della sua demo del confronto (K10)
-      if (dc) { dc.then(w => json(res, 200, (w ? w.kinds : kinds).listing()), () => json(res, 500, { ok: false, reason: 'store' })); return; }
+      const dc = demoCompare(); // con la demo accesa, i tipi della sua demo del confronto (K10), segnati demo: true (R22-DEMO-2)
+      if (dc) { dc.then(w => json(res, 200, w ? { ...w.kinds.listing(), demo: true } : kinds.listing()), () => json(res, 500, { ok: false, reason: 'store' })); return; }
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
     }
     // gli ESPERIMENTI (2.21, K6): senza id il listato (definizioni e corse), con id i risultati di uno. Con la demo accesa,
@@ -1416,7 +1416,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       const id = url.searchParams.get('id');
       const dc = demoCompare();
       (dc ? dc.then(w => (w ? w.experiments : cmpExperiments)) : Promise.resolve(cmpExperiments)).then(X => {
-        if (id === null) return json(res, 200, X.listing());
+        if (id === null) return json(res, 200, X === cmpExperiments ? X.listing() : { ...X.listing(), demo: true }); // R22-DEMO-2
         return X.results(id).then(r => (r.ok ? json(res, 200, r) : json(res, r.status || 400, { ok: false, reason: r.reason })));
       }).catch(() => json(res, 500, { ok: false, reason: 'store' }));
       return;

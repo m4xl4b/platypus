@@ -141,7 +141,7 @@
   function head() {
     const n = E.data ? E.data.experiments.length : 0;
     return h('header', { class: 'phead' },
-      h('h3', { text: E.data ? tr('ESPERIMENTI · {n}', { n }) : tr('ESPERIMENTI') }),
+      h('h3', { text: (E.data ? tr('ESPERIMENTI · {n}', { n }) : tr('ESPERIMENTI')) + (E.data && E.data.demo ? ' [DEMO]' : '') }), // dati inventati: lo dice il titolo (R22-DEMO-2)
       h('button', { type: 'button', class: 'rl', title: tr('Rilegge gli esperimenti e le corse'), onclick: () => load() }, tr('RICARICA')),
       h('button', { type: 'button', class: 'x', 'aria-label': tr('Chiudi'), title: tr('Chiudi'), onclick: () => closeExperiments() }, 'X'));
   }

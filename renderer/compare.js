@@ -194,7 +194,7 @@
   // ---------------------------------------------------------------- il pannello
   function head() {
     return h('header', { class: 'phead' },
-      h('h3', { text: tr('CONFRONTA') }),
+      h('h3', { text: tr('CONFRONTA') + ((info(X.a) || {}).demo ? ' [DEMO]' : '') }), // dati inventati: lo dice il titolo (R22-DEMO-2)
       X.b ? h('button', { type: 'button', class: 'rl', title: tr('Scegli un\'altra seconda sessione'), onclick: () => { X.b = null; X.data = null; X.error = null; X.seq++; stopWaiting(); loadCard(X.a); render(); } }, tr('CAMBIA LA SECONDA')) : null,
       h('button', { type: 'button', class: 'x', 'aria-label': tr('Chiudi'), title: tr('Chiudi'), onclick: () => closeCompare() }, 'X'));
   }

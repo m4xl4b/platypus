@@ -399,7 +399,7 @@ function renderArchive() {
       const hs = x.id && !x.live && harnessSign[x.id] && window.openCompare ? `<button type="button" class="hsign" data-do="hsign" data-prev="${esc(harnessSign[x.id])}" aria-label="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}" title="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}">${tr('HARNESS CAMBIATO')}</button>` : '';
       return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${hs}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
-        `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
+        `<td class="proj">${esc(name)}${x.demo ? ' [DEMO]' : ''}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
         // una sessione della demo del confronto (2.21, K10) non ha transcript: niente replay, cartella, report
         // i bottoni in un div: la cella resta una cella di tabella e prende l'altezza della riga (con il segno sotto la

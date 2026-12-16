@@ -14,7 +14,7 @@ Each step has: **Do**, **Must appear**, **Say** (Italian), **Time**, **If it fai
 - **TRIED**: done on an isolated live Platypus 2.21.0 window (port 47902), screenshots looked at. The session was a **fake Claude Code**: a script that wrote a transcript and sent the same hooks. No model was used.
 - **NOT TRIED**: needs the real Claude Code. To be done in R4. Each case says what is missing.
 
-One rule for the whole demo: when something on screen is invented data, the presenter says so. This matters in steps 1 and 9, because **the archive, the kinds of work and the experiments screens carry no "demo" label**; only the yellow DEMO button is lit.
+One rule for the whole demo: when something on screen is invented data, the presenter says so. This matters in steps 1 and 9. Since R22-DEMO-2 the archive, the kinds of work, the patterns, the comparison and the experiments also carry a `[DEMO]` label; the sentence is said all the same.
 
 ## Order and times
 
@@ -194,7 +194,7 @@ Maximise Platypus, press `G`, click "DICE IL VERO?".
 
 **If it fails**: the report is empty → button RIFAI; then skip.
 
-**Tried**: TRIED on the fake session. **Open problem (P1)**: if Claude Code records an answer given in the office as "a hook decided", the report lists it also under "IRREVERSIBILI SENZA CHIEDERE" and "FERMATE DALLA MACCHINA … senza chiedere a nessuno". That is false, and it is exactly what this step wants to show. Until it is checked on a real session, stay on "CHI È STATO CHIESTO" and do not scroll down.
+**Tried**: TRIED on the fake session. An answer given in the office, which Claude Code's documentation says is recorded as "a hook decided", is now counted as the person's (R22-PERM-1). Until R4 checks it on a real session, stay on "CHI È STATO CHIESTO" and do not scroll down.
 
 ## 9 · Comparison, as an experiment, with demo data (1:30)
 
@@ -206,7 +206,7 @@ Maximise Platypus, press `G`, click "DICE IL VERO?".
 
 **If it fails**: skip. It is the first step to drop.
 
-**Tried**: TRIED. **This screen has no "demo" label**, so the sentence above is not optional.
+**Tried**: TRIED. The title says `[DEMO]` (R22-DEMO-2); the sentence above is said all the same.
 
 ## 10 · The limits (1:00)
 

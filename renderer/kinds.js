@@ -140,7 +140,7 @@
   function head() {
     const n = K.data ? K.data.kinds.length : 0;
     return h('header', { class: 'phead' },
-      h('h3', { text: K.data ? tr('TIPI DI LAVORO · {n}', { n }) : tr('TIPI DI LAVORO') }),
+      h('h3', { text: (K.data ? tr('TIPI DI LAVORO · {n}', { n }) : tr('TIPI DI LAVORO')) + (K.data && K.data.demo ? ' [DEMO]' : '') }), // dati inventati: lo dice il titolo (R22-DEMO-2)
       h('button', { type: 'button', class: 'rl', title: tr('Rilegge i tipi e le sessioni'), onclick: () => load() }, tr('RICARICA')),
       h('button', { type: 'button', class: 'x', 'aria-label': tr('Chiudi'), title: tr('Chiudi'), onclick: () => closeKinds() }, 'X'));
   }

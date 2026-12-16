@@ -102,7 +102,7 @@
   // ---------------------------------------------------------------- il pannello
   function head() {
     return h('header', { class: 'phead' },
-      h('h3', { text: tr('SCHEMI') + (P.scope && P.scope.name ? ' · ' + P.scope.name : '') }),
+      h('h3', { text: tr('SCHEMI') + (P.data && P.data.demo ? ' [DEMO]' : '') + (P.scope && P.scope.name ? ' · ' + P.scope.name : '') }), // dati inventati: lo dice il titolo (R22-DEMO-2)
       h('button', { type: 'button', class: 'rl', title: tr('Rilegge le impronte e rifà i conti'), onclick: () => load() }, tr('RICARICA')),
       h('button', { type: 'button', class: 'x', 'aria-label': tr('Chiudi'), title: tr('Chiudi'), onclick: () => closePatterns() }, 'X'));
   }
