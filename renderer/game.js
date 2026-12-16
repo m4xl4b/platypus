@@ -3031,9 +3031,10 @@ function permRiskOf(ap) {
 function permRiskHtml(p) {
   if (!p) return '';
   const parts = [tr('{level} (probabile): {why}.', { level: p.name, why: p.reasons.join(tr('; ')) })];
-  if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
+  // prima come tornare indietro, poi che cosa manca: se il testo è lungo si taglia il meno importante (R22-PERM-3)
   parts.push(p.undo ? tr('Per tornare indietro: {how}.', { how: p.undo }) : tr('Non si torna indietro.'));
-  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo tre righe: il testo intero al passaggio del mouse
+  if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
+  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo cinque righe: il testo intero al passaggio del mouse
 }
 function askButtons(ap) {
   // SEMPRE (UI-FLOW-4): il motore rimanda a Claude Code la regola che Claude Code stesso propone per questa richiesta

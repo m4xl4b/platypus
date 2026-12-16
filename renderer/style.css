@@ -311,9 +311,9 @@ body.app .win { display: flex; }
 .ask button[data-d="always"] { background: var(--yellow); }
 .ask button.no { background: var(--ink); }
 /* Il rischio della richiesta, sopra i pulsanti: ogni livello ha il suo segno (!, !!, !!!) oltre al colore, e il terzo è in negativo.
-   Al massimo tre righe: il resto si legge passando il mouse (UI-LOOK-O2). */
+   Al massimo cinque righe, perché la frase su come tornare indietro si veda (R22-PERM-3): il resto si legge passando il mouse (UI-LOOK-O2). */
 .balloon .risk { margin-top: var(--sp-4); padding: var(--sp-2) var(--sp-4); border-left: var(--bw-4) solid var(--orange); background: var(--ink); color: var(--black);
-  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
 .balloon .risk::before { content: '!'; font-family: 'PS2P'; font-size: var(--fs-8); line-height: 8px; padding: var(--sp-2) var(--sp-4); margin-right: var(--sp-8); background: var(--orange); color: var(--black); vertical-align: 2px; }
 .balloon .risk.lv2 { border-left-color: var(--red); }
 .balloon .risk.lv2::before { content: '!!'; background: var(--red); }

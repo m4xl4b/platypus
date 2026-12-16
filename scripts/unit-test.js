@@ -1126,6 +1126,14 @@ function fearViewTests(ok) {
     ok(pv('ls -la') === null, 'permesso: un comando innocuo non ha rischio');
     const pf = pv('git push --force origin main');
     ok(pf.level === 3 && /IRREVERSIB/.test(pf.name) && pf.missed && pf.undo === '' && /(Non si torna indietro|no going back)/.test(fear.permissionLine(pf)), 'permesso: force push su main, irreversibile, senza rimedio: ' + fear.permissionLine(pf));
+    { // il testo nel fumetto (renderer/game.js, permRiskHtml): come tornare indietro viene prima di che cosa manca, e le righe sono cinque (R22-PERM-3)
+      const src = fs.readFileSync(path.join(ROOT, 'renderer', 'game.js'), 'utf8'), from = src.indexOf('function permRiskHtml('), to = src.indexOf('\nfunction askButtons(', from);
+      const html = new Function('tr', 'esc', src.slice(from, to) + '; return permRiskHtml;')((s, p) => String(s).replace(/\{(\w+)\}/g, (m, k) => (p && k in p ? p[k] : m)), x => String(x));
+      const base = { level: 3, name: 'IRREVERSIBILE', reasons: ['elimina una tabella'], advice: ['una copia', 'uno sguardo prima'] };
+      const at = (p, s) => html(p).indexOf(s);
+      ok(at({ ...base, undo: '' }, 'Non si torna indietro.') > 0 && at({ ...base, undo: '' }, 'Non si torna indietro.') < at({ ...base, undo: '' }, 'Manca:') && at({ ...base, undo: 'solo da un backup' }, 'Per tornare indietro: solo da un backup.') < at({ ...base, undo: 'solo da un backup' }, 'Manca:')
+        && /\.balloon \.risk \{[^}]*-webkit-line-clamp: 5;/.test(fs.readFileSync(path.join(ROOT, 'renderer', 'style.css'), 'utf8')), 'permesso nel fumetto: come tornare indietro prima di che cosa manca, al massimo cinque righe');
+    }
     const pr = pv('git reset --hard HEAD~1', [{ t: 1, act: 'run', sig: 'run:git commit -m wip', err: false }]);
     ok(pr.level === 2 && !pr.missed && /reflog/.test(pr.undo) && /reflog/.test(fear.permissionLine(pr)), 'permesso: reset --hard dopo un commit, con il modo di tornare indietro');
     const pp = pv('git push origin main');
