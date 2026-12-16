@@ -440,3 +440,10 @@ Move the backlog into the next plans.
 - **R2, tour:** 59 screens, two languages, 1920×1080, 1280×720 and 150%. The screens of the demo path are fine; two findings fixed, one rejected.
 - **Regression** after the fixes: 3055 ok, 0 failed; i18n 3118 texts, 0 missing.
 - **Still running:** the perf scenarios and the two-hour soak.
+
+### 2026-12-16 · R2: performance
+
+- **Scenarios** (3 runs each, 240 Hz): `busy` is inside the guard on all six measures (CPU 44.8% of one core, reference 47.7; memory 557 MB, reference 535). `hidden` 6.5%, `map` 42–47%, `idle` 17.4% (R22-PERF-1, still open). First useful paint of the Electron window: 0.47–0.66 s. The demo tests ran during the first two `idle` runs.
+- **Two-hour soak:** the first try reached the end but the tool lost the data (R22-TOOLS-4, fixed). The second one is complete: no crash, CPU flat, memory growing 33 MB/h and slowing down (R22-PERF-2).
+- **R22-DEMO-3,** found while writing the steps of R4 for Max: the proof that the table is still there failed in the second terminal tab. Fixed.
+- **Left of R2:** tray, real notifications and Start menu on Max's machine, with his permission; the verifier on the sweep.
