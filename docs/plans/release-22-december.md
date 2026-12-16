@@ -447,3 +447,11 @@ Move the backlog into the next plans.
 - **Two-hour soak:** the first try reached the end but the tool lost the data (R22-TOOLS-4, fixed). The second one is complete: no crash, CPU flat, memory growing 33 MB/h and slowing down (R22-PERF-2).
 - **R22-DEMO-3,** found while writing the steps of R4 for Max: the proof that the table is still there failed in the second terminal tab. Fixed.
 - **Left of R2:** tray, real notifications and Start menu on Max's machine, with his permission; the verifier on the sweep.
+
+### 2026-12-17 · R5: small findings before R4
+
+- **Fixed:** R22-PERM-4, R22-OFFICE-1, R22-PLATFORM-1, R22-SEC-1, R22-SEC-2, so that R4 runs on the corrected code. Not verified yet by a second person.
+- **Put off:** R22-PERM-5 (a plain copy as a backup): it would make the interruption silent in one more case, in the central step of the demo.
+- **Verifier** on the fixes of 16 December: seven confirmed; R22-BOOK-2 was fixed only in part. From its report: R22-BOOK-4, R22-BOOK-3, R22-PERM-9, R22-DEMO-4, R22-TOOLS-5 fixed, not verified yet.
+- **Regression:** 3061 ok, 0 failed; i18n 3119 texts, 0 missing. Two failures on the way were in the tests (R22-CI-4, a count that expected one late answer only).
+- **Next:** R4 with Max and the real Claude Code. No change to this folder while he runs it: the demo starts from here.
