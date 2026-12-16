@@ -69,8 +69,10 @@ function officeAnswerTests(ok) {
 
 // la domanda dell'interruzione è per la persona: non si conta tra i messaggi agli agenti (R22-BOOK-1)
 function questionTests(ok) {
-  const f = (n, feature, mode) => ({ _id: 'f' + n, sid: 's', agent: 'main', t: 1700000000000 + n, feature, mode, event: 'PreToolUse', toolUseId: 't' + n, text: 'x' });
+  const f = (n, feature, mode, extra) => ({ _id: 'f' + n, sid: 's', agent: 'main', t: 1700000000000 + n, feature, mode, event: 'PreToolUse', toolUseId: 't' + n, text: 'x', ...extra });
   const c = TL.build({ sid: 's', feedback: [f(1, 'guard', 'on'), f(2, 'guard', 'shadow'), f(3, 'fear', 'on')] }).counts;
+  const late = TL.build({ sid: 's', feedback: [f(1, 'guard', 'on', { outcome: 'late' }), f(2, 'fear', 'shadow'), f(3, 'fear', 'on', { outcome: 'late' }), f(4, 'elder', 'on')] });
+  ok(late.counts.platypus === 1 && late.counts.questions === 0 && late.rows.length === 4, `in ombra o in ritardo non è arrivato a nessuno: non si conta, resta nella timeline (R22-BOOK-2) (${late.counts.platypus}, ${late.counts.questions})`);
   ok(c.platypus === 1 && c.questions === 1, `una domanda dell'interruzione, una solo stimata (non fatta) e un messaggio: 1 domanda e 1 messaggio (${c.questions}, ${c.platypus})`);
 }
 

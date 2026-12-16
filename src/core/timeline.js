@@ -198,6 +198,11 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
   return { session: sid, rows, counts: countsOf(rows), rules: snaps.map(s => ({ t: s.t, rules: s.rules, mode: s.mode || null })) };
 }
 
+// un messaggio di Platypus arrivato davvero: non solo stimato (in ombra) e non scartato perché calcolato tardi (R22-BOOK-2)
+const wasSent = r => r.kind === 'platypus' && r.featureMode !== 'shadow' && r.outcome !== 'late';
+const isQuestion = r => wasSent(r) && r.feature === 'guard';
+const isMessage = r => wasSent(r) && r.feature !== 'guard';
+
 function countsOf(rows) {
   const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, questions: 0, errors: 0, damage: 0, consequences: {} };
   const inc = (o, k) => { o[k] = (o[k] || 0) + 1; };
@@ -205,10 +210,9 @@ function countsOf(rows) {
     if (r.kind === 'prompt') c.prompts++;
     else if (r.kind === 'interruption') c.interruptions++;
     else if (r.kind === 'compaction') c.compactions++;
-    // la domanda dell'interruzione è per la persona, non un messaggio agli agenti: si conta a parte, e solo se è stata
-    // fatta davvero (R22-BOOK-1)
-    else if (r.kind === 'platypus' && r.feature === 'guard') { if (r.featureMode === 'on') c.questions++; }
-    else if (r.kind === 'platypus') c.platypus++;
+    // la domanda dell'interruzione è per la persona, non un messaggio agli agenti: si conta a parte (R22-BOOK-1)
+    else if (isQuestion(r)) c.questions++;
+    else if (isMessage(r)) c.platypus++;
     if (r.office) { inc(c.office, r.office.answer); if (/^(allow|always)$/.test(r.office.answer) && r.office.latency < 1000) c.fastOffice++; }
     if (r.kind !== 'action') continue;
     c.actions++;
@@ -245,4 +249,4 @@ function load(sid, { files = null, store = null, classify = consequenceOf, maxFi
   return { from, ...build({ sid, events, ledger, feedback, risks, classify }) };
 }
 
-module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf };
+module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf, isQuestion, isMessage };

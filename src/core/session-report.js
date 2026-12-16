@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { load: loadTimeline } = require('./timeline');
+const { load: loadTimeline, isQuestion, isMessage } = require('./timeline');
 const { canon, sha256, checkSeal, userText, resultText } = require('./ledger');
 const { forEachLine, isRecord } = require('./parcel/reader');
 const { scrub } = require('./store/privacy');
@@ -229,8 +229,8 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
       stops: rows.filter(r => r.kind === 'interruption').map(r => pickRow(r, ['id', 't', 'agent', 'shutdown'])),
       turns,
       // le domande dell'interruzione, per la persona, e a parte i messaggi agli agenti (R22-BOOK-1)
-      questions: rows.filter(r => r.kind === 'platypus' && r.feature === 'guard' && r.featureMode === 'on').map(r => pickRow(r, ['id', 't', 'agent', 'note', 'about'])),
-      platypus: rows.filter(r => r.kind === 'platypus' && r.feature !== 'guard').map(r => pickRow(r, ['id', 't', 'agent', 'feature', 'featureMode', 'event', 'note', 'about', 'outcome'])),
+      questions: rows.filter(isQuestion).map(r => pickRow(r, ['id', 't', 'agent', 'note', 'about'])),
+      platypus: rows.filter(isMessage).map(r => pickRow(r, ['id', 't', 'agent', 'feature', 'featureMode', 'event', 'note', 'about', 'outcome'])),
     },
     consequences: {
       byClass: counts.consequences,
