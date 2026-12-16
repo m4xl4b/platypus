@@ -176,7 +176,7 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
       // impronta: appaiata per strumento e momento, la risposta potrebbe essere di un'altra azione (R22-SEC-6)
       if (how !== 'measured') continue;
       if (hit.approvedBy === 'hook' && o.answer === 'allow') hit.approvedBy = 'human-once';
-      else if (hit.approvedBy === 'hook' && o.answer === 'always') hit.approvedBy = 'human-always';
+      else if (hit.approvedBy === 'hook' && o.answer === 'always') hit.approvedBy = o.scope === 'session' ? 'human-session' : 'human-always'; // R22-PERM-6
       else if (hit.refusedBy === 'hook' && o.answer === 'deny') hit.refusedBy = 'human';
     } else rows.push({ id: o._id, t: o.t || 0, seq: 0, agent: o.agent || 'main', kind: 'office', tool: o.tool, office: { answer: o.answer, latency: o.latency } });
   }

@@ -599,6 +599,8 @@ class Ledger {
     const aid = idOf(ap.agentId) || 'main';
     const doc = { _id: `${ap.sid}:${aid}:o:${idOf(ap.id) || sha1(String(ap.t))}`, project, t: ap.t || now, at: now, session: ap.sid, agent: aid, kind: 'office', tool: String(ap.tool || '').slice(0, 120), answer: label(answer, 20) || 'unknown', latency: Math.max(0, now - (ap.t || now)) };
     if (ap.sha) doc.sha = ap.sha;
+    // SEMPRE: quanto vale lo dice la regola proposta da Claude Code; se è tutta per la sessione, non resta dopo (R22-PERM-6)
+    if (answer === 'always' && Array.isArray(ap.suggestions) && ap.suggestions.length && ap.suggestions.every(x => x && x.destination === 'session')) doc.scope = 'session';
     this.history.queue('ledger', doc);
     this.touched(ap.sid);
   }

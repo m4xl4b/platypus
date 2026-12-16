@@ -147,6 +147,12 @@ function ledgerTests(ok) {
     // le risposte dell'ufficio: quale, dopo quanto, con la stessa impronta dell'azione
     const input = { file_path: cwd + '/new.txt', content: 'x' };
     led2.office({ id: 'ap1', sid, agentId: 'main', tool: 'Write', t: now - 800, sha: L.inputSha(input) }, 'allow', { cwd, now });
+    { // SEMPRE: si ricorda se la regola proposta vale solo per la sessione (R22-PERM-6)
+      const got = [], led3 = new L.Ledger({ history: { store: { collection: () => ({ get: () => null, find: () => [] }) }, keys: { keyNow: () => 'p' }, queue: (c, d) => got.push(d) }, parcels: { files: () => null }, base: path.join(tmp, 'x'), readSettings: () => null });
+      const say = (answer, suggestions) => { led3.office({ id: 'ap9', sid, agentId: 'main', tool: 'Bash', t: now, suggestions }, answer, { cwd, now }); return got.pop().scope; };
+      ok(say('always', [{ type: 'addRules', destination: 'session' }]) === 'session' && say('always', [{ destination: 'session' }, { destination: 'localSettings' }]) === undefined && say('allow', [{ destination: 'session' }]) === undefined && say('always', null) === undefined,
+        'ufficio: SEMPRE per la sola sessione è segnato "session"; per il progetto, o un sì semplice, no');
+    }
     led2.office({ id: 'ap2', sid, agentId: 'main', tool: 'Bash', t: now - 5000 }, 'elsewhere', { cwd, now });
     const o1 = coll.get(`${sid}:main:o:ap1`), o2 = coll.get(`${sid}:main:o:ap2`);
     ok(o1 && o1.answer === 'allow' && o1.latency === 800 && o1.sha === a9.sha && o2 && o2.answer === 'elsewhere' && h.rejected === 0, 'una risposta dall\'ufficio: quale, il tempo di risposta, l\'impronta uguale a quella dell\'azione');
