@@ -106,7 +106,7 @@ function isolatedEnv(home, dataDir, port) {
 
 // finestra sempre uguale, niente domanda sugli hook, niente notifiche, non in primo piano, meteo spento, la lingua scelta
 function prepareDataDir(dataDir, lang, day, plain) {
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows: l'Electron appena chiuso tiene i file ancora per un attimo
   fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 40, y: 40, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: true }));
   fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ lang, weatherCity: '', energySaving: 'off', ...(day ? { nightAuto: false } : {}), ...(plain ? { outfits: false } : {}) }, null, 2));

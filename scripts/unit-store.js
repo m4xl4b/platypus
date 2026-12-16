@@ -1246,7 +1246,7 @@ async function demoHistoryTests(ok) {
   const X = require(path.join(ROOT, 'src', 'core', 'experiments'));
   const { searchSteps } = require(path.join(ROOT, 'src', 'core', 'search'));
   const { pathKey } = require(path.join(ROOT, 'src', 'core', 'store', 'project-key'));
-  const now = Date.now();
+  const now = new Date().setHours(12, 0, 0, 0); // a mezzogiorno: le azioni «di oggi» sono delle ultime ore, e poco dopo mezzanotte sarebbero di ieri
   const a = demoHistoryStore(now), b = demoHistoryStore(now);
   const same = JSON.stringify(a.collection('sessions').find({}, { sort: { _id: 1 } })) === JSON.stringify(b.collection('sessions').find({}, { sort: { _id: 1 } }));
   ok(same && a.seeded.sessions > 200 && a.seeded.steps > 300 && a.seeded.feedback > 100 && a.backend === 'memory', `tre mesi finti, sempre uguali e solo in memoria: ${a.seeded.sessions} sessioni, ${a.seeded.steps} passi, ${a.seeded.feedback} messaggi`);
