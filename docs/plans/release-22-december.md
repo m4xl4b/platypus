@@ -164,7 +164,7 @@ Each role is a file in `.claude/agents/`, written in R0, following `docs/plans/t
   - the state of the latest CI runs on the three systems (macOS included: note if runners are missing).
 - Write the numbers in the Journal. Anything red is a finding.
 
-## R1 · The demo script and the decisions (stop)  [ ]
+## R1 · The demo script and the decisions (stop)  [x]
 
 The `demo-director` writes `docs/demo/script-22-december.md`: about 15–20 minutes, every step with what to do, what must appear on screen, and what to say in one line. The `claims-checker` checks that every line said is true.
 
@@ -425,3 +425,8 @@ Move the backlog into the next plans.
 - **`verifier` on the scripts:** nothing outside the demo was deleted or overwritten; five P2 problems found and fixed before the commit (among them, the office of another demo with a similar name could be closed). The lead repeated the two live cases after the fix. Accepted: no lock between two resets at once (a rerun recovers).
 - **Findings:** nine more, five of them P1 on the demo path (R22-PERM-1, 2 and 3, R22-DEMO-2, R22-BOOK-1). None fixed yet.
 - **Decisions for Max**, with the recommendation: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration, with his sign-in; no presentation mode, the separate configuration already hides his sessions; the comparison on the demo data, declared as invented; drop the comparison first, then the mail, the parcel and the map; Christmas clothes on or off.
+
+### 2026-12-16 · R1 approved
+
+- Max approved the script and every proposed choice: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration with his own sign-in; **no presentation mode** (R7 drops that part); the interruption said openly to be a prepared trap; the comparison on the demo data, declared as invented; drop order: comparison, mail, parcel, map; Christmas decorations stay on.
+- Next: the five P1 findings on the demo path (R5 starts early, as the calendar allows), then R2.

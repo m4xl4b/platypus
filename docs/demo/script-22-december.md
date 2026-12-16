@@ -1,6 +1,6 @@
 # Demo script, 22 December
 
-**Status: draft, waiting for Max's approval (R1).** The sentences were checked one by one against the software on 2026-12-16; the steps with the real Claude Code are tried in R4.
+**Status: approved by Max on 2026-12-16 (R1).** The sentences were checked one by one against the software on 2026-12-16; the steps with the real Claude Code are tried in R4.
 
 Language on stage: Italian. Length: about 17 min 45 s, plus questions. Machine: the presenter's Windows 11 laptop, 1920×1080.
 Setup: a throwaway project ("negozio", an invented shop), a **separate** Claude Code configuration and a **separate** Platypus on port 47810. The daily Platypus and the real `~/.claude` are not used.
