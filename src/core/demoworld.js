@@ -20,7 +20,7 @@ function treeFor(cwd) {
     add('tests', ['auth.test.ts', 'api.test.ts', 'utils.test.ts', 'db.test.ts']);
     add('tests/e2e', ['login.spec.ts', 'checkout.spec.ts', 'profile.spec.ts']);
     add('docs', ['ARCHITETTURA.md', 'api.md', 'sessioni.md', 'deploy.md'], 5000);
-  } else if (/mes-clone/.test(cwd)) {
+  } else if (/officina-web/.test(cwd)) {
     add('', ['package.json', 'README.md', 'docker-compose.yml'], 900);
     const mods = ['orders', 'warehouse', 'plc', 'shifts', 'sap', 'alarms', 'recipes', 'lots', 'oee', 'operators'];
     for (const m of mods) { add('src/' + m, ['index.ts', 'service.ts', 'model.ts', 'api.ts']); add('tests/' + m, ['service.test.ts']); }
@@ -70,7 +70,7 @@ class DemoWorld {
       a._dw = { ...profileFor(a, s.demoTree, rnd), rnd, phase: 'explore', k: 0, edited: [], total: 0 };
       if (a._demoDrift) a._dw.focus = ['src/db', 'docs'];
       if (a.kind === 'main') { // il capo resta vicino al suo compito
-        const f = /portale/.test(s.cwd) ? ['src/auth', 'docs'] : /mes-clone/.test(s.cwd) ? ['specs', 'docs'] : /isms/.test(s.cwd) ? ['policy', 'audit'] : ['dati', 'report'];
+        const f = /portale/.test(s.cwd) ? ['src/auth', 'docs'] : /officina-web/.test(s.cwd) ? ['specs', 'docs'] : /isms/.test(s.cwd) ? ['policy', 'audit'] : ['dati', 'report'];
         a._dw.focus = f;
       }
     }

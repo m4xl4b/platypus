@@ -23,6 +23,7 @@ IDs: `R22-<AREA>-<n>`, areas DEMO, OFFICE, PERM, MAP, BOOK, COMPARE, OPTIONS, AR
 
 | ID | Where | Severity | Finding | Fix | Status |
 |---|---|---|---|---|---|
+| R22-DEMO-1 | built-in demo (`src/core/demo.js` and the demo data), `docs/img/` | P1 | One of the demo's projects had the name and path of a real folder on the presentation machine, so it would have been on screen, and it was in the README pictures. | Renamed to `officina-web`, under `C:/Progetti/` like the others (Max, 2026-12-16); the eleven pictures shot again. The 2.17 before-and-after gallery and the older plans keep the old name: they are records of that time. S | fixed |
 
 ## Backlog after the 22nd
 

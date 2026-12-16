@@ -412,7 +412,7 @@ process.on('exit', code => {
   ok(hd.ok && hd.hints.length >= 1, `il Nonno ha qualcosa da dire sul piano 1: «${hd.hints && hd.hints[0] ? hd.hints[0].text : '-'}»`);
   // C3 · feedback agli agenti nella demo: una scena per funzione sul piano 1 (e le lezioni a inizio sessione sul piano 2),
   // passando dalla stessa funzione dell'hook vero; un registro tutto della demo, in memoria
-  const p2 = st.sessions.find(s => /mes-clone/.test(s.cwd));
+  const p2 = st.sessions.find(s => /officina-web/.test(s.cwd));
   let dfb = [];
   for (let k = 0; k < 40; k++) { dfb = p1 ? (JSON.parse((await get(port, '/api/feedback/log?sid=' + p1.id)).body).entries || []) : []; if (dfb.length >= 6) break; await sleep(100); }
   const dByF = f => dfb.filter(e => e.feature === f);
@@ -995,7 +995,7 @@ process.on('exit', code => {
     await get(port, '/api/settings', 'POST', JSON.stringify({ fbLoop: 'off', fbClaims: 'off' }));
     const rt = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'retention' }))).body);
     const names = core.history.store.collection('projects').find({}).map(p => p.name);
-    ok(!names.some(n => /portale-clienti|mes-clone|isms-docs/.test(n)) && !names.includes(''), `storico: nessuna cartella della demo e nessun progetto senza nome tra i progetti (${names.join(', ')})`);
+    ok(!names.some(n => /portale-clienti|officina-web|isms-docs/.test(n)) && !names.includes(''), `storico: nessuna cartella della demo e nessun progetto senza nome tra i progetti (${names.join(', ')})`);
     ok(rt.ok && rt.result && rt.result.limitBytes === 200 * 1048576, 'storico: la conservazione si può applicare subito');
   }
   core.stop();

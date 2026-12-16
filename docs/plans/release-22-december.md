@@ -382,7 +382,10 @@ Move the backlog into the next plans.
 
 ## For the CHANGELOG
 
-(to fill in at the release candidate)
+(to complete at the release candidate)
+
+- The demo's second project is now called `officina-web`; the README pictures were shot again.
+- Tools: the screenshot tour has the COMPARE and PATTERNS screens, and `--plain` (no holiday or weather outfits).
 
 ## Journal
 
@@ -408,3 +411,8 @@ Move the backlog into the next plans.
 - **CI:** on `39a30bc` (`main`) 10 jobs of 11 green, the macOS engine job on Node 24 red for a timing check (R22-CI-1). On the same code PR 50 was all green. Tauri on the tag `v2.21.0`: green on the three systems. macOS runners were available. Two steps fail without turning the run red (R22-CI-2, R22-CI-3), and the perf job can only warn: its profile has no numbers yet.
 - **`verifier`:** re-ran the checks with the same counts, confirmed the baseline, four findings and the role files, and added three. No P0 and no P1.
 - **For R2:** the tour needs the projector sizes first (R22-TOOLS-1); `soak` in the harness lasts 30 minutes, so the 2 hours need `--secs 7200`; `compare.js` covers only `busy`, the other scenarios are compared by hand.
+
+### 2026-12-16 · R22-DEMO-1: the demo project renamed
+
+- Max asked for it during R1: the demo's second project is now `officina-web` in the code, the tests, the architecture pages and the eleven pictures of `docs/img/`.
+- The tour had no state for COMPARE and PATTERNS (2.21): added, R2 needs them. `--plain` keeps the pictures of the documents the same all year: from 8 December to 6 January the office wears Christmas clothes, so the presentation on the 22nd will show them too.

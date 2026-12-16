@@ -157,10 +157,10 @@ function run(ok) {
   {
     // un tipo "stessa prima richiesta" senza nome (K10): la frase lo dice una volta, con il progetto, senza
     // "stesso tipo di lavoro: stessa prima richiesta"
-    const o = { kind: 'same', kindName: 'Stessa prima richiesta · mes-clone', kindFirst: 'mes-clone' };
+    const o = { kind: 'same', kindName: 'Stessa prima richiesta · officina-web', kindFirst: 'officina-web' };
     const it = i18n.withLang('it', () => D.kindSentence(o)), en = i18n.withLang('en', () => D.kindSentence(o));
     const named = i18n.withLang('en', () => D.kindSentence({ kind: 'same', kindName: 'Login' }));
-    ok(it === 'Stessa prima richiesta in mes-clone.' && en === 'Same first prompt in mes-clone.' && named === 'Same kind of task: Login.' && !/tipo di lavoro/.test(it) && !/kind of task/.test(en),
+    ok(it === 'Stessa prima richiesta in officina-web.' && en === 'Same first prompt in officina-web.' && named === 'Same kind of task: Login.' && !/tipo di lavoro/.test(it) && !/kind of task/.test(en),
       `frase del tipo: «${it}» / «${en}»; con un nome «${named}»`);
   }
   {
@@ -252,12 +252,12 @@ function run(ok) {
     const d = D.diff(A, clone(A));
     const diffIt = i18n.withLang('it', () => D.describe(d, { kind: 'different', kindNames: { a: 'Dashboard MES', b: 'Security review' } })).reading.sentences;
     const diffEn = i18n.withLang('en', () => D.describe(d, { kind: 'different', kindNames: { a: 'Dashboard MES', b: 'Security review' } })).reading.sentences;
-    const two = i18n.withLang('it', () => D.describe(d, { kind: 'unknown', projects: { a: 'platypus', b: 'mes-clone', same: false } })).reading.sentences;
-    const twoEn = i18n.withLang('en', () => D.describe(d, { kind: 'unknown', projects: { a: 'platypus', b: 'mes-clone', same: false } })).reading.sentences;
+    const two = i18n.withLang('it', () => D.describe(d, { kind: 'unknown', projects: { a: 'platypus', b: 'officina-web', same: false } })).reading.sentences;
+    const twoEn = i18n.withLang('en', () => D.describe(d, { kind: 'unknown', projects: { a: 'platypus', b: 'officina-web', same: false } })).reading.sentences;
     const unk = i18n.withLang('en', () => D.describe(d, { kind: 'unknown', projects: { a: 'p', b: 'p', same: true } })).reading.sentences;
     ok(diffIt[0] === 'Tipi di lavoro diversi (Dashboard MES · Security review): il confronto mescola il lavoro con il modo in cui è stato fatto.' && diffEn[0] === 'Different kinds of task (Dashboard MES · Security review): the comparison mixes the task with the way it was done.',
       'lettura: tipi diversi detto per primo, con i due nomi');
-    ok(two[0] === 'Due progetti diversi (platypus, mes-clone) e nessun tipo di lavoro in comune: il confronto mescola il compito con il modo in cui è stato fatto.' && twoEn[0] === 'Two different projects (platypus, mes-clone) and no kind of task in common: the comparison mixes the task with the way it was done.' && /does not know whether/.test(unk[0]),
+    ok(two[0] === 'Due progetti diversi (platypus, officina-web) e nessun tipo di lavoro in comune: il confronto mescola il compito con il modo in cui è stato fatto.' && twoEn[0] === 'Two different projects (platypus, officina-web) and no kind of task in common: the comparison mixes the task with the way it was done.' && /does not know whether/.test(unk[0]),
       'lettura: due progetti senza un tipo in comune lo dice con i nomi; stesso progetto senza tipo, "Platypus non sa"');
     ok(D.kindRelation({ id: 'a1', rev: 1 }, { id: 'a1', rev: 2 }) === 'same' && D.kindRelation({ id: 'a1' }, { id: 'b2' }) === 'different' && D.kindRelation({ id: null }, { id: 'b2' }) === 'unknown' && D.kindRelation(null, null) === 'unknown',
       'kindRelation: stesso id → same (rev a parte), id diversi → different, un lato senza tipo → unknown');

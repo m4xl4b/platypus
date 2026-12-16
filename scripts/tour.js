@@ -14,6 +14,7 @@
 //                      i dati vanno in .platypus-dev/tour-<porta>, svuotata a ogni avvio
 //     --root DIR       la cartella dell'app da fotografare (predefinito questa): per un altro worktree, con l'Electron di questo
 //     --day            luci di giorno a qualunque ora (nightAuto spento): per confrontare foto fatte in ore diverse
+//     --plain          niente vestiti per feste e meteo (outfits spento): per le immagini dei documenti, uguali tutto l'anno
 //     --keep           lascia la cartella dei dati alla fine (per guardarci dentro)
 //     --verbose        una riga per ogni foto
 //
@@ -55,6 +56,7 @@ function parseArgs(argv) {
     else if (a === '--port') o.port = Number(next());
     else if (a === '--root') o.root = path.resolve(next());
     else if (a === '--day') o.day = true;
+    else if (a === '--plain') o.plain = true;
     else if (a === '--keep') o.keep = true;
     else if (a === '--list') o.list = true;
     else if (a === '--verbose') o.verbose = true;
@@ -97,11 +99,11 @@ function isolatedEnv(home, dataDir, port) {
 }
 
 // finestra sempre uguale, niente domanda sugli hook, niente notifiche, non in primo piano, meteo spento, la lingua scelta
-function prepareDataDir(dataDir, lang, day) {
+function prepareDataDir(dataDir, lang, day, plain) {
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 40, y: 40, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: true }));
-  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ lang, weatherCity: '', energySaving: 'off', ...(day ? { nightAuto: false } : {}) }, null, 2));
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ lang, weatherCity: '', energySaving: 'off', ...(day ? { nightAuto: false } : {}), ...(plain ? { outfits: false } : {}) }, null, 2));
 }
 
 // una sessione di Claude Code finita tre ore fa, per l'archivio e il replay (solo nella casa temporanea)
@@ -176,7 +178,7 @@ async function runLang(lang, states, o, shots) {
   const cdpPort = o.port + 100;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-tour-'));
   const dataDir = path.join(ROOT, '.platypus-dev', `tour-${o.port}`);
-  prepareDataDir(dataDir, lang, o.day);
+  prepareDataDir(dataDir, lang, o.day, o.plain);
   const env = isolatedEnv(home, dataDir, o.port);
   archiveFixture(env.CLAUDE_CONFIG_DIR);
   const electron = require(path.join(ROOT, 'node_modules', 'electron'));

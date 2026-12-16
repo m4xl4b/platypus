@@ -33,7 +33,7 @@ class Demo {
     if (this.timer) return;
     this.state.demo = true;
     this.ids.a = this.open('C:/Progetti/portale-clienti', tr('Refactoring login e sessioni'), 'cli');
-    this.ids.b = this.open('D:/dev/mes-clone', tr('Revisione completa delle specifiche'), 'claude-desktop');
+    this.ids.b = this.open('C:/Progetti/officina-web', tr('Revisione completa delle specifiche'), 'claude-desktop');
     this.ids.c = this.open('C:/Progetti/isms-docs', tr('Revisione policy ISO 27001'), 'claude-vscode');
     this.ids.d = this.open('C:/Users/max/Documents/Cowork', tr('Report trimestrale per il cliente'), 'local-agent');
     for (const d of [tr('Raccogli i dati di vendita Q3'), tr('Cerca i benchmark di settore'), tr('Prepara i grafici')]) this.spawn(this.ids.d, 'general-purpose', d);
@@ -172,7 +172,7 @@ class Demo {
     const rev = [];
     for (const [d, h, sid] of [[3, 2, 'demo-old-5'], [2, 4, 'demo-old-6'], [1, 3, 'demo-old-7']]) rev.push({ kind: 'flaky-command', key: 'npm test -- specs', t: at(d, h), sid, agent: 'SPEC-CHECKER', excerpt: 'FAIL specs/REQ-012.md' });
     for (const [d, h, sid] of [[2, 1, 'demo-old-6'], [1, 1, 'demo-old-7']]) rev.push({ kind: 'ghost-path', key: 'specs/REQ-049.md', t: at(d, h), sid, agent: 'REVIEWER', excerpt: 'File does not exist.' });
-    this.bottega.seedDemo('D:/dev/mes-clone', rev);
+    this.bottega.seedDemo('C:/Progetti/officina-web', rev);
     // isms-docs (la scena della paura): una cicatrice di due giorni fa sulla stessa cartella, e il Nonno la ricorda
     this.bottega.seedDemo('C:/Progetti/isms-docs', [{ kind: 'scar', key: 'rm -r <path> → data/export', t: at(2, 2), sid: 'demo-old-8', agent: 'GENERAL-PURPOSE', excerpt: 'backup,asked' }]);
   }
@@ -361,7 +361,7 @@ class Demo {
     this.state.setEntrypoint(s, ep);
     // un po' di passato finto, così il grafico dell'ultima ora non parte vuoto
     const minute = Math.floor(Date.now() / 60000);
-    const big = /mes-clone/.test(cwd);
+    const big = /officina-web/.test(cwd);
     const len = big ? 50 : 25 + Math.floor(Math.random() * 15);
     for (let i = len; i >= 1; i--) {
       const ramp = Math.min(1, (len - i) / 12);
