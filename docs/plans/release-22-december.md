@@ -199,7 +199,7 @@ Proposed storyline, to adapt to the audience. It follows the demonstration the p
 
 **Stop** until Max answers.
 
-## R2 · Full automatic sweep  [ ]
+## R2 · Full automatic sweep  [~]
 
 In parallel:
 
@@ -292,7 +292,7 @@ With Max's permission for the machine and the hooks:
   - the network drops.
 - For each path, write in the script what Max does: retry, skip, reset, switch to the video.
 
-## R5 · Fixes  [ ]
+## R5 · Fixes  [~]
 
 - **Order:** P0, then P1 on the demo path, then the other P1s, then small and safe P2s before Sun 20.
 - **Each fix:**
@@ -430,3 +430,13 @@ Move the backlog into the next plans.
 
 - Max approved the script and every proposed choice: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration with his own sign-in; **no presentation mode** (R7 drops that part); the interruption said openly to be a prepared trap; the comparison on the demo data, declared as invented; drop order: comparison, mail, parcel, map; Christmas decorations stay on.
 - Next: the five P1 findings on the demo path (R5 starts early, as the calendar allows), then R2.
+
+### 2026-12-16 · R5 started: the P1 findings on the demo path, and most of R2
+
+- **The five P1** (R22-PERM-1, 2, 3, R22-DEMO-2, R22-BOOK-1): fixed, one commit each, and verified: seen before, gone after, steps 4 and 5 replayed with the fake Claude Code. Two things only a real transcript can show (R4): that an office answer is recorded with the source `hook`, and that its fingerprint matches the action's (`source.office === 'measured'` on both answers).
+- **From the checks of these fixes:** R22-SEC-6, R22-BOOK-2 and R22-PERM-6 fixed. The last two are not verified yet.
+- **R2, security:** 155 security tests, the fuzzers and 17 suites green; eight new findings, none P0 or P1.
+- **R2, platform:** a fresh clone in a folder with a space installs and starts; browser mode is useful in 1.4 s (median of 3, with load). The Electron cold start, the tray and the real notifications were not tried.
+- **R2, tour:** 59 screens, two languages, 1920×1080, 1280×720 and 150%. The screens of the demo path are fine; two findings fixed, one rejected.
+- **Regression** after the fixes: 3055 ok, 0 failed; i18n 3118 texts, 0 missing.
+- **Still running:** the perf scenarios and the two-hour soak.
