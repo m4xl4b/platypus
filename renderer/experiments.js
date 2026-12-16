@@ -368,7 +368,7 @@
       const ul = h('ul', { class: 'rows' });
       for (const r of c.rows) {
         const li = h('li', { class: 'row' + (r.primary ? ' prim' : '') },
-          h('div', { class: 'el' }, h('span', { class: 'on', text: (r.primary ? tr('PRINCIPALE') + ' · ' : '') + r.name }), TW[r.tier] ? h('span', { class: 'tier', text: TW[r.tier] }) : null, r.unclean && r.tier !== 'few' && r.tier !== 'unreadable' ? h('span', { class: 'tier', text: tr('ESPERIMENTO NON PULITO O CONTROLLATO IN PARTE') }) : null));
+          h('div', { class: 'el' }, h('span', { class: 'on', text: (r.primary ? tr('PRINCIPALE') + ' · ' : '') + r.name }), TW[r.tier] ? h('span', { class: 'tier' + (r.tier === 'supports' ? ' yes' : ''), text: TW[r.tier] }) : null, r.unclean && r.tier !== 'few' && r.tier !== 'unreadable' ? h('span', { class: 'tier', text: tr('ESPERIMENTO NON PULITO O CONTROLLATO IN PARTE') }) : null));
         if (r.values) li.append(h('p', { text: r.values + ' · ' + r.diff + ' · ' + r.n }));
         li.append(h('p', { class: r.tier === 'supports' ? 'verdict' : 'dim', text: r.text }));
         if (r.note) li.append(h('p', { class: 'dim', text: r.note }));

@@ -233,7 +233,7 @@ The day before:
 
 One hour before:
 - [ ] Windows: do not disturb on, updates paused, power plugged in, no sleep. Close mail, chat and any other Claude window.
-- [ ] Projector at 1920×1080, scale 100%. Read a balloon from the last row; if it is hard, press `+` once or twice.
+- [ ] Projector at 1920×1080, scale 100%. Read a balloon from the last row; if it is hard, press `+` **twice**: once is not enough for the bigger letters. The notice board then leaves the first screen, the balloons stay.
 - [ ] Network works; a phone hotspot is ready.
 - [ ] `node scripts/demo-reset.js` ends with "pronto".
 - [ ] `start-claude.cmd`: the header shows no email and no organisation; answer the trust question if it appears.

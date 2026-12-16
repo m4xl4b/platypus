@@ -1119,6 +1119,7 @@ body.crt #crt-fx { display: block; background: repeating-linear-gradient(to bott
 #experiments .row .el { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); align-items: baseline; }
 #experiments .row .on { color: var(--ink); min-width: 0; overflow-wrap: anywhere; flex: 1 1 200px; }
 #experiments .row .tier { color: var(--lav); border: var(--bw-2) solid var(--lav); padding: 0 var(--sp-4); }
+#experiments .row .tier.yes { color: var(--ink); border-color: var(--ink); } /* il verdetto con una differenza si distingue dagli altri (R22-VISUAL-2) */
 #experiments .row .verdict { color: var(--ink); }
 #experiments .fld { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: var(--sp-4) 0; }
 #experiments .fld > span { flex: 1 1 100%; color: var(--dim); }
