@@ -416,3 +416,12 @@ Move the backlog into the next plans.
 
 - Max asked for it during R1: the demo's second project is now `officina-web` in the code, the tests, the architecture pages and the eleven pictures of `docs/img/`.
 - The tour had no state for COMPARE and PATTERNS (2.21): added, R2 needs them. `--plain` keeps the pictures of the documents the same all year: from 8 December to 6 January the office wears Christmas clothes, so the presentation on the 22nd will show them too.
+
+### 2026-12-16 · R1: the script and its tools are ready, waiting for Max
+
+- **`docs/demo/script-22-december.md`:** 17 min 45 s, 12 min 45 s without the four steps that can go. The office side was tried on a live isolated window with a fake Claude Code session; nothing was tried with the real one (R4).
+- **`claims-checker`:** 58 statements: 26 true, 21 true with a limit, 6 not true, 5 that could not be checked. The script was corrected: the interruption is off by default and the presenter says he turned it on; Platypus makes Claude Code ask, it does not stop it by itself.
+- **`scripts/demo-setup.js` and `scripts/demo-reset.js`:** a project, a Claude Code configuration and a Platypus apart, in one folder. Everything that deletes goes through one function with a closed list. Reset with the real window: about 2.5 s. `D:\platypus-demo` was not created.
+- **`verifier` on the scripts:** nothing outside the demo was deleted or overwritten; five P2 problems found and fixed before the commit (among them, the office of another demo with a similar name could be closed). The lead repeated the two live cases after the fix. Accepted: no lock between two resets at once (a rerun recovers).
+- **Findings:** nine more, five of them P1 on the demo path (R22-PERM-1, 2 and 3, R22-DEMO-2, R22-BOOK-1). None fixed yet.
+- **Decisions for Max**, with the recommendation: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration, with his sign-in; no presentation mode, the separate configuration already hides his sessions; the comparison on the demo data, declared as invented; drop the comparison first, then the mail, the parcel and the map; Christmas clothes on or off.
