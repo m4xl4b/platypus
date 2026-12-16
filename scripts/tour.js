@@ -6,7 +6,9 @@
 //   node scripts/tour.js [opzioni]
 //     --out DIR        dove scrivere (predefinito .review/tour-<data>-<ora>)
 //     --langs it,en    lingue (predefinito it,en): un avvio di Electron per lingua
-//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito queste quattro) e doc (1280×760, per i documenti):
+//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito queste quattro) e, solo se chieste, doc (1280×760,
+//                      per i documenti) e quelle da proiettore: hd 1280×720, s125 e s150 lo schermo 1920×1080 di Windows
+//                      con la scala al 125% e al 150% (1536×864 a 1,25× e 1280×720 a 1,5×):
 //                      small 800×500, mid 980×620, big 1920×1080, hidpi 980×620 a 2×
 //     --only A,B       solo questi stati (nomi o prefissi, es. --only map,book-history)
 //     --list           elenca gli stati e esce
@@ -38,15 +40,19 @@ const SIZES = {
   mid: { w: 980, h: 620, dpr: 1, label: '980×620' },
   big: { w: 1920, h: 1080, dpr: 1, label: '1920×1080' },
   hidpi: { w: 980, h: 620, dpr: 2, label: '980×620 @2×' },
-  doc: { w: 1280, h: 760, dpr: 1, label: '1280×760 (immagini dei documenti)' }, // solo se chiesta con --sizes doc
+  doc: { w: 1280, h: 760, dpr: 1, label: '1280×760 (immagini dei documenti)' },
+  hd: { w: 1280, h: 720, dpr: 1, label: '1280×720' },
+  s125: { w: 1536, h: 864, dpr: 1.25, label: '1920×1080 al 125%' },
+  s150: { w: 1280, h: 720, dpr: 1.5, label: '1920×1080 al 150%' },
 };
+const DEFAULT_SIZES = ['small', 'mid', 'big', 'hidpi']; // le altre solo se chieste con --sizes
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- argomenti
 function parseArgs(argv) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES).filter(k => k !== 'doc'), only: null, port: 47900, root: ROOT };
+  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: [...DEFAULT_SIZES], only: null, port: 47900, root: ROOT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--out') o.out = path.resolve(next());
