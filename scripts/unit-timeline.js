@@ -52,6 +52,20 @@ function approvalTests(ok) {
     'un no di una regola, di un hook o di una fonte sconosciuta resta della macchina');
 }
 
+// una risposta dall'ufficio passa dal nostro hook: Claude Code la scrive con la fonte "hook" (R22-PERM-1)
+function officeAnswerTests(ok) {
+  console.log('timeline: le risposte dall\'ufficio');
+  const T = 1700000000000;
+  const act = (n, decision, extra) => ({ _id: `s:main:t${n}`, session: 's', agent: 'main', kind: 'action', t: T + n * 1000, at: T + n * 1000 + 900, seq: n, tool: 'Bash', act: 'run', cmd: 'rm', sha: 'h' + n, result: decision === 'reject' ? 'denied' : 'ok', decision, by: 'hook', ...extra });
+  const off = (n, answer, extra) => ({ _id: `s:main:o:a${n}`, session: 's', agent: 'main', kind: 'office', t: T + n * 1000 + 100, at: T + n * 1000 + 800, tool: 'Bash', answer, latency: 700, sha: 'h' + n, ...extra });
+  const B = TL.build({ sid: 's', events: [act(1, 'accept'), act(2, 'accept'), act(3, 'reject'), act(4, 'accept'), act(5, 'reject'), act(6, 'accept'), act(7, 'accept', { by: 'config', reason: 'rule' })],
+    ledger: [off(1, 'allow'), off(2, 'always'), off(3, 'deny'), off(5, 'elsewhere'), off(6, 'deny'), off(7, 'allow')] });
+  const who = n => { const r = B.rows.find(x => x.id === `s:main:t${n}`); return (r.approvedBy || '-') + '/' + (r.refusedBy || '-') + '/' + (r.via || '-'); };
+  ok(who(1) === 'human-once/-/office' && who(2) === 'human-always/-/office' && who(3) === '-/human/office', `sì, sempre e no dall'ufficio: di una persona, via ufficio (${[1, 2, 3].map(who).join(' ')})`);
+  ok(who(4) === 'hook/-/-' && who(5) === '-/hook/-' && who(6) === 'hook/-/office' && who(7) === 'rule/-/office', `un hook senza risposta dell'ufficio, risolto altrove o in disaccordo resta "hook"; un'altra fonte non cambia (${[4, 5, 6, 7].map(who).join(' ')})`);
+  ok(B.counts.approved['human-once'] === 1 && B.counts.approved['human-always'] === 1 && B.counts.refused.human === 1 && B.counts.standingRules === 1, 'i conteggi seguono');
+}
+
 function scenarioTests(ok) {
   console.log('timeline: la sessione finta');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-timeline-'));
@@ -142,6 +156,7 @@ function run(ok) {
   rulesTests(ok);
   consequenceTests(ok);
   approvalTests(ok);
+  officeAnswerTests(ok);
   scenarioTests(ok);
 }
 

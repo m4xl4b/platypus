@@ -14,7 +14,7 @@
 //     risultato vuol dire che è partita (chi l'ha permesso: unknown);
 //   - via: 'office' quando la risposta è passata dall'ufficio (stessa impronta dell'input: misurato), con il tempo di
 //     risposta; una richiesta tenuta dall'ufficio e risolta nel terminale è 'elsewhere' (derivato: stesso strumento,
-//     nello stesso momento);
+//     nello stesso momento). Claude Code la scrive come "hook": con una risposta dell'ufficio che dice lo stesso, human;
 //   - la regola: quella delle regole in vigore che copre l'azione (derivato; "probable" se più d'una, o se le regole sono
 //     state viste solo dopo).
 // La conseguenza (consequence, stimata): una delle cinque classi di risk.js (consequenceOf), dal rischio che il registro
@@ -171,6 +171,11 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
       hit.office = { answer: o.answer, latency: o.latency };
       hit.source.office = how;
       if (/^(allow|always|deny)$/.test(o.answer)) hit.via = 'office';
+      // Claude Code scrive "hook" per una risposta data dall'ufficio (è il nostro hook a portarla): se le due dicono la
+      // stessa cosa, ha deciso una persona. La risposta di un altro hook resta "hook" (R22-PERM-1)
+      if (hit.approvedBy === 'hook' && o.answer === 'allow') hit.approvedBy = 'human-once';
+      else if (hit.approvedBy === 'hook' && o.answer === 'always') hit.approvedBy = 'human-always';
+      else if (hit.refusedBy === 'hook' && o.answer === 'deny') hit.refusedBy = 'human';
     } else rows.push({ id: o._id, t: o.t || 0, seq: 0, agent: o.agent || 'main', kind: 'office', tool: o.tool, office: { answer: o.answer, latency: o.latency } });
   }
   // i messaggi di Platypus agli agenti: anche Platypus ha parlato all'agente, e la ricostruzione deve dirlo
