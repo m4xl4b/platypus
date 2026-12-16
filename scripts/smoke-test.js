@@ -248,7 +248,7 @@ process.on('exit', code => {
   const fixedPort = testPort(process.env.PLATYPUS_TEST_PORT, 0) === Number(process.env.PLATYPUS_TEST_PORT);
   const { startEngine, freePort } = require('./engine-start');
   const core = await startEngine(p => startCore({ port: p, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }),
-    testPort(process.env.PLATYPUS_TEST_PORT, Math.random()), { next: p => (fixedPort ? p : testPort(undefined, Math.random())) });
+    testPort(process.env.PLATYPUS_TEST_PORT, Math.random()), { next: p => (fixedPort ? p : freePort(47910, 80)) });
   const port = core.server.address().port;
   SESSIONS.set(port, core.newSession());
   HOOKDIRS.set(port, tmp);
@@ -322,7 +322,7 @@ process.on('exit', code => {
     let stBad = {}, sseBad = {}, coreBad = null;
     try {
       coreBad = await startEngine(p => { damage(); return startCore({ port: p, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } }); },
-        portBad, { next: p => (fixedPort ? p : testPort(undefined, Math.random()) + 100) });
+        portBad, { next: p => (fixedPort ? p : freePort(48010, 80)) });
       portBad = coreBad.server.address().port;
       SESSIONS.set(portBad, coreBad.newSession());
       stBad = JSON.parse((await get(portBad, '/api/state')).body); sseBad = await sseFirst(portBad);
