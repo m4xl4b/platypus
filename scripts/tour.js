@@ -221,7 +221,10 @@ async function runLang(lang, states, o, shots) {
           const v = await evalJs(cdp, st.js);
           // la pagina ha preparato un hook finto (tour-states.js, permJs): al motore lo manda il giro, su TLS e con la chiave
           // degli hook della cartella dei dati di prova (SEC-HOOK-1), come farebbe il comando installato
-          if (typeof v === 'string' && v.startsWith('{"session_id"')) await require(path.join(ROOT, 'src', 'core', 'secret')).postHook(o.port, '/platypus-hook', v, dataDir);
+          // (il modulo si ricarica: tiene in memoria la chiave letta, e ogni lingua ha una cartella dei dati nuova, R22-TOOLS-3)
+          const secret = path.join(ROOT, 'src', 'core', 'secret.js');
+          delete require.cache[secret];
+          if (typeof v === 'string' && v.startsWith('{"session_id"')) await require(secret).postHook(o.port, '/platypus-hook', v, dataDir);
         }
         if (st.until) await waitJs(cdp, st.until, st.timeout || 15000, st.name);
         await sleep(st.settle ?? 1200);
