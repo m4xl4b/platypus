@@ -1,0 +1,387 @@
+# Platypus · Release hardening for the presentation of 22 December
+
+Debug and polish plan, run by an **agent team**, one task at a time. It goes in the repository as `docs/plans/release-22-december.md`, branch `release-2.21.x`, worktree `../platypus-release`. It starts from `main` at 2.21.0.
+
+**Status: proposed.** Push, PR, merge, tags and releases each need Max's explicit OK.
+
+Checkboxes:
+- `[ ]` to do;
+- `[~]` in progress;
+- `[x]` done;
+- `[!]` blocked, with the reason underneath.
+
+The team rules are in `docs/plans/team.md`; this plan adds its roles and a table of who works on what. The findings register is `docs/plans/release-22-findings.md`. The **Journal** is at the bottom.
+
+## Why
+
+Max, 2026-12-16: "a complete debug loop on the whole application: I present it on the 22nd and everything must be perfect from every point of view".
+
+"Perfect" here means five things, in this order:
+
+1. **The demo never breaks:**
+   - every step of the script works, on the presentation machine, at the first try, three times in a row;
+   - if something goes wrong anyway, there is a way to recover in seconds.
+2. **Nothing on screen is wrong:** no errors, broken layouts, cut texts, untranslated strings, wrong numbers, or claims that the software does not keep.
+3. **Nothing on screen is private:** no real client names, projects, paths or transcripts, unless Max chooses to show them.
+4. **It feels good:**
+   - smooth and readable on a projector;
+   - quick to start;
+   - consistent in Italian.
+5. **What is said about it is true:** the README, the guides, the emails already sent (the presentation, the reply to the professor) and the demo script all match what the software does.
+
+## Calendar
+
+| Date | Phase | What happens |
+|---|---|---|
+| Wed 16 | R0–R2 | freeze of features, team ready, demo script drafted, full automatic sweep |
+| Thu 17 – Fri 18 | R3–R6 | bug hunt by area, dry runs of the demo, fixes P0 and P1, claims check |
+| Sat 19 | R5–R7 | last P1 fixes, presentation hygiene |
+| Sun 20 | R8 | **code freeze**: release candidate; after this, only P0 fixes |
+| Mon 21 | R9 | two full rehearsals on the presentation machine, backup video and fallback screenshots |
+| Tue 22 | R10 | the day-of checklist |
+
+If a date slips, the order of priorities does not change: **P0 first, then the demo, then everything else**.
+
+## Severity
+
+| Level | Meaning | When it is fixed |
+|---|---|---|
+| **P0** | blocks or breaks the demo, loses or exposes data, crashes | at once, also after the freeze |
+| **P1** | visible during the demo: wrong number, layout broken, untranslated text, slow step, misleading sentence | before the freeze (Sun 20) |
+| **P2** | visible outside the demo path, or only in rare conditions | before the freeze only if the fix is small and safe; otherwise after the 22nd |
+| **P3** | cosmetic, or improvements | after the 22nd, in the backlog section of the register |
+
+## How to work (the loop reads this every iteration)
+
+1. **Orient yourself.**
+   - Check that you are on branch `release-2.21.x` and look at today's date: the calendar decides what is allowed. After Sun 20, only P0 fixes.
+   - If the tree is dirty, finish the `[~]` task or `git stash` it, and note the choice.
+2. **Prepare.**
+   - Take the first `[ ]` task and mark it `[~]`.
+   - Read it and the Journal.
+   - Look it up in "Team per task" and write each member a precise assignment.
+3. **Work with the team.**
+   - Read-only members run in parallel, at most 5 at a time.
+   - Only the lead commits.
+   - One writer at a time in this worktree.
+   - Every finding goes into the register with its severity. Only those the `verifier` confirms are fixed.
+4. **Verify.**
+   - After every fix:
+     - `npm test` with a temporary home and `PLATYPUS_DATA_DIR`;
+     - `npm run i18n:check`;
+     - the store conformance suite;
+     - the security tests;
+     - the perf budget;
+     - the tour screenshots of the screens touched.
+   - **A fix is closed only when the `verifier` has reproduced the problem before and seen it gone after**, and a regression test exists when one can be written.
+5. **Close.**
+   - Mark `[x]` or `[!]`.
+   - Journal entry.
+   - One commit per finding: English imperative with the finding id, plus your usual attribution lines.
+6. **Continue or stop.**
+   - Next task. Every evening (or every five tasks) write Max, in Italian:
+     - open P0 and P1;
+     - what was fixed;
+     - the state of the demo.
+   - **Stop and write to Max, in Italian and briefly, when:**
+     - R1 is drafted (he approves the demo script and answers the decisions);
+     - a P0 cannot be fixed within a day (say the workaround);
+     - a fix would change how something works or looks in a way Max may not expect;
+     - you need his permission (hooks, his real settings, his machine, real sessions);
+     - the tests cannot be made green again.
+
+## Rules for this plan
+
+- **Feature freeze:**
+  - no new features, except those Max approves in R1 (for example the presentation mode in R7);
+  - the 2.22 x-ray work stays on its branch and is **not merged** before the 23rd.
+- **Fixes:**
+  - minimal and local;
+  - no refactoring, no renaming, no style changes outside the finding.
+  - If the right fix is big, find the smallest safe one now and write the right one in the backlog.
+- **Isolation for everything automatic:**
+  - `PLATYPUS_PORT=47950`, `PLATYPUS_DATA_DIR=<worktree>/.platypus-dev`;
+  - a temporary home where Claude Code's settings could be touched.
+  - Max's real Platypus and his real `~/.claude` are touched only in R4, R9 and R10, and only with his permission.
+- **Privacy:**
+  - screenshots, videos and logs made by the team contain only demo data or the throwaway demo repository;
+  - nothing of Max's real sessions goes into the repository or the register.
+- **Texts:**
+  - `tr()`/`trn()`;
+  - every new or changed text also in English;
+  - the presentation is in Italian, so the Italian UI is the reference.
+- **Never:**
+  - `git push`, merge, tags or releases without Max's OK;
+  - `npm run hooks:install` on the real configuration without his permission at that moment;
+  - Max's real data in the repository;
+  - the @decisyon.com address as commit author.
+
+## Team
+
+### Roles
+
+Each role is a file in `.claude/agents/`, written in R0, following `docs/plans/team.md`. Reuse the 2.17 and 2.18 files where they exist.
+
+| Role | What it does | Tools | Model |
+|---|---|---|---|
+| `demo-director` | writes and runs the demo script step by step, times it, and notes every hesitation, flaky step and unclear screen | Read, Grep, Glob, Bash | inherit |
+| `bug-hunter` | explores **one area** (see R3) with the checklist of that area plus free exploration | Read, Grep, Glob, Bash | sonnet |
+| `platform-tester` | the real machine: fresh clone, launchers, Electron and browser mode, Windows notifications, tray, autostart, first start, cold start time | Read, Grep, Glob, Bash | sonnet |
+| `visual-critic` | the tour at projector sizes (1920×1080, 1280×720, 125% and 150% scaling): legibility from a distance, contrast, cut texts, overlaps, consistency | Read, Glob, Bash | sonnet |
+| `copy-reviewer` | every text on the demo path, in Italian first, then English: errors, tone, untranslated strings, sentences that promise more than the software does | Read, Grep, Glob, Bash | sonnet |
+| `claims-checker` | compares what is said with what is done: README, guides, the emails already sent and the demo script | Read, Grep, Glob, Bash | inherit |
+| `perf-checker` | soak test of 2 hours with the demo, memory and CPU, start-up time, the perf budget, the energy contract of 2.16 | Read, Grep, Glob, Bash | sonnet |
+| `security-checker` | regression of the 2.18 findings, plus the new surfaces of 2.19–2.21 (parcel text on request, session report and ledger, comparison, experiment runner) | Read, Grep, Glob, Bash | inherit |
+| `implementer` | one confirmed finding at a time | Read, Edit, Write, Bash | inherit |
+| `verifier` | reproduces every finding before the fix and checks it is gone after; runs the full regression; has the last word | Read, Grep, Glob, Bash | inherit |
+
+### Team per task
+
+| Task | Members (‖ = in parallel) | Gate before closing |
+|---|---|---|
+| R0 | lead | `verifier` on the baseline |
+| R1 | `demo-director` ‖ `claims-checker` | **stop: Max approves the script and the decisions** |
+| R2 | `platform-tester` ‖ `perf-checker` ‖ `security-checker` ‖ `visual-critic` (tour) | `verifier` on the sweep report |
+| R3 | `bug-hunter` ×5 ‖ by area, then a second wave on the remaining areas | `verifier` triage |
+| R4 | `demo-director` (with Max's permission for the real machine) | `verifier` on the dry-run report |
+| R5 | `implementer`, one finding at a time | `verifier` per finding |
+| R6 | `claims-checker` ‖ `copy-reviewer` | `verifier`; text changes in documents need Max's OK when they touch something already sent |
+| R7 | `visual-critic` ‖ `platform-tester` ‖ `copy-reviewer` | `verifier` with screenshots |
+| R8 | lead | `verifier`: full regression green, CI green |
+| R9 | `demo-director` with Max | Max |
+| R10 | Max, with the checklist | — |
+
+---
+
+## R0 · Freeze, team and baseline  [ ]
+
+- Create branch `release-2.21.x` and the worktree. Confirm that nothing of 2.22 is in `main`.
+- Write the agent files and add `.review/` to `.gitignore` if it is not there yet.
+- Create `docs/plans/release-22-findings.md` with the format of `docs/plans/team.md`, plus a **Backlog after the 22nd** section.
+- **Baseline:**
+  - `npm test`, `npm run i18n:check`, the store conformance suite, the security tests, the fuzzers (short run), `scripts/platform-test.js`;
+  - the perf reference;
+  - the state of the latest CI runs on the three systems (macOS included: note if runners are missing).
+- Write the numbers in the Journal. Anything red is a finding.
+
+## R1 · The demo script and the decisions (stop)  [ ]
+
+The `demo-director` writes `docs/demo/script-22-december.md`: about 15–20 minutes, every step with what to do, what must appear on screen, and what to say in one line. The `claims-checker` checks that every line said is true.
+
+Proposed storyline, to adapt to the audience. It follows the demonstration the professor asked for: "an agent working on a system X".
+
+1. **The office:** what Platypus is, in one minute, with the demo.
+2. **A real task on a small system:**
+   - a throwaway repository with a small application and a SQLite database, prepared by a script;
+   - Claude Code with a prepared prompt;
+   - the agent appears, reads files, runs commands; Max follows it in the office.
+3. **A permission from the balloon,** with the risk and whether it can be undone.
+4. **The interruption:** the agent tries an irreversible action without prudence (for example dropping a table). Claude Code asks for confirmation, showing Platypus's reason, and Max says no.
+5. **Map against territory:** a claim without evidence, or a file changed under the agent.
+6. **The parcel:** what travels to the model, the person's words in yellow; the heaviest blocks.
+7. **The internal mail:** a lead and its subagents, the envelopes.
+8. **The session report:** events in order, who approved what, what can be undone.
+9. **Comparing sessions:** two runs of the same task with a different harness, and what changed.
+10. **Limits,** said plainly: partial control by design on the client side, by necessity on the server side; patterns, not certainties.
+
+**Also deliver:**
+- `scripts/demo-setup.js`, which builds the throwaway repository and the prepared prompts in a temporary folder;
+- `scripts/demo-reset.js`, which brings everything back to the starting point in under 30 seconds: repository, Platypus demo data, open views.
+- Both must work on Windows.
+
+**Decisions to ask Max**, with a recommendation for each:
+- Who is the audience, and in which language? (Proposed: Italian.)
+- Which machine, and which screen or projector resolution? (Proposed: his Windows laptop.)
+- **Live or recorded for the risky steps** (4 and 9, which call the real model)? Proposed: live, with the backup video of R9 ready.
+- **Hooks on his real configuration, or a separate configuration only for the demo?** Proposed: separate, if Claude Code can sign in there; otherwise the real one with a backup of `settings.json`, removed after the demo.
+- **Presentation mode (R7):** hide every session that is not the demo's? Proposed: yes, as a small approved addition.
+- Steps to drop if time is short.
+
+**Stop** until Max answers.
+
+## R2 · Full automatic sweep  [ ]
+
+In parallel:
+
+- **`platform-tester`,** on Max's Windows machine with his permission, otherwise in CI:
+  - fresh clone in a folder with a space in the name;
+  - `start.cmd`, browser mode;
+  - cold start time;
+  - first start (onboarding, hooks warning);
+  - Start menu, notifications, tray, mini mode;
+  - Tauri only if Max wants to show it.
+- **`perf-checker`:**
+  - the perf scenarios of 2.16 compared with `perf-reference.json`;
+  - a 2-hour soak with the demo: memory growth, CPU when hidden.
+- **`security-checker`:**
+  - `scripts/security-test.js` and the fuzzers;
+  - the 2.18 register: every fixed finding still fixed;
+  - the new surfaces of 2.19–2.21.
+- **`visual-critic`:** `scripts/tour.js` in Italian and English at 1920×1080, 1280×720 and 150% scaling; the contact sheet.
+
+Everything found goes into the register with its severity.
+
+## R3 · Bug hunt by area  [ ]
+
+One `bug-hunter` per area, with a checklist, plus 30 minutes of free exploration each. First wave, five in parallel:
+
+1. **Office and floors:**
+   - characters, balloons, outfits, age and superhero, NPCs (cat, cleaner, Nonno);
+   - rooms that move while agents walk;
+   - night, weather offline, holidays;
+   - many sessions, long names, unicode in paths.
+2. **Permissions, fear and interruption:**
+   - balloon YES/ALWAYS/NO, two at once, expiry, Platypus closed;
+   - risk levels and texts;
+   - the Book's FEARS tab, accepted rules;
+   - interruption off / automatic / always.
+3. **Reality map, parcel and mail:**
+   - all views;
+   - live and replay;
+   - compaction;
+   - big sessions;
+   - the text of a block on request;
+   - envelopes and letters.
+4. **The Book, report and ledger:**
+   - lessons, Nonno, CLAUDE.md preview;
+   - history, feedback, experiments;
+   - daily report, session report and its verification;
+   - export.
+5. **Comparison and experiments:**
+   - COMPARE, PATTERNS, EXPERIMENTS;
+   - "not enough data";
+   - clean and unclean experiments;
+   - the runner's refusals and dry run.
+
+Second wave, after the first:
+
+6. **Options and first start:**
+   - every section;
+   - language switched while running;
+   - hooks install/uninstall messages;
+   - storage section;
+   - energy saving.
+7. **Archive and replay:** old archives, sessions of the old name "Agent Office", resumed sessions.
+8. **Cowork and sources:**
+   - Cowork wing;
+   - extra Claude folders;
+   - WSL if present;
+   - sessions without hooks.
+9. **Robustness:**
+   - SSE dropped and back;
+   - engine restarted with the window open;
+   - port busy;
+   - disk full simulated;
+   - corrupt database (banner);
+   - clock changing at midnight.
+
+**For each finding:** reproduction steps, screenshot (demo data only), severity.
+
+## R4 · Dry runs of the demo  [ ]
+
+With Max's permission for the machine and the hooks:
+
+- The `demo-director` runs the R1 script **three times in a row**, from `demo-reset` to the end, with a timer.
+- **Every failure, hesitation, slow step (over 3 s without visible feedback) or confusing screen is a finding:**
+  - P0 if it breaks the demo;
+  - P1 if it shows.
+- **Also try the recovery paths:**
+  - the model takes a different road than planned;
+  - a step fails;
+  - Claude Code asks something unexpected;
+  - the network drops.
+- For each path, write in the script what Max does: retry, skip, reset, switch to the video.
+
+## R5 · Fixes  [ ]
+
+- **Order:** P0, then P1 on the demo path, then the other P1s, then small and safe P2s before Sun 20.
+- **Each fix:**
+  - one finding per commit;
+  - a regression test when possible;
+  - the `verifier` reproduces the problem before and checks it is gone after;
+  - the full regression green;
+  - screenshots for visible changes.
+- After every 5 fixes, **one dry run** of the demo path touched by them.
+- This task stays `[~]` until the freeze. Write in the Journal where you are.
+
+## R6 · Claims check  [ ]
+
+The `claims-checker` builds a table **statement → where it is said → what the software does → verdict**. Sources:
+
+- the README (Italian and English);
+- `docs/INSTALLAZIONE.md`, `docs/INSTALL.md` and `docs/ARCHITETTURA.md`;
+- the R1 demo script;
+- the two emails already sent. Max gives the text with his permission; keep it in `.review/`, outside git:
+  - the presentation;
+  - the reply to the professor.
+
+**Known points to settle:**
+- **The interruption end to end:** a real Claude Code session with the guard on, the office open, Claude Code asking with Platypus's reason. It had never been tried in full: this is the moment.
+- **Windows commands:** check whether the risk rules also recognise PowerShell (`Remove-Item -Recurse -Force`) and cmd (`rd /s /q`, `del /s /q`). If not, either fix it (if small) or say so.
+- **The experiment mode** and the comparison: the reply to the professor mentions comparing sessions; check what is really shown.
+- **Fail-open timings:** what the guides say (300 ms, 3 s) against the code.
+
+**For each mismatch, fix the software or fix the text:**
+- documents in the repository are fixed in this branch;
+- for the emails already sent, write Max what is inaccurate and a one-line correction he can say in the presentation.
+
+## R7 · Presentation hygiene  [ ]
+
+- **Projector:**
+  - legibility at 1280×720 and from 4 metres: minimum font sizes, contrast in a bright room;
+  - a zoom setting (`Ctrl +`) that does not break layouts.
+- **Presentation mode,** only if Max approved it in R1:
+  - one option that shows only the demo sessions and hides every other session, project name and path;
+  - visible in the corner as "PRESENTATION" so it is never forgotten;
+  - off when the app restarts.
+- **Calm screen:**
+  - Windows notifications from other apps: write the steps for "Do not disturb";
+  - Platypus's own notifications only for the demo;
+  - no update prompts.
+- **Offline:**
+  - the demo works without network, except the model calls, with the weather off and nothing waiting on the network;
+  - if the network drops, the office says so calmly.
+- **Start-up:**
+  - a cold start under 5 s to a useful screen on Max's machine;
+  - if it is slower, find why.
+- **Energy saving:** off during the presentation, so the animations stay smooth; check that battery mode does not turn it on by itself.
+- **Language:** Italian everywhere on the demo path, including dates, numbers and money formats.
+
+## R8 · Code freeze (Sun 20)  [ ]
+
+- **Before tagging:**
+  - all P0 and P1 closed, or written with a workaround Max accepted;
+  - the full regression green;
+  - CI green on Windows and Linux (macOS if runners are available);
+  - the tour and the perf scenarios compared with R2.
+- **Release candidate:** with Max's OK, version 2.21.x (the next patch number), CHANGELOG in both languages, tag `v2.21.x-rc1`.
+- After this, only P0 fixes, each with the full regression and a new rc.
+
+## R9 · Rehearsals and fallbacks (Mon 21)  [ ]
+
+With Max:
+
+- **Two full rehearsals** on the presentation machine and screen, from a cold start, with `demo-reset` between them. Time them.
+- **A backup video** of the full demo (screen recording), and **screenshots** of every step in a folder, as fallback if the live demo cannot go on.
+- **`docs/demo/day-of-checklist.md`:**
+  - the evening before;
+  - one hour before;
+  - five minutes before;
+  - if something breaks.
+
+## R10 · The day (Tue 22)  [ ]
+
+Max follows the checklist. After the presentation, write in the Journal:
+- what went well;
+- what to fix;
+- the questions people asked.
+
+Move the backlog into the next plans.
+
+---
+
+## For the CHANGELOG
+
+(to fill in at the release candidate)
+
+## Journal
