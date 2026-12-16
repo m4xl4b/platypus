@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { freePort } = require('./engine-start');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -175,7 +176,7 @@ async function run(ok) {
     fs.mkdirSync(data, { recursive: true });
     fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf' }));
     const env = port => ({ ...process.env, PLATYPUS_PORT: String(port), PLATYPUS_DATA_DIR: data, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
-    const pA = 47950 + Math.floor(Math.random() * 20), pB = pA + 30;
+    const pA = await freePort(47950, 20), pB = await freePort(47980, 20); // libere: una occupata per caso non ferma le prove
     const engines = [pA, pB].map(p => { const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: env(p), stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(e); let out = ''; e.stdout.on('data', d => { out += d; }); e.stderr.on('data', d => { out += d; }); return { e, port: p, out: () => out }; });
     let up = [];
     for (let i = 0; i < 80; i++) { await Promise.all(engines.map(x => session(x.port, data))); up = await Promise.all(engines.map(x => get(x.port, '/api/store'))); if (up.every(r => r.status === 200)) break; await sleep(200); }
@@ -204,10 +205,10 @@ async function run(ok) {
       const bot = new FileBottega(path.join(old, 'bottega'));
       bot.learn(proj, [{ kind: 'flaky-command', key: 'npm run e2e', sid: 's-vecchia', t: Date.now() - 3600000, agent: 'Claude', excerpt: 'FAIL e2e' }]);
       bot.stop();
-      // una porta che non è mai quella dei due motori di prima (pA, pA + 30): con la stessa porta si riusava la loro
+      // una porta che non è mai quella dei due motori di prima (pA, pB): con la stessa porta si riusava la loro
       // sessione, che per questo motore non vale (401 a ogni richiesta), o si trovava la porta ancora occupata. Ed è fuori
       // da 47910–47989, dove smoke-test avvia il suo motore subito dopo questa prova
-      const pC = pA + 60;
+      const pC = await freePort(48010, 20);
       SESSIONS.delete(pC);
       const e = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--no-cowork'], { env: { ...env(pC), PLATYPUS_DATA_DIR: old }, stdio: ['ignore', 'pipe', 'pipe'] });
       kids.push(e);

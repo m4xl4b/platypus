@@ -243,9 +243,13 @@ process.on('exit', code => {
   fs.writeFileSync(path.join(tmp, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', kindNames: { aaaaaaaaaaaaaaaa: require('./unit-compare-kinds').BOOT_NAME }, experiments: require('./unit-compare-experiments').BOOT_EXPERIMENTS }));
   // PLATYPUS_TEST_PORT: la porta la sceglie chi lancia le prove; se no una a caso fuori da 47900–47909, che sono del giro
   // (scripts/tour.js) e dei membri della squadra in parallelo
-  const port = testPort(process.env.PLATYPUS_TEST_PORT, Math.random());
-  const core = startCore({ port, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
-  await core.ready;
+  // Una porta occupata per caso (in CI queste stanno tra le porte effimere) non ferma le prove: si riprova (engine-start.js),
+  // sulla stessa porta se è data, se no su un'altra dello stesso intervallo
+  const fixedPort = testPort(process.env.PLATYPUS_TEST_PORT, 0) === Number(process.env.PLATYPUS_TEST_PORT);
+  const { startEngine, freePort } = require('./engine-start');
+  const core = await startEngine(p => startCore({ port: p, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }),
+    testPort(process.env.PLATYPUS_TEST_PORT, Math.random()), { next: p => (fixedPort ? p : freePort(47910, 80)) });
+  const port = core.server.address().port;
   SESSIONS.set(port, core.newSession());
   HOOKDIRS.set(port, tmp);
   core.demo.start({ scale: 0.02 }); // gli scenari costruiti apposta, in velocità
@@ -307,14 +311,19 @@ process.on('exit', code => {
     const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-rotto-'));
     fs.mkdirSync(path.join(tmpBad, 'claude', 'projects'), { recursive: true });
     fs.writeFileSync(path.join(tmpBad, 'settings.json'), JSON.stringify({ embedEngine: 'tfidf', lang: 'en' }));
-    fs.writeFileSync(path.join(tmpBad, 'platypus.db'), require('crypto').randomBytes(9000));
-    const portBad = port + 100;
+    // il database rovinato si rifà prima di ogni avvio: un avvio mancato per la porta occupata l'ha già messo da parte
+    const damage = () => {
+      for (const n of fs.readdirSync(tmpBad)) if (n.startsWith('platypus.db')) fs.rmSync(path.join(tmpBad, n), { force: true });
+      fs.writeFileSync(path.join(tmpBad, 'platypus.db'), require('crypto').randomBytes(9000));
+    };
+    let portBad = port + 100;
     const i18nBad = require(path.join(ROOT, 'src', 'i18n')), langWas = i18nBad.getLang();
     const prevErr = console.error; console.error = () => {}; // il motore lo scrive anche nel registro: qui non serve
     let stBad = {}, sseBad = {}, coreBad = null;
     try {
-      coreBad = startCore({ port: portBad, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } });
-      await coreBad.ready;
+      coreBad = await startEngine(p => { damage(); return startCore({ port: p, base: path.join(tmpBad, 'claude'), includeCowork: false, settingsPath: path.join(tmpBad, 'settings.json'), fetch: async () => { throw new Error('offline'); } }); },
+        portBad, { next: p => (fixedPort ? p : freePort(48010, 80)) });
+      portBad = coreBad.server.address().port;
       SESSIONS.set(portBad, coreBad.newSession());
       stBad = JSON.parse((await get(portBad, '/api/state')).body); sseBad = await sseFirst(portBad);
     } finally { console.error = prevErr; if (coreBad) coreBad.stop(); }
@@ -1037,7 +1046,7 @@ process.on('exit', code => {
   {
     const home = path.join(tmp, 'home-guscio');
     fs.mkdirSync(path.join(home, '.claude', 'projects'), { recursive: true });
-    const sp = 47990 + Math.floor(Math.random() * 9);
+    const sp = await freePort(47990, 9);
     const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PLATYPUS_DATA_DIR: path.join(home, '.platypus'), PLATYPUS_PORT: String(sp) };
     const child = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--parent-stdin'], { env, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
     const exited = new Promise(r => child.on('exit', code => r(code)));
