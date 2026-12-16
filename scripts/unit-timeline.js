@@ -43,6 +43,15 @@ function rulesTests(ok) {
     'le regole in vigore in quel momento; più regole o regole viste solo dopo: probabile; nessuna fotografia: non registrate');
 }
 
+function approvalTests(ok) {
+  console.log('timeline: chi ha deciso');
+  const a = d => { const x = TL.approvalOf(d); return (x.approvedBy || '-') + '/' + (x.refusedBy || '-') + '/' + x.source; };
+  ok(a({ decision: 'reject', by: 'user_reject' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_abort' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'other' }) === '-/human/measured',
+    'un No nel terminale o la domanda chiusa (user_reject, user_abort): di una persona, non della macchina (R22-PERM-2)');
+  ok(a({ decision: 'reject', by: 'config', reason: 'rule' }) === '-/rule/measured' && a({ decision: 'reject', by: 'hook' }) === '-/hook/measured' && a({ decision: 'reject', by: 'nuovo' }) === '-/config/measured' && a({ decision: 'accept', by: 'user_reject' }) === 'config/-/measured',
+    'un no di una regola, di un hook o di una fonte sconosciuta resta della macchina');
+}
+
 function scenarioTests(ok) {
   console.log('timeline: la sessione finta');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-timeline-'));
@@ -132,6 +141,7 @@ function consequenceTests(ok) {
 function run(ok) {
   rulesTests(ok);
   consequenceTests(ok);
+  approvalTests(ok);
   scenarioTests(ok);
 }
 
