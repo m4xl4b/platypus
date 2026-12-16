@@ -4,6 +4,7 @@
 // secondo, e listen() risponde EADDRINUSE (successo il 2026-12-07 sulla 47936). E un motore riavviato sulla stessa
 // porta può arrivare prima che il sistema l'abbia lasciata. Qui: se la porta è occupata si ferma il motore mancato,
 // si aspetta un poco e si riprova, sulla stessa porta o su quella che dice next(). Ogni altro errore passa com'è.
+const net = require('net');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // make(port) crea il motore (startCore); risolve con il motore pronto. La porta vera: engine.server.address().port
@@ -24,4 +25,21 @@ async function startEngine(make, port, { next = p => p, tries = 8, delay = 250 }
   }
 }
 
-module.exports = { startEngine };
+// Per un motore che è un altro processo (standalone.js): il suo errore di avvio non arriva qui, quindi la porta si sceglie
+// libera prima. Le porte da from a from + count - 1 si provano in ordine casuale, ascoltandole un attimo come farebbe il motore
+const isFree = port => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once('error', e => (e.code === 'EADDRINUSE' ? resolve(false) : reject(e)));
+  s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+});
+async function freePort(from, count) {
+  const ports = Array.from({ length: count }, (_, i) => from + i);
+  while (ports.length) {
+    const [port] = ports.splice(Math.floor(Math.random() * ports.length), 1);
+    if (await isFree(port)) return port;
+    console.log(`  (la porta ${port} è occupata: ne provo un'altra)`); // nel registro della CI si vede che è successo
+  }
+  throw new Error(`nessuna porta libera tra ${from} e ${from + count - 1}`);
+}
+
+module.exports = { startEngine, freePort };

@@ -246,7 +246,7 @@ process.on('exit', code => {
   // Una porta occupata per caso (in CI queste stanno tra le porte effimere) non ferma le prove: si riprova (engine-start.js),
   // sulla stessa porta se è data, se no su un'altra dello stesso intervallo
   const fixedPort = testPort(process.env.PLATYPUS_TEST_PORT, 0) === Number(process.env.PLATYPUS_TEST_PORT);
-  const { startEngine } = require('./engine-start');
+  const { startEngine, freePort } = require('./engine-start');
   const core = await startEngine(p => startCore({ port: p, base, settingsPath: path.join(tmp, 'settings.json'), fetch: async () => { throw new Error('offline'); } }),
     testPort(process.env.PLATYPUS_TEST_PORT, Math.random()), { next: p => (fixedPort ? p : testPort(undefined, Math.random())) });
   const port = core.server.address().port;
@@ -1046,7 +1046,7 @@ process.on('exit', code => {
   {
     const home = path.join(tmp, 'home-guscio');
     fs.mkdirSync(path.join(home, '.claude', 'projects'), { recursive: true });
-    const sp = 47990 + Math.floor(Math.random() * 9);
+    const sp = await freePort(47990, 9);
     const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PLATYPUS_DATA_DIR: path.join(home, '.platypus'), PLATYPUS_PORT: String(sp) };
     const child = spawn(process.execPath, [path.join(ROOT, 'src', 'standalone.js'), '--no-open', '--parent-stdin'], { env, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
     const exited = new Promise(r => child.on('exit', code => r(code)));
