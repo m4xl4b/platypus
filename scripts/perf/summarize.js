@@ -51,7 +51,7 @@ function summarizePhase({ name, secs, base, samples, frames, eld, firstPaint }) 
     fps: round(frames.length / secs), // fotogrammi ridisegnati
     rafPerSec: round(samples.reduce((x, s) => x + (s.page.ticks || 0), 0) / secs), // giri del ciclo (dopo P4 #11 solo quando la pagina deve disegnare)
     lateRafPerMin: round(samples.reduce((x, s) => x + (s.page.lateRaf || 0), 0) / secs * 60, 1), // fotogrammi chiesti e arrivati dopo più di 250 ms
-    frameMsP50: round(pct(frames, 0.5), 2), frameMsP95: round(pct(frames, 0.95), 2), frameMsMax: round(frames.length ? Math.max(...frames) : null, 1),
+    frameMsP50: round(pct(frames, 0.5), 2), frameMsP95: round(pct(frames, 0.95), 2), frameMsMax: round(frames.length ? frames.reduce((a, b) => Math.max(a, b)) : null, 1) /* niente Math.max(...frames): in due ore sono troppi argomenti */,
     scriptMsPerSec: round(frames.reduce((x, y) => x + y, 0) / secs, 1),
     longTasksPerMin: round(samples.reduce((x, s) => x + s.page.longN, 0) / secs * 60, 1),
     longMsPerMin: round(samples.reduce((x, s) => x + s.page.longMs, 0) / secs * 60, 0),

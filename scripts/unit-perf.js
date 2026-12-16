@@ -30,6 +30,9 @@ function run(ok) {
   // una fase lunga: il valore a 10 minuti e la crescita per ora dopo i primi 5
   const long = [];
   for (let t = 0; t <= 1800; t += 60) long.push({ t, procs: [proc(1, 'Browser', 102400 + t / 3600 * 10 * 1024, 0)], rHeapUsed: (10 + t / 3600 * 4) * 1048576, rHeapTotal: 0, main: { rss: 0, heapUsed: 0 }, page });
+  // due ore a 60 fotogrammi al secondo: con Math.max(...frames) lo stack finiva
+  const many = summarizePhase({ name: 'soak', secs: 7200, base: [], samples: long, frames: Array.from({ length: 500000 }, (_, i) => (i === 7 ? 9.5 : 1)), eld: { mean: 0, p99: 0, max: 0 } });
+  ok(many.frameMsMax === 9.5, 'perf: i conti reggono i fotogrammi di due ore');
   const L = summarizePhase({ name: 'soak', secs: 1800, base: [{ pid: 1, cpuCum: 0 }], samples: long, frames: [], eld: { mean: 0, p99: 0, max: 0 } });
   ok(L.growthMBh && L.growthMBh.ws === 10 && L.growthMBh.rHeap === 4 && L.at10min.rHeapMB === 10.7, `soak: crescita ${JSON.stringify(L.growthMBh)} MB/h, a 10 min ${JSON.stringify(L.at10min)}`);
 
