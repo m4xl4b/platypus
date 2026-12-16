@@ -58,10 +58,15 @@ function run(ok) {
     ok(s.actions === 13 && s.prompts === 4 && s.irreversible === 1 && s.damage === 1 && s.subagents === 1 && s.fastOffice === 1 && s.approved.mode === 6, 'il riepilogo: i conteggi della timeline');
     const ids = xs => xs.map(x => x.id);
     { // con una domanda dell'interruzione: a parte, anche nell'esportazione (R22-BOOK-1)
-      const st = { collection: n => (n === 'feedback' ? { find: q => [...store.collection(n).find(q), { _id: 'gq', t: S.feedback[0].t + 1, sid, agent: 'main', feature: 'guard', mode: 'on', event: 'PreToolUse', toolUseId: 'toolu_2', text: 'Platypus (guardia): Confermi?' }] } : store.collection(n)) };
+      const st = { collection: n => (n === 'feedback' ? { find: q => [...store.collection(n).find(q), { _id: 'gq', t: S.feedback[0].t + 1, sid, agent: 'main', feature: 'guard', mode: 'on', event: 'PreToolUse', toolUseId: 'toolu_2', text: 'Platypus (guardia): Confermi?' }, { _id: 'gs', t: S.feedback[0].t + 2, sid, agent: 'main', feature: 'fear', mode: 'shadow', event: 'PreToolUse', text: 'x' }, { _id: 'gl', t: S.feedback[0].t + 3, sid, agent: 'main', feature: 'elder', mode: 'on', outcome: 'late', event: 'PreToolUse', text: 'x' }] } : store.collection(n)) };
       const g = SR.make(sid, { files, store: st, base }), md = SR.render(g, { files, base }).files['report.md'];
       ok(g.summary.questions === 1 && g.summary.platypus === r.summary.platypus && ids(g.oversight.questions).join() === 'fb:gq' && !ids(g.oversight.platypus).includes('fb:gq') && g.timeline.some(e => e.id === 'fb:gq') && /Platypus \(guardia\): Confermi\?/.test(md),
         'la domanda dell\'interruzione: contata e elencata a parte dai messaggi agli agenti, e resta nella timeline');
+    }
+    { // nella timeline dell'esportazione si vede che cosa non è mai partito (R22-BOOK-3)
+      const st = { collection: n => (n === 'feedback' ? { find: () => [['a', 'shadow'], ['b', 'on', 'late'], ['c', 'on']].map(([_id, mode, outcome], i) => ({ _id, t: S.feedback[0].t + i, sid, agent: 'main', feature: 'fear', mode, ...(outcome ? { outcome } : {}), text: 'x' })) } : store.collection(n)) };
+      const g = SR.make(sid, { files, store: st, base }), R = SR.render(g, { files, base }).files;
+      ok(g.timeline.filter(e => e.unsent).map(e => e.id).join() === 'fb:a,fb:b' && ['report.md', 'report.html'].every(f => (R[f].match(/fear \((non mandato|not sent)\)/g) || []).length === 2), 'la timeline del report dice quali messaggi non sono mai partiti');
     }
     const o = r.oversight;
     ok(ids(o.asked).includes(id('toolu_1')) && ids(o.asked).includes(id('toolu_7')) && ids(o.irreversibleWithoutAsking).join() === id('toolu_3') && ids(o.refusedByMachine).includes(id('toolu_2')) && ids(o.refusedByMachine).includes(`${sid}:sub1:toolu_s1`) && o.platypus.length === 1 && o.turns.human >= 1 && o.denials.total === 1,

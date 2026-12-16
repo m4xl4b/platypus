@@ -1,4 +1,5 @@
 {
+  "non mandato": "not sent",
   "Serve un percorso completo per la cartella.": "A full path to the folder is needed.",
   "La cartella deve stare su questo computer, non in rete.": "The folder must be on this computer, not on the network.",
   "Non sono riuscito a controllare la cartella: {error}": "I could not check the folder: {error}",

@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { load: loadTimeline, isQuestion, isMessage } = require('./timeline');
+const { load: loadTimeline, isQuestion, isMessage, wasSent } = require('./timeline');
 const { canon, sha256, checkSeal, userText, resultText } = require('./ledger');
 const { forEachLine, isRecord } = require('./parcel/reader');
 const { scrub } = require('./store/privacy');
@@ -151,7 +151,7 @@ function whatOf(r) {
   if (r.kind === 'office') return [r.tool, r.office && r.office.answer].filter(Boolean).join(' ');
   return '';
 }
-const EVENT_KEYS = ['id', 't', 'at', 'agent', 'kind', 'tool', 'act', 'target', 'cmd', 'result', 'approvedBy', 'refusedBy', 'via', 'office', 'rule', 'ruleSure', 'ruleNote', 'category', 'denial', 'consequence', 'consequenceWhy', 'undo', 'damage', 'risk', 'source', 'origin', 'mode', 'child', 'agentType', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry', 'feature', 'featureMode', 'note', 'about', 'shutdown', 'mcpWrite', 'sandboxed', 'level', 'riskIds', 'effect'];
+const EVENT_KEYS = ['id', 't', 'at', 'agent', 'kind', 'tool', 'act', 'target', 'cmd', 'result', 'approvedBy', 'refusedBy', 'via', 'office', 'rule', 'ruleSure', 'ruleNote', 'category', 'denial', 'consequence', 'consequenceWhy', 'undo', 'damage', 'risk', 'source', 'origin', 'mode', 'child', 'agentType', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry', 'feature', 'featureMode', 'outcome', 'note', 'about', 'shutdown', 'mcpWrite', 'sandboxed', 'level', 'riskIds', 'effect'];
 
 // make(sid, { files, store, base, options: { text: { prompts, inputs, tasks, results } }, now, title, demo })
 //   → il report (un oggetto), o null se la sessione non c'è né nel transcript né nel registro
@@ -179,6 +179,7 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
     const e = pickRow(r, EVENT_KEYS);
     e.actor = actorOf(r);
     e.what = whatOf(r);
+    if (r.kind === 'platypus' && !wasSent(r)) e.unsent = true; // in ombra o arrivato tardi: preparato e mai mandato
     if (r.sha) e.textSha256 = r.sha;
     const tx = texts.by.get(r.id);
     if (tx) e.text = tx;
@@ -343,7 +344,7 @@ function sectionsOf(report) {
   ];
 }
 
-const timelineRows = report => report.timeline.map(e => [when(e.t), e.actor || '', e.kind || '', e.what || '', answerOf(e), e.result || '', e.consequence ? e.consequence + (e.consequenceWhy ? ' (' + e.consequenceWhy + ')' : '') : '', (e.hash || '').slice(0, 12)]);
+const timelineRows = report => report.timeline.map(e => [when(e.t), e.actor || '', e.kind || '', (e.what || '') + (e.unsent ? ' (' + tr('non mandato') + ')' : ''), answerOf(e), e.result || '', e.consequence ? e.consequence + (e.consequenceWhy ? ' (' + e.consequenceWhy + ')' : '') : '', (e.hash || '').slice(0, 12)]);
 const timelineHead = () => [tr('Quando'), tr('Chi'), tr('Evento'), tr('Che cosa'), tr('Approvazione'), tr('Risultato'), tr('Conseguenza'), 'hash'];
 
 function toHtml(report) {

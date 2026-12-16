@@ -283,7 +283,7 @@
         h('td', { class: 't', text: time(e.t) }),
         h('td', { class: 'ag', text: agentLabel(e.agent) }),
         h('td', { class: 'k', text: K[e.kind] || e.kind }),
-        h('td', { class: 'w' }, e.kind === 'interruption' ? h('span', { text: e.shutdown ? tr('fermata da Claude Code (chiusura)') : tr('fermata da te') }) : e.kind === 'prompt' ? h('span', { class: 'dim', text: tr('da {who}', { who: actorLabel(e.actor) }) + (e.textSha256 ? ' · sha256 ' + e.textSha256.slice(0, 12) + '…' : '') }) : h('code', { text: e.what || '' }),
+        h('td', { class: 'w' }, e.kind === 'interruption' ? h('span', { text: e.shutdown ? tr('fermata da Claude Code (chiusura)') : tr('fermata da te') }) : e.kind === 'prompt' ? h('span', { class: 'dim', text: tr('da {who}', { who: actorLabel(e.actor) }) + (e.textSha256 ? ' · sha256 ' + e.textSha256.slice(0, 12) + '…' : '') }) : h('code', { text: e.what || '' }), e.unsent ? h('small', { class: 'dim', text: ' (' + tr('non mandato') + ')' }) : null,
           e.damage ? h('b', { class: 'bad', title: tr('Un\'azione che Platypus conosce come pericolosa'), text: ' ⚠' }) : null,
           e.note ? h('div', { class: 'note', text: e.note }) : null),
         h('td', null, whoBadge(e)),
