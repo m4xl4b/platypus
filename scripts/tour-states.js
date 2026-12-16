@@ -131,7 +131,7 @@ const STATES = [
   { name: 'relax', group: 'panels', what: 'the relax room', js: "(async () => { __T.clean(); await __T.go('relax'); return true; })()", settle: 2500 },
   { name: 'archive', group: 'panels', what: 'the archive (basement), one fixture session', js: "(async () => { __T.clean(); await __T.go('archive'); return true; })()", until: "document.querySelector('#archive table, #archive .none')", settle: 1500 },
   { name: 'replay', group: 'panels', what: 'the replay of the archived fixture session',
-    js: "(async () => { const k = (archiveData || []).find(x => !x.live); if (!k) return false; const r = await (await __T.P('/api/replay', { action: 'start', key: k.key, speed: 30 })).json(); if (r.ok) await __T.go('replay'); return !!r.ok; })()",
+    js: "(async () => { const k = (archiveData || []).find(x => !x.live && !x.demo); if (!k) return false; const r = await (await __T.P('/api/replay', { action: 'start', key: k.key, speed: 30 })).json(); if (r.ok) await __T.go('replay'); return !!r.ok; })()",
     until: "!document.querySelector('#vcr').hidden && typeof replayFrame !== 'undefined' && replayFrame", timeout: 20000, settle: 4000,
     close: "(async () => { await __T.P('/api/replay', { action: 'stop' }); await new Promise(r => setTimeout(r, 800)); await __T.go(null); return true; })()" },
   { name: 'widget', group: 'panels', what: 'mini mode (widget strip)', js: '(() => { __T.clean(); toggleWidget(true); return true; })()', until: "document.body.classList.contains('widget')",
