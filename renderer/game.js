@@ -3454,12 +3454,14 @@ async function showLetter(sid, items, i = 0) {
   focusId = null;
   const box = $('#info');
   const local = (mail.ledger.get(sid) || new Map()).get(it.id) || null;
+  const back = it.dir === 'back'; // al ritorno scrive il sottoagente: mittente e destinatario si scambiano
   const paint = (l, full, note) => {
+    const main = l && mailName(sid, l.from, l.fromName), sub = l && mailName(sid, l.to, l.toName);
     const dd = (k, v) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>';
     const r = l ? mailRatio(l) : 0;
-    box.innerHTML = panelHead('<h3>' + esc(it.dir === 'back' ? tr('LETTERA DI RITORNO') : tr('LETTERA')) + '</h3>') +
+    box.innerHTML = panelHead('<h3>' + esc(back ? tr('LETTERA DI RITORNO') : tr('LETTERA')) + '</h3>') +
       (!l ? '<p class="dim">' + esc(tr('Questa lettera non è più nel registro.')) + '</p>' : '<dl>' +
-        dd(tr('Mittente'), esc(mailName(sid, l.from, l.fromName))) + dd(tr('Destinatario'), esc(mailName(sid, l.to, l.toName))) +
+        dd(tr('Mittente'), esc(back ? sub : main)) + dd(tr('Destinatario'), esc(back ? main : sub)) +
         (l.type ? dd(tr('Tipo'), esc(l.type)) : '') + (l.description ? dd(tr('Compito'), esc(l.description)) : '') +
         dd(tr('Partita'), mailNum(l.t0) ? esc(clockText(l.t0)) : '—') + dd(tr('Tornata'), mailNum(l.t1) ? esc(clockText(l.t1)) : esc(tr('non ancora'))) +
         dd(tr('Lettera'), tokHow(l.out)) + dd(tr('Letti dal sottoagente'), l.local ? '— <span class="dim">' + esc(tr('il motore non lo dice (la somma dei token di tutte le chiamate non vale: conta tutto di nuovo a ogni chiamata)')) + '</span>' : tokHow({ tokens: l.consumed, how: 'estimated' })) +
