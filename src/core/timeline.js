@@ -37,7 +37,7 @@ function approvalOf(d) {
     if (d.by === 'user_temporary') who = d.decision === 'reject' ? 'human' : d.scope === 'session' ? 'human-session' : 'human-once';
     else if (d.by === 'user_permanent') who = d.decision === 'reject' ? 'human' : 'human-always';
     // un No nel terminale, o la domanda chiusa (Esc), come li scrive Claude Code (R22-PERM-2)
-    else if ((d.by === 'user_reject' || d.by === 'user_abort') && d.decision === 'reject') who = 'human';
+    else if ((d.by === 'user_reject' || d.by === 'user_abort') && d.decision === 'reject' && d.reason !== 'rule') who = 'human'; // senza terminale (-p) anche una regola può scriverlo
     else if (d.by === 'hook' || d.reason === 'hook') who = 'hook';
     else if (d.reason === 'rule' || d.reason === 'subcommandResults') who = 'rule';
     else if (d.reason === 'mode') who = 'mode';
