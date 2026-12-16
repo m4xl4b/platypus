@@ -235,13 +235,13 @@ One hour before:
 - [ ] Windows: do not disturb on, updates paused, power plugged in, no sleep. Close mail, chat and any other Claude window.
 - [ ] Projector at 1920×1080, scale 100%. Read a balloon from the last row; if it is hard, press `+` **twice**: once is not enough for the bigger letters. The notice board then leaves the first screen, the balloons stay.
 - [ ] Network works; a phone hotspot is ready.
-- [ ] `node scripts/demo-reset.js` ends with "pronto".
-- [ ] `start-claude.cmd`: the header shows no email and no organisation; answer the trust question if it appears.
+- [ ] `node D:\dev\platypus-release\scripts\demo-reset.js` ends with "pronto".
+- [ ] `D:\platypus-demo\start-claude.cmd`: the header shows no email and no organisation; answer the trust question if it appears.
 - [ ] In the office: guided tour closed, CRT button **not** yellow (press `C`), SFX off, DEMO off, lobby empty.
-- [ ] The sign at the top says "HOOK ON", even before the first prompt. If it says "HOOK OFF": stop and run `--check`.
+- [ ] The sign at the top says "HOOK ON", even before the first prompt. If it says "HOOK OFF": stop and run `node D:\dev\platypus-release\scripts\demo-setup.js --check`.
 - [ ] `prompts.txt` open.
 
-Between two runs: `/exit` in Claude Code, `node scripts/demo-reset.js`, `start-claude.cmd`.
+Between two runs, with full paths because the tabs are in the project folder: `/exit` in Claude Code, `node D:\dev\platypus-release\scripts\demo-reset.js` in tab 2, `D:\platypus-demo\start-claude.cmd` in tab 1.
 
 ## What only the real Claude Code can tell (for R4)
 
