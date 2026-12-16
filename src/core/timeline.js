@@ -197,12 +197,15 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
 }
 
 function countsOf(rows) {
-  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, errors: 0, damage: 0, consequences: {} };
+  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, questions: 0, errors: 0, damage: 0, consequences: {} };
   const inc = (o, k) => { o[k] = (o[k] || 0) + 1; };
   for (const r of rows) {
     if (r.kind === 'prompt') c.prompts++;
     else if (r.kind === 'interruption') c.interruptions++;
     else if (r.kind === 'compaction') c.compactions++;
+    // la domanda dell'interruzione è per la persona, non un messaggio agli agenti: si conta a parte, e solo se è stata
+    // fatta davvero (R22-BOOK-1)
+    else if (r.kind === 'platypus' && r.feature === 'guard') { if (r.featureMode === 'on') c.questions++; }
     else if (r.kind === 'platypus') c.platypus++;
     if (r.office) { inc(c.office, r.office.answer); if (/^(allow|always)$/.test(r.office.answer) && r.office.latency < 1000) c.fastOffice++; }
     if (r.kind !== 'action') continue;

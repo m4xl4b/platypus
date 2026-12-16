@@ -66,6 +66,13 @@ function officeAnswerTests(ok) {
   ok(B.counts.approved['human-once'] === 1 && B.counts.approved['human-always'] === 1 && B.counts.refused.human === 1 && B.counts.standingRules === 1, 'i conteggi seguono');
 }
 
+// la domanda dell'interruzione è per la persona: non si conta tra i messaggi agli agenti (R22-BOOK-1)
+function questionTests(ok) {
+  const f = (n, feature, mode) => ({ _id: 'f' + n, sid: 's', agent: 'main', t: 1700000000000 + n, feature, mode, event: 'PreToolUse', toolUseId: 't' + n, text: 'x' });
+  const c = TL.build({ sid: 's', feedback: [f(1, 'guard', 'on'), f(2, 'guard', 'shadow'), f(3, 'fear', 'on')] }).counts;
+  ok(c.platypus === 1 && c.questions === 1, `una domanda dell'interruzione, una solo stimata (non fatta) e un messaggio: 1 domanda e 1 messaggio (${c.questions}, ${c.platypus})`);
+}
+
 function scenarioTests(ok) {
   console.log('timeline: la sessione finta');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-timeline-'));
@@ -157,6 +164,7 @@ function run(ok) {
   consequenceTests(ok);
   approvalTests(ok);
   officeAnswerTests(ok);
+  questionTests(ok);
   scenarioTests(ok);
 }
 
