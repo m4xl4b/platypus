@@ -127,6 +127,13 @@ async function engine(ok) {
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // R22-SEC-1 e R22-SEC-2: un comando di sole cifre e una riga di soli spazi costavano il quadrato (a 100.000 più di 8 s)
+  {
+    const { cmdCore } = core('bottega'), { boxes } = core('compare', 'loop'), t0 = Date.now();
+    cmdCore('1'.repeat(100000)); boxes(' '.repeat(100000));
+    const took = Date.now() - t0;
+    ok(took < 1000 && cmdCore('cd app && CI=1 npm test 2>&1>out.txt | tail -20') === 'npm test' && cmdCore('make 12>a >>b <c all') === 'make all', `R22-SEC-1/2: 100.000 cifre o spazi in ${took} ms, e le redirezioni si tolgono come prima`);
+  }
   // SEC-FUZZ-3: il filtro dei segreti non lavora su testi lunghi a piacere (le sue espressioni regolari costano il quadrato)
   {
     const { scrub, excerpt, guardDoc, MAX_SCRUB } = core('store', 'privacy');
