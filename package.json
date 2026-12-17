@@ -33,7 +33,7 @@
     "dist:tools": "npm ci --prefix tools/build"
   },
   "devDependencies": {
-    "electron": "45.5.0"
+    "electron": "45.7.0"
   },
   "build": {
     "appId": "com.platypus.desktop",
