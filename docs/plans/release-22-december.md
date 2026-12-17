@@ -455,3 +455,11 @@ Move the backlog into the next plans.
 - **Verifier** on the fixes of 16 December: seven confirmed; R22-BOOK-2 was fixed only in part. From its report: R22-BOOK-4, R22-BOOK-3, R22-PERM-9, R22-DEMO-4, R22-TOOLS-5 fixed, not verified yet.
 - **Regression:** 3061 ok, 0 failed; i18n 3119 texts, 0 missing. Two failures on the way were in the tests (R22-CI-4, a count that expected one late answer only).
 - **Next:** R4 with Max and the real Claude Code. No change to this folder while he runs it: the demo starts from here.
+
+### 2026-12-17 · Verification of the last fixes
+
+- **How:** two verifiers in separate clones, each with the code before and after the fixes; this folder was not touched, R4 had not started.
+- **Result:** 13 fixes checked, 9 confirmed, 3 in part (R22-PERM-9, R22-VISUAL-1, the script around R22-DEMO-4), 1 refuted (R22-TOOLS-5, open again). No P0 or P1 in the code. Full suite again: 3061 ok, 0 failed.
+- **In the script:** R22-DEMO-5 (P1), the floor numbers of order 1; corrected with the zoom and two notes that were out of date. Only documents changed.
+- **New small findings,** for after R4: R22-BOOK-5, 6 and 7, R22-SEC-10, R22-VISUAL-7, R22-CI-5.
+- **Not tried:** `start-office.cmd`, the reset, the real Claude Code.

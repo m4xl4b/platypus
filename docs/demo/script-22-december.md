@@ -54,21 +54,21 @@ Platypus keys: `D` demo, `T` lobby, `1`–`9` floor, `A` archive, `G` map, `C` s
 
 ## 0 · Opening (0:45)
 
-**Do**: nothing. Terminal and office are open, office in the lobby.
+**Do**: nothing. Terminal and office are open, office in the lobby. On the left there is already floor 1, "negozio": Claude Code is open.
 
 **Say**: «Un agente come Claude Code lavora da solo per minuti: legge file, lancia comandi, ne chiama altri. Chi lo guida vede un terminale che scorre. Platypus gli sta accanto e mostra tre cose: che cosa sta facendo, che cosa rischia, che cosa crede di sapere. Non lo guida al posto nostro: aiuta la persona a guidarlo.»
 
 ## 1 · The office, with demo data (1:30)
 
-**Do**: press `D`. Wait 5 seconds. Show the board, then press `1` (portale-clienti), then `2` (officina-web). Press `T`, then **`D` again to turn the demo off**.
+**Do**: press `D`. Wait 5 seconds. Show the board, then press `2` (portale-clienti), then `3` (officina-web). Press `T`, then **`D` again to turn the demo off**. The numbers are right when Claude Code is already open, as the pre-flight asks: "negozio" keeps floor 1. Look at the left column before pressing.
 
-**Must appear**: board "TABELLONE SESSIONI" with four floors, the Code ones marked **[DEMO]**; on floor 2, about twenty agents (17 to 28 seen); after the second `D`, no floors.
+**Must appear**: board "TABELLONE SESSIONI" with five floors: "negozio", with Claude alone and idle, then the four of the demo, the Code ones marked **[DEMO]**; on floor 3, about twenty agents (17 to 29 seen); after the second `D`, only "negozio".
 
-**Say**: «Questi sono dati finti, della demo: lo dice la scritta DEMO. Ogni piano è una sessione. Alle scrivanie ci sono gli agenti, qui una ventina. Quando uno ha bisogno di una persona, il suo fumetto diventa rosso. Adesso spengo la demo: da qui la sessione è vera, su un progetto inventato.»
+**Say**: «Questi sono dati finti, della demo: lo dice la scritta DEMO. Ogni piano è una sessione. Il primo è quella vera, che useremo tra poco: adesso è ferma. Alle scrivanie ci sono gli agenti, qui una ventina. Quando uno ha bisogno di una persona, il suo fumetto diventa rosso. Adesso spengo la demo: da qui la sessione è vera, su un progetto inventato.»
 
 **If it fails**: the demo does not start → press `D` once more; otherwise skip and go to 2. A red bar "in attesa … git push" can appear: it is part of the demo. **Do not press `Y` or `N` while the demo is on.**
 
-**Tried**: TRIED, demo alone and demo plus a (fake) session together. Both run at the same time; `D` removes the demo floors within 2.5 s and the other session stays. Floor numbers can change when `D` is pressed: read the number in the left column.
+**Tried**: TRIED, demo alone and demo plus a (fake) session together. Both run at the same time; `D` removes the demo floors within 2.5 s and the other session stays. The floor numbers were corrected on 2026-12-17: with the start of Claude Code replayed by its hook, "negozio" takes floor 1 before any prompt (R22-DEMO-5). **NOT TRIED** with the real Claude Code: if "negozio" is not there at the start, the demo floors are `1` and `2`.
 
 ## 2 · A real task with two sub-agents (4:00)
 
@@ -100,7 +100,7 @@ Click on the office, press `1`.
 
 **If it fails**: skip.
 
-**Tried**: TRIED. Note: on the return letter the fields say "Mittente CLAUDE, Destinatario EXPLORE-2", which is the direction of the outgoing one. Do not read those two lines aloud unless it is fixed.
+**Tried**: TRIED. Sender and recipient are right on both letters since R22-OFFICE-1: they can be read aloud.
 
 ## 4 · A permission, answered yes (1:30)
 
@@ -114,7 +114,7 @@ Wait for the red balloon. Read it. Click on the office, press `Y`.
 
 **Say**: «Claude Code chiede il permesso nel terminale, come sempre. L'ufficio aggiunge la domanda che conta: che cosa fa, e si può tornare indietro? Qui dice pericolo: si cancella una cartella intera, e git forse non la conosce. Infatti non la conosce: non si torna indietro. L'ho chiesto io, sono esportazioni vecchie: sì.»
 
-To show the undo line, hold the mouse on the white box: "Non si torna indietro".
+The undo line, "Non si torna indietro", is in the white box, without the mouse. The end of the box ("Manca: …") can be cut: the mouse on it shows the whole text.
 
 **If it fails**:
 - No red box but the request is there → Claude deleted the files one by one (`rm data/export/*.csv`), which Platypus does not rate. Answer `Y`, say nothing about danger, go on.
@@ -233,11 +233,11 @@ The day before:
 
 One hour before:
 - [ ] Windows: do not disturb on, updates paused, power plugged in, no sleep. Close mail, chat and any other Claude window.
-- [ ] Projector at 1920×1080, scale 100%. Read a balloon from the last row; if it is hard, press `+` **twice**: once is not enough for the bigger letters. The notice board then leaves the first screen, the balloons stay.
+- [ ] Projector at 1920×1080, scale 100%. Read a balloon from the last row; if it is hard, use the zoom: `+` **three times** in the 1180×1000 window, twice in the maximised one; fewer presses do not change the letters of the balloons (16 px, then 24). Press it **after order 3**: at that zoom SALA EXPLORE leaves the view and the notice board is cut on the right. SÌ and NO, `POSTA` and `REPORT` stay in view.
 - [ ] Network works; a phone hotspot is ready.
 - [ ] `node D:\dev\platypus-release\scripts\demo-reset.js` ends with "pronto".
 - [ ] `D:\platypus-demo\start-claude.cmd`: the header shows no email and no organisation; answer the trust question if it appears.
-- [ ] In the office: guided tour closed, CRT button **not** yellow (press `C`), SFX off, DEMO off, lobby empty.
+- [ ] In the office: guided tour closed, CRT button **not** yellow (press `C`), SFX off, DEMO off, in the lobby. The only floor is "negozio", number 1.
 - [ ] The sign at the top says "HOOK ON", even before the first prompt. If it says "HOOK OFF": stop and run `node D:\dev\platypus-release\scripts\demo-setup.js --check`.
 - [ ] `prompts.txt` open.
 
