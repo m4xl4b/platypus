@@ -201,7 +201,6 @@ process.on('exit', code => {
   await require('./unit-compare-office').run(ok); // 2.21 (K8): la riga del report, le corse previste, la carta d'identità e il segno, il Libro
   await require('./unit-compare-demo').run(ok); // 2.21 (K10): la demo del confronto (lo schema del verificatore, i due esperimenti, sempre la stessa)
   await require('./unit-experiment-runner').run(ok); // 2.21 (K9): il runner degli esperimenti, con un claude finto (mai quello vero)
-  await require('./unit-demo').run(ok); // 2.21.x (R1): gli script della dimostrazione, in cartelle temporanee e senza finestra
   // lo store: le stesse prove per ogni backend
   for (const backend of ['memory', 'sqlite']) await require('./store-conformance').run(ok, backend);
   await require('./unit-store').run(ok);

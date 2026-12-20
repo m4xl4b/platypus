@@ -463,3 +463,19 @@ Move the backlog into the next plans.
 - **In the script:** R22-DEMO-5 (P1), the floor numbers of order 1; corrected with the zoom and two notes that were out of date. Only documents changed.
 - **New small findings,** for after R4: R22-BOOK-5, 6 and 7, R22-SEC-10, R22-VISUAL-7, R22-CI-5.
 - **Not tried:** `start-office.cmd`, the reset, the real Claude Code.
+
+### 2026-12-20 · R4: first run with the real Claude Code
+
+- **How:** Max ran the script on the demo; the lead read the session with his permission (copy in `.review/r22/r4/run-2026-12-20/`, not in git) and the demo office's records. A first attempt on 2026-12-19 stopped before any prompt: the demo's sign-in was missing.
+- **Order 2:** two Explore sub-agents in parallel, 36 s and 2 min 48 s, 3 min 05 s in all; `Math.floor` became `Math.round`, tests 6 of 6. Two questions in the terminal, answered by Max there.
+- **Orders 4 and 5:** at 10:38 Claude Code went into auto mode (Shift+Tab). `rm -r data/export` and the DROP ran with no question; the office rated the DROP irreversible. R22-DEMO-6 and R22-PERM-10.
+
+### 2026-12-20 · The demo changes: a real development cycle
+
+- **Max's decision:** the demo shows a real cycle, not a staged one: a small private repository with ADRs, Jira stories in a project only Max can see, the company harness, three stories worked in parallel by `/loop` sessions in auto mode, each with a team of agents, and Max's real Platypus. Its plan lives outside this repository; the repository and the Jira project are deleted after the demo.
+- **The guard in the desktop app, tried by Max:** with a prompt that names the table, the DROPs count as the person's own request and the guard stays silent, by design. With "run step 2 of a document", the guard asked in normal mode; in auto mode its "ask" became a refusal and Claude stopped and reported it. Next try, Claude made a copy first (not recognised: R22-PERM-5) and Max said yes.
+- **What Platypus does not see:** a DROP inside a Python or Node script or a migration file. The demo project changes its schema with the `sqlite3` command line.
+- **This repository stays a development environment:** the R1 demo tooling (`scripts/demo-setup.js`, `demo-reset.js`, `scripts/demo/`, `unit-demo.js`, `docs/demo/`, the `demo-director` agent) leaves. The built-in demo (key D) is hidden from the interface now and removed after the 22nd: about 70 smoke assertions, three parcel test files, the perf budget, CI screenshots and the tour are built on it and need new fixtures first.
+- **R22-DEMO-6** closed with its demo; **R22-PERM-10** narrowed.
+
+
