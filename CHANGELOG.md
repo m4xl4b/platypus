@@ -4,6 +4,16 @@ Platypus releases (up to 2.7 it was called Agent Office), newest first.
 
 *Versione italiana: [CHANGELOG.it.md](CHANGELOG.it.md).*
 
+## 2.21.1: clearer records of who decided
+
+A hardening release before the presentation of 22 December. No new features.
+
+- **Who decided, in the session report.** An answer given from the office balloon now counts as your decision, not as a hook's; it is paired with the action only when the fingerprint of the input matches, so another hook's approval can never become yours. A No or a dismissal in the terminal counts as yours too, and the kind of denial decides who refused when Claude Code writes two sources. "Always", chosen for the session only, is no longer listed as a standing rule.
+- **Messages that were never sent.** Messages in shadow mode and messages dropped for being late are no longer counted as sent, and the timeline (window, HTML and Markdown) says that they were never sent. The interruption's question is for you, so it is no longer counted among the messages to the agents; a question that came too late is not counted as asked.
+- **In the office.** The red balloon shows how to undo the action before what is missing; the shadow message on it is readable (it was dark red on red); the letter that comes back names its real sender and recipient; the experiment verdict that supports a difference stands out from "no clear difference".
+- **The built-in demo is hidden.** The D key, the DEMO button, "try the demo" in the empty lobby and the tray item are gone; `npm run start:demo` still opens it for developers. It will be removed in a later version.
+- **Safety and robustness.** Two expressions that took time growing with the square of the input (a long run of digits in a command, a long line of spaces in a Markdown file) now take linear time. The launcher says that Platypus is already open only when the port is really busy, not when an error message contains the word "port".
+
 ## 2.21.0: comparing sessions
 
 When one Claude Code session goes better than another, Platypus now helps you see where the difference may come from: the prompt, the context, the harness or the loop. It reads only what is on your computer, keeps numbers, names and hashes, never text, and always says that a difference it observes is an association, not a cause.
