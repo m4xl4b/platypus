@@ -129,11 +129,9 @@
       esc(on ? tr('Il filo con Claude Code è collegato: appena parte una sessione la vedi salire qui.')
         : tr('Il filo con Claude Code non è collegato: le sessioni le vedi lo stesso, ma per rispondere ai permessi dai fumetti servono gli hook.')) + '</p>' +
       '<div class="btns">' + (on ? '' : '<button type="button" data-g="hooks">' + esc(tr('COLLEGA GLI HOOK')) + '</button>') +
-      '<button type="button" data-g="demo">' + esc(tr('PROVA LA DEMO')) + '</button>' +
       '<button type="button" data-g="tour">' + esc(tr('GIRO GUIDATO')) + '</button></div>';
     const hb = g.querySelector('[data-g=hooks]');
     if (hb) hb.onclick = openHooks;
-    g.querySelector('[data-g=demo]').onclick = () => toggleDemo();
     g.querySelector('[data-g=tour]').onclick = () => start(true);
   }
 
@@ -189,7 +187,6 @@
       li(kbd('+') + ' ' + kbd('=') + ' ' + kbd('-'), tr('zoom avanti e indietro')) +
       li(kbd('M'), tr('modalità mini, sempre in primo piano ({name})', { name: N.mini })) +
       li(kbd('O'), tr('opzioni: budget, avvisi, personaggi, lingua ({name})', { name: N.opt })) +
-      li(kbd('D'), tr('demo: un palazzo finto per provare')) +
       li(kbd('S') + ' ' + kbd('C') + ' ' + kbd('P'), tr('suoni a 8 bit, effetto monitor CRT, finestra sempre in primo piano')) +
       li(kbd('H') + ' ' + kbd('?'), tr('questo aiuto')) +
       li(kbd('Esc'), tr('chiude quello che è aperto: mappa, Libro, squadre, scheda, opzioni, aiuto, ricerca')) +
@@ -281,7 +278,6 @@
         html: '<ul class="g-btnlist">' +
           row('btn-balloons', 'FUMETTI', 'B', tr('tutti i fumetti, o solo quelli importanti')) +
           row('btn-follow', 'SEGUI', 'F', tr('ti porta da solo sul piano di chi chiede un permesso')) +
-          row('btn-demo', 'DEMO', 'D', tr('un palazzo finto, per provare')) +
           row('btn-sound', 'SFX', 'S', tr('i suoni a 8 bit')) +
           row('btn-crt', 'CRT', 'C', tr('l\'effetto del vecchio monitor')) +
           row('btn-search', 'CERCA', '/', tr('trova un agente, un compito o un progetto su tutti i piani')) +

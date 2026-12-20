@@ -695,7 +695,7 @@ function costsHtml() {
   });
   const sum = d.reduce((t, x) => t + x.total, 0), week = d.slice(-7).reduce((t, x) => t + x.total, 0);
   return `<h2>${tr('COSTI NEL TEMPO')} <span>${tr('ultimi 14 giorni · totale {sum} · ultimi 7 giorni {week}', { sum: money(sum), week: money(week) })}</span></h2>` +
-    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori, o premi D per vedere la demo.')}</p>`) +
+    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori.')}</p>`) +
     `<svg class="costs" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" role="img" aria-label="${esc(tr('Costi degli ultimi 14 giorni'))}">${svg}</svg>` +
     `<div class="legend2">${top.map((p, k) => `<span><i data-bg="${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i data-bg="${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
     `<div class="foot">${esc(snap && snap.demo && !d.some(x => x.total && !snap.demo) ? tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db (in demo: dati finti).') : tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db.'))}</div>`;
@@ -4255,7 +4255,6 @@ window.addEventListener('keydown', e => {
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
   if (over !== null && k !== 'escape' && k !== over) return;
-  if (k === 'd') toggleDemo();
   else if (k === 's') toggleSound();
   else if (k === 'c') toggleCrt();
   else if (k === 'h' || k === '?') toggleHelp();

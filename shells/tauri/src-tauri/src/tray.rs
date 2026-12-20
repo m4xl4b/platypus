@@ -105,7 +105,6 @@ pub fn rebuild(app: &AppHandle) {
         let counts = MenuItem::with_id(app, "counts", label, false, None::<&str>)?;
         let show = MenuItem::with_id(app, "show", text(&m, "show", "Show the office"), true, None::<&str>)?;
         let pin = CheckMenuItem::with_id(app, "pin", text(&m, "pin", "Always on top"), true, crate::office::pin_state(&cfg), None::<&str>)?;
-        let demo = CheckMenuItem::with_id(app, "demo", text(&m, "demo", "Demo mode"), true, m.demo, None::<&str>)?;
         let notify = CheckMenuItem::with_id(app, "notify", text(&m, "notify", "Notifications"), true, cfg.notify, None::<&str>)?;
         let cowork = CheckMenuItem::with_id(app, "cowork", text(&m, "cowork", "Show Cowork sessions"), true, m.cowork, None::<&str>)?;
         let hooks = MenuItem::with_id(
@@ -121,7 +120,7 @@ pub fn rebuild(app: &AppHandle) {
         let login = CheckMenuItem::with_id(app, "login", text(&m, "login", "Start at login"), true, crate::startup::login_enabled(app), None::<&str>)?;
         let quit = MenuItem::with_id(app, "quit", text(&m, "quit", "Quit"), true, None::<&str>)?;
         let (s1, s2, s3) = (PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?, PredefinedMenuItem::separator(app)?);
-        Menu::with_items(app, &[&counts, &s1, &show, &pin, &demo, &notify, &cowork, &s2, &hooks, &report, &browser, &folder, &s3, &login, &quit])
+        Menu::with_items(app, &[&counts, &s1, &show, &pin, &notify, &cowork, &s2, &hooks, &report, &browser, &folder, &s3, &login, &quit])
     };
     match build() {
         Ok(menu) => {
