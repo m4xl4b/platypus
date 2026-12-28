@@ -17,7 +17,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { load: loadTimeline } = require('./timeline');
+const { load: loadTimeline, isQuestion, isMessage, wasSent } = require('./timeline');
 const { canon, sha256, checkSeal, userText, resultText } = require('./ledger');
 const { forEachLine, isRecord } = require('./parcel/reader');
 const { scrub } = require('./store/privacy');
@@ -151,7 +151,7 @@ function whatOf(r) {
   if (r.kind === 'office') return [r.tool, r.office && r.office.answer].filter(Boolean).join(' ');
   return '';
 }
-const EVENT_KEYS = ['id', 't', 'at', 'agent', 'kind', 'tool', 'act', 'target', 'cmd', 'result', 'approvedBy', 'refusedBy', 'via', 'office', 'rule', 'ruleSure', 'ruleNote', 'category', 'denial', 'consequence', 'consequenceWhy', 'undo', 'damage', 'risk', 'source', 'origin', 'mode', 'child', 'agentType', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry', 'feature', 'featureMode', 'note', 'about', 'shutdown', 'mcpWrite', 'sandboxed', 'level', 'riskIds', 'effect'];
+const EVENT_KEYS = ['id', 't', 'at', 'agent', 'kind', 'tool', 'act', 'target', 'cmd', 'result', 'approvedBy', 'refusedBy', 'via', 'office', 'rule', 'ruleSure', 'ruleNote', 'category', 'denial', 'consequence', 'consequenceWhy', 'undo', 'damage', 'risk', 'source', 'origin', 'mode', 'child', 'agentType', 'trigger', 'pre', 'post', 'file', 'version', 'backup', 'total', 'consecutive', 'cc', 'entry', 'feature', 'featureMode', 'outcome', 'note', 'about', 'shutdown', 'mcpWrite', 'sandboxed', 'level', 'riskIds', 'effect'];
 
 // make(sid, { files, store, base, options: { text: { prompts, inputs, tasks, results } }, now, title, demo })
 //   → il report (un oggetto), o null se la sessione non c'è né nel transcript né nel registro
@@ -179,6 +179,7 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
     const e = pickRow(r, EVENT_KEYS);
     e.actor = actorOf(r);
     e.what = whatOf(r);
+    if (r.kind === 'platypus' && !wasSent(r)) e.unsent = true; // in ombra o arrivato tardi: preparato e mai mandato
     if (r.sha) e.textSha256 = r.sha;
     const tx = texts.by.get(r.id);
     if (tx) e.text = tx;
@@ -217,7 +218,7 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
       prompts: counts.prompts, actions: counts.actions, errors: counts.errors, approved: counts.approved, refused: counts.refused,
       fastOffice: counts.fastOffice, standingRules: counts.standingRules, interruptions: counts.interruptions, compactions: counts.compactions,
       consequences: counts.consequences, irreversible: counts.consequences.irreversible || 0, damage: counts.damage, subagents: agents.length,
-      platypus: counts.platypus, tokens: sess && Number.isFinite(sess.tokens) ? sess.tokens : null, cost: sess && Number.isFinite(sess.cost) ? sess.cost : null,
+      platypus: counts.platypus, questions: counts.questions, tokens: sess && Number.isFinite(sess.tokens) ? sess.tokens : null, cost: sess && Number.isFinite(sess.cost) ? sess.cost : null,
     },
     oversight: {
       asked: actions.filter(r => /^human/.test(r.approvedBy || '') || r.refusedBy === 'human' || r.office).map(r => ({ ...brief(r), ...(r.office ? { office: r.office.answer } : {}) })),
@@ -228,7 +229,9 @@ function make(sid, { files = null, store = null, base = '', options = {}, now = 
       denials: lastDenials ? { total: lastDenials.total || 0, consecutive: lastDenials.consecutive || 0 } : null,
       stops: rows.filter(r => r.kind === 'interruption').map(r => pickRow(r, ['id', 't', 'agent', 'shutdown'])),
       turns,
-      platypus: rows.filter(r => r.kind === 'platypus').map(r => pickRow(r, ['id', 't', 'agent', 'feature', 'featureMode', 'event', 'note', 'about', 'outcome'])),
+      // le domande dell'interruzione, per la persona, e a parte i messaggi agli agenti (R22-BOOK-1)
+      questions: rows.filter(isQuestion).map(r => pickRow(r, ['id', 't', 'agent', 'note', 'about'])),
+      platypus: rows.filter(isMessage).map(r => pickRow(r, ['id', 't', 'agent', 'feature', 'featureMode', 'event', 'note', 'about', 'outcome'])),
     },
     consequences: {
       byClass: counts.consequences,
@@ -318,13 +321,14 @@ function sectionsOf(report) {
       [tr('Richieste'), s.prompts], [tr('Azioni'), s.actions], [tr('Errori'), s.errors], [tr('Approvate da'), kv(s.approved)], [tr('Rifiutate da'), kv(s.refused)],
       [tr('Approvazioni dall\'ufficio in meno di 1 s'), s.fastOffice], [tr('Regole permanenti aggiunte'), s.standingRules], [tr('Interruzioni'), s.interruptions],
       [tr('Compattazioni'), s.compactions], [tr('Conseguenze'), kv(s.consequences)], [tr('Irreversibili'), s.irreversible], [tr('Danni visti dopo'), s.damage],
-      [tr('Sottoagenti'), s.subagents], [tr('Messaggi di Platypus agli agenti'), s.platypus], [tr('Token'), s.tokens === null ? '' : s.tokens], [tr('Costo indicativo'), s.cost === null ? '' : '$' + s.cost],
+      [tr('Sottoagenti'), s.subagents], [tr('Messaggi di Platypus agli agenti'), s.platypus], [tr('Domande dell\'interruzione a una persona'), s.questions], [tr('Token'), s.tokens === null ? '' : s.tokens], [tr('Costo indicativo'), s.cost === null ? '' : '$' + s.cost],
     ] },
     { title: tr('Supervisione umana'), tables: [
       { title: tr('Chiesto a una persona'), head: [tr('Quando'), tr('Agente'), tr('Che cosa'), tr('Risposta'), tr('Conseguenza')], rows: list(o.asked) },
       { title: tr('Regole permanenti aggiunte'), head: [tr('Quando'), tr('Agente'), tr('Che cosa'), tr('Risposta'), tr('Conseguenza')], rows: list(o.standingRules) },
       { title: tr('Irreversibili approvate senza chiedere'), head: [tr('Quando'), tr('Agente'), tr('Che cosa'), tr('Risposta'), tr('Conseguenza')], rows: list(o.irreversibleWithoutAsking) },
       { title: tr('Rifiutate dalla macchina'), head: [tr('Quando'), tr('Agente'), tr('Che cosa'), tr('Da chi'), tr('Categoria')], rows: o.refusedByMachine.map(r => [when(r.t), r.agent || '', r.what || '', r.refusedBy || '', r.category || r.denial || '']) },
+      { title: tr('Domande dell\'interruzione a una persona'), head: [tr('Quando'), tr('Agente'), tr('Messaggio'), tr('Di che cosa')], rows: o.questions.map(r => [when(r.t), r.agent || '', r.note || '', r.about || '']) },
       { title: tr('Messaggi di Platypus agli agenti'), head: [tr('Quando'), tr('Agente'), tr('Funzione'), tr('Messaggio'), tr('Di che cosa')], rows: o.platypus.map(r => [when(r.t), r.agent || '', r.feature || '', r.note || '', r.about || '']) },
     ], pairs: [[tr('Approvate senza chiedere'), kv(o.withoutAsking.byReason)], [tr('Chi ha cominciato i turni'), kv(o.turns)], [tr('Interruzioni'), o.stops.length], [tr('Rifiuti contati da Claude Code'), o.denials ? `${o.denials.total} (${o.denials.consecutive})` : '']] },
     { title: tr('Conseguenze'), pairs: [[tr('Per classe'), kv(q.byClass)], [tr('File modificati'), q.files.join(', ')]], tables: [
@@ -340,7 +344,7 @@ function sectionsOf(report) {
   ];
 }
 
-const timelineRows = report => report.timeline.map(e => [when(e.t), e.actor || '', e.kind || '', e.what || '', answerOf(e), e.result || '', e.consequence ? e.consequence + (e.consequenceWhy ? ' (' + e.consequenceWhy + ')' : '') : '', (e.hash || '').slice(0, 12)]);
+const timelineRows = report => report.timeline.map(e => [when(e.t), e.actor || '', e.kind || '', (e.what || '') + (e.unsent ? ' (' + tr('non mandato') + ')' : ''), answerOf(e), e.result || '', e.consequence ? e.consequence + (e.consequenceWhy ? ' (' + e.consequenceWhy + ')' : '') : '', (e.hash || '').slice(0, 12)]);
 const timelineHead = () => [tr('Quando'), tr('Chi'), tr('Evento'), tr('Che cosa'), tr('Approvazione'), tr('Risultato'), tr('Conseguenza'), 'hash'];
 
 function toHtml(report) {

@@ -399,7 +399,7 @@ function renderArchive() {
       const hs = x.id && !x.live && harnessSign[x.id] && window.openCompare ? `<button type="button" class="hsign" data-do="hsign" data-prev="${esc(harnessSign[x.id])}" aria-label="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}" title="${esc(tr('Harness cambiato rispetto alla sessione precedente del progetto: confronta'))}">${tr('HARNESS CAMBIATO')}</button>` : '';
       return `<tr data-key="${esc(x.key)}" data-sid="${esc(x.id || '')}"><td class="when">${esc(new Date(x.start).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}${hs}</td>` +
         `<td class="num">${dur(x.end - x.start)}</td>` +
-        `<td class="proj">${esc(name)}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
+        `<td class="proj">${esc(name)}${x.demo ? ' [DEMO]' : ''}${x.live ? ' <b class="live">' + tr('IN CORSO') + '</b>' : ''}<small>${esc(kind === 'cowork' ? x.project : x.title)}</small></td>` +
         `<td class="c-kind"><span class="kind ${kindCls(kind)}">${KIND_LABEL[kind]}</span></td><td class="num">${p2(x.subagents)}${x.workflows ? ` <b class="wfn" title="${esc(trn('{n} workflow: i suoi agenti sono contati qui; nel replay si vedono con SQUADRE (W)', '{n} workflow: i loro agenti sono contati qui; nel replay si vedono con SQUADRE (W)', x.workflows))}">${esc(tr('{n} WF', { n: x.workflows }))}</b>` : ''}</td>` +
         // una sessione della demo del confronto (2.21, K10) non ha transcript: niente replay, cartella, report
         // i bottoni in un div: la cella resta una cella di tabella e prende l'altezza della riga (con il segno sotto la
@@ -695,7 +695,7 @@ function costsHtml() {
   });
   const sum = d.reduce((t, x) => t + x.total, 0), week = d.slice(-7).reduce((t, x) => t + x.total, 0);
   return `<h2>${tr('COSTI NEL TEMPO')} <span>${tr('ultimi 14 giorni · totale {sum} · ultimi 7 giorni {week}', { sum: money(sum), week: money(week) })}</span></h2>` +
-    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori, o premi D per vedere la demo.')}</p>`) +
+    (sum ? '' : `<p class="none">${tr('Ancora nessun costo da mostrare: il grafico si riempie da solo mentre l\'ufficio segue le sessioni. Lascialo aperto mentre lavori.')}</p>`) +
     `<svg class="costs" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none" role="img" aria-label="${esc(tr('Costi degli ultimi 14 giorni'))}">${svg}</svg>` +
     `<div class="legend2">${top.map((p, k) => `<span><i data-bg="${pal[k]}"></i>${esc(p)} · ${money(projTot[p])}</span>`).join('')}${Object.keys(projTot).length > top.length ? `<span><i data-bg="${pal[6]}"></i>${tr('altri')}</span>` : ''}</div>` +
     `<div class="foot">${esc(snap && snap.demo && !d.some(x => x.total && !snap.demo) ? tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db (in demo: dati finti).') : tr('Le statistiche si accumulano mentre l\'ufficio è aperto e restano salvate nello storico, .platypus/platypus.db.'))}</div>`;
@@ -3031,9 +3031,10 @@ function permRiskOf(ap) {
 function permRiskHtml(p) {
   if (!p) return '';
   const parts = [tr('{level} (probabile): {why}.', { level: p.name, why: p.reasons.join(tr('; ')) })];
-  if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
+  // prima come tornare indietro, poi che cosa manca: se il testo è lungo si taglia il meno importante (R22-PERM-3)
   parts.push(p.undo ? tr('Per tornare indietro: {how}.', { how: p.undo }) : tr('Non si torna indietro.'));
-  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo tre righe: il testo intero al passaggio del mouse
+  if (p.advice && p.advice.length) parts.push(tr('Manca: {what}.', { what: p.advice.join(tr(', ')) }));
+  return '<span class="risk lv' + p.level + '" title="' + esc(parts.join(' ')) + '">' + esc(parts.join(' ')) + '</span>'; // nel fumetto al massimo cinque righe: il testo intero al passaggio del mouse
 }
 function askButtons(ap) {
   // SEMPRE (UI-FLOW-4): il motore rimanda a Claude Code la regola che Claude Code stesso propone per questa richiesta
@@ -3453,12 +3454,14 @@ async function showLetter(sid, items, i = 0) {
   focusId = null;
   const box = $('#info');
   const local = (mail.ledger.get(sid) || new Map()).get(it.id) || null;
+  const back = it.dir === 'back'; // al ritorno scrive il sottoagente: mittente e destinatario si scambiano
   const paint = (l, full, note) => {
+    const main = l && mailName(sid, l.from, l.fromName), sub = l && mailName(sid, l.to, l.toName);
     const dd = (k, v) => '<dt>' + esc(k) + '</dt><dd>' + v + '</dd>';
     const r = l ? mailRatio(l) : 0;
-    box.innerHTML = panelHead('<h3>' + esc(it.dir === 'back' ? tr('LETTERA DI RITORNO') : tr('LETTERA')) + '</h3>') +
+    box.innerHTML = panelHead('<h3>' + esc(back ? tr('LETTERA DI RITORNO') : tr('LETTERA')) + '</h3>') +
       (!l ? '<p class="dim">' + esc(tr('Questa lettera non è più nel registro.')) + '</p>' : '<dl>' +
-        dd(tr('Mittente'), esc(mailName(sid, l.from, l.fromName))) + dd(tr('Destinatario'), esc(mailName(sid, l.to, l.toName))) +
+        dd(tr('Mittente'), esc(back ? sub : main)) + dd(tr('Destinatario'), esc(back ? main : sub)) +
         (l.type ? dd(tr('Tipo'), esc(l.type)) : '') + (l.description ? dd(tr('Compito'), esc(l.description)) : '') +
         dd(tr('Partita'), mailNum(l.t0) ? esc(clockText(l.t0)) : '—') + dd(tr('Tornata'), mailNum(l.t1) ? esc(clockText(l.t1)) : esc(tr('non ancora'))) +
         dd(tr('Lettera'), tokHow(l.out)) + dd(tr('Letti dal sottoagente'), l.local ? '— <span class="dim">' + esc(tr('il motore non lo dice (la somma dei token di tutte le chiamate non vale: conta tutto di nuovo a ogni chiamata)')) + '</span>' : tokHow({ tokens: l.consumed, how: 'estimated' })) +
@@ -4252,7 +4255,6 @@ window.addEventListener('keydown', e => {
   // (il fuoco entra nella mappa proprio sul suo menu degli agenti: senza questo Esc e G non la chiudevano più)
   if (e.target.closest && e.target.closest('select') && k !== 'escape' && !(over && k === over)) return;
   if (over !== null && k !== 'escape' && k !== over) return;
-  if (k === 'd') toggleDemo();
   else if (k === 's') toggleSound();
   else if (k === 'c') toggleCrt();
   else if (k === 'h' || k === '?') toggleHelp();

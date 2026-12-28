@@ -412,7 +412,7 @@ process.on('exit', code => {
   ok(hd.ok && hd.hints.length >= 1, `il Nonno ha qualcosa da dire sul piano 1: «${hd.hints && hd.hints[0] ? hd.hints[0].text : '-'}»`);
   // C3 · feedback agli agenti nella demo: una scena per funzione sul piano 1 (e le lezioni a inizio sessione sul piano 2),
   // passando dalla stessa funzione dell'hook vero; un registro tutto della demo, in memoria
-  const p2 = st.sessions.find(s => /mes-clone/.test(s.cwd));
+  const p2 = st.sessions.find(s => /officina-web/.test(s.cwd));
   let dfb = [];
   for (let k = 0; k < 40; k++) { dfb = p1 ? (JSON.parse((await get(port, '/api/feedback/log?sid=' + p1.id)).body).entries || []) : []; if (dfb.length >= 6) break; await sleep(100); }
   const dByF = f => dfb.filter(e => e.feature === f);
@@ -626,9 +626,15 @@ process.on('exit', code => {
     ok(badMode.status === 400 && badRule.status === 400 && foreignG === 403 && stillOn === 'on', `guardia: un modo o una regola che non esistono → ${badMode.status}, ${badRule.status}; da un'altra origine → ${foreignG}, e resta ${stillOn}`);
     await post({ action: 'unaccept', rule: 'git-push-main' });
     await post({ action: 'unaccept', rule: 'git-push-force-shared' });
+    // una risposta calcolata tardi non parte: nel registro la domanda è «late», e il report non la conta (R22-BOOK-4)
+    const G = require('../src/core/guard'), decide = G.decide;
+    G.decide = o => { const r = decide(o), t0 = Date.now(); while (Date.now() - t0 < 350); return r; };
+    let gLate; try { gLate = await get(port, '/platypus-hook/feedback', 'POST', pre('git push --force origin main')); } finally { G.decide = decide; }
+    const lateRow = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard')[0] || {};
+    ok(gLate.status === 204 && lateRow.outcome === 'late' && lateRow.toolUseId === 'g-' + gn, `guardia: in ritardo non chiede (${gLate.status}) e nel registro resta «${lateRow.outcome}»`);
     const gOff = JSON.parse((await post({ action: 'guard', mode: 'off' })).body);
     const g4 = await get(port, '/platypus-hook/feedback', 'POST', pre('git push --force origin main'));
-    const logG = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard');
+    const logG = core.feedbackLog.recent(tmp).filter(e => e.feature === 'guard' && e.outcome !== 'late');
     ok(gOff.guard === 'off' && g4.status === 204 && logG.length === 1 && logG[0].mode === 'on' && logG[0].event === 'PreToolUse', `guardia: rispenta → ${g4.status}; nel registro una domanda sola (${logG.length})`);
   }
   fbOnly('PostToolUseFailure');
@@ -637,10 +643,11 @@ process.on('exit', code => {
   fbOnly('PostToolUse');
   ok(fb2.status === 204, 'feedback, una regola che lancia: 204, mai un errore → ' + fb2.status);
   fbOnly('PostToolUse', { feature: 'elder', run: () => { const t = Date.now(); while (Date.now() - t < 350); return fbSay(); } }); // più lenta del tempo massimo
+  const lateBefore = core.feedbackStats.late;
   const fb3 = await get(port, '/platypus-hook/feedback', 'POST', fbIn('PostToolUse', { session_id: 'fb-slow' }));
   fbOnly('PostToolUse');
   fbLog = core.feedbackLog.recent(tmp);
-  ok(fb3.status === 204 && core.feedbackStats.late === 1 && fbLog.some(e => e.sid === 'fb-slow' && e.outcome === 'late'), `feedback oltre i 300 ms: la risposta in ritardo non si manda, e il registro lo dice → ${fb3.status} (in ritardo: ${core.feedbackStats.late})`);
+  ok(fb3.status === 204 && core.feedbackStats.late === lateBefore + 1 && fbLog.some(e => e.sid === 'fb-slow' && e.outcome === 'late'), `feedback oltre i 300 ms: la risposta in ritardo non si manda, e il registro lo dice → ${fb3.status} (in ritardo: ${core.feedbackStats.late})`);
   core.state.setSettings({ fbElder: 'off' });
   for (const [ev, l] of Object.entries(fbKeep)) fbOnly(ev, ...l);
   // B1 · le lezioni del progetto a inizio sessione, con la regola vera e il libro imparato poco sopra
@@ -995,7 +1002,7 @@ process.on('exit', code => {
     await get(port, '/api/settings', 'POST', JSON.stringify({ fbLoop: 'off', fbClaims: 'off' }));
     const rt = JSON.parse((await get(port, '/api/store', 'POST', JSON.stringify({ action: 'retention' }))).body);
     const names = core.history.store.collection('projects').find({}).map(p => p.name);
-    ok(!names.some(n => /portale-clienti|mes-clone|isms-docs/.test(n)) && !names.includes(''), `storico: nessuna cartella della demo e nessun progetto senza nome tra i progetti (${names.join(', ')})`);
+    ok(!names.some(n => /portale-clienti|officina-web|isms-docs/.test(n)) && !names.includes(''), `storico: nessuna cartella della demo e nessun progetto senza nome tra i progetti (${names.join(', ')})`);
     ok(rt.ok && rt.result && rt.result.limitBytes === 200 * 1048576, 'storico: la conservazione si può applicare subito');
   }
   core.stop();

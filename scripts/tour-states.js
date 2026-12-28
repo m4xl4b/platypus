@@ -25,7 +25,7 @@ window.__T = {
 };
 true`;
 
-const PROJ = { portale: '/portale-clienti/', mes: '/mes-clone/', isms: '/isms-docs/' };
+const PROJ = { portale: '/portale-clienti/', mes: '/officina-web/', isms: '/isms-docs/' };
 const GO = re => `__T.go(__T.S(${re}).id)`;
 // un permesso finto (hook asincrono) per un sottoagente di isms-docs che la demo lascia fermo; il motore calcola il rischio
 const CMD = { 0: 'npm test', 1: 'npm install lodash', 2: 'git reset --hard', 3: 'git push origin main' };
@@ -77,10 +77,21 @@ const STATES = [
   { name: 'lobby-bottega', group: 'lobby', what: 'lobby board, BOOKS tab', js: "(() => { document.querySelector('#board .tabs button[data-tab=bottega]').click(); return true; })()", settle: 2000,
     close: "(() => { document.querySelector('#board .tabs button[data-tab=sessions]').click(); return true; })()" },
 
+  // ---- confronto e schemi della demo (2.21): due sessioni dello stesso tipo di lavoro, poi gli schemi di quel tipo
+  { name: 'compare', group: 'compare', what: 'COMPARE: two sessions of the same kind of task', js: `(async () => { __T.clean(); await __T.go(null); const l = await (await apiFetch('/api/archive')).json();
+    const f = re => (l.find(x => /portale-clienti/.test(x.cwd || x.project || '') && re.test(x.title || '')) || {}).id; openCompare(f(/Logout da tutti|Log out of every/i), f(/Ricordami|Remember me/i)); return true; })()`,
+    until: "compareOpen() && /PROMPT/.test(document.querySelector('#compare').textContent)", settle: 1500, close: 'closeCompare()' },
+  { name: 'patterns', group: 'compare', what: 'PATTERNS of one kind of task', js: `(async () => { __T.clean(); await __T.go(null); const k = await (await apiFetch('/api/kinds')).json(); const l = (k.kinds || k.list || k);
+    const x = l.find(y => /Login/.test((k.names || {})[y.id] || '')) || l[0]; openPatterns({ kind: x.id || x._id, name: (k.names || {})[x.id] }); return true; })()`,
+    until: "patternsOpen() && document.querySelector('#patterns').textContent.length > 600", settle: 1500, close: 'closePatterns()' },
+
+  { name: 'kinds', group: 'compare', what: 'KINDS OF WORK (demo data)', js: "(async () => { __T.clean(); await __T.go('archive'); openKinds(); return true; })()", until: "/DEMO/.test(document.querySelector('#kinds h3').textContent)", settle: 1500, close: 'closeKinds()' },
+  { name: 'experiments', group: 'compare', what: 'EXPERIMENTS (demo data)', js: "(async () => { __T.clean(); await __T.go('archive'); openExperiments(); return true; })()", until: "/DEMO/.test(document.querySelector('#experiments h3').textContent)", settle: 1500, close: 'closeExperiments()' },
+
   // ---- piani
   { name: 'floor-busy', group: 'office', what: 'portale-clienti: the team lead with subagents', js: `(async () => { __T.clean(); await ${GO(PROJ.portale)}; return true; })()`, until: 'chars.size > 5', settle: 2500 },
-  { name: 'floor-crowded', group: 'office', what: 'mes-clone: 26 agents on one floor', js: `(async () => { __T.clean(); await ${GO(PROJ.mes)}; return true; })()`, until: 'chars.size > 10', settle: 2500 },
-  { name: 'floor-crowded-bottom', group: 'office', what: 'mes-clone scrolled to the bottom', js: '(() => { stage.scrollTop = stage.scrollHeight; return true; })()', afterResize: '(() => { stage.scrollTop = stage.scrollHeight; return true; })()', settle: 800 },
+  { name: 'floor-crowded', group: 'office', what: 'officina-web: 26 agents on one floor', js: `(async () => { __T.clean(); await ${GO(PROJ.mes)}; return true; })()`, until: 'chars.size > 10', settle: 2500 },
+  { name: 'floor-crowded-bottom', group: 'office', what: 'officina-web scrolled to the bottom', js: '(() => { stage.scrollTop = stage.scrollHeight; return true; })()', afterResize: '(() => { stage.scrollTop = stage.scrollHeight; return true; })()', settle: 800 },
   { name: 'floor-cowork', group: 'office', what: 'the Cowork floor', js: "(async () => { __T.clean(); const s = sessions().find(x => x.wing === 'cowork'); await __T.go(s.id); return true; })()", settle: 2500 },
   { name: 'info-agent', group: 'office', what: 'the agent info panel (team lead of portale-clienti)', js: `(async () => { __T.clean(); const s = __T.S(${PROJ.portale}); await __T.go(s.id); showInfo(s.id, 'main'); return true; })()`, until: "!document.querySelector('#info').hidden", settle: 1200, close: 'hideInfo()' },
   { name: 'teams', group: 'office', what: 'the TEAMS panel (portale-clienti)', js: `(async () => { __T.clean(); const s = __T.S(${PROJ.portale}); openTeams(s.id); return true; })()`, settle: 1800, close: 'closeTeams()' },
@@ -120,7 +131,7 @@ const STATES = [
   { name: 'relax', group: 'panels', what: 'the relax room', js: "(async () => { __T.clean(); await __T.go('relax'); return true; })()", settle: 2500 },
   { name: 'archive', group: 'panels', what: 'the archive (basement), one fixture session', js: "(async () => { __T.clean(); await __T.go('archive'); return true; })()", until: "document.querySelector('#archive table, #archive .none')", settle: 1500 },
   { name: 'replay', group: 'panels', what: 'the replay of the archived fixture session',
-    js: "(async () => { const k = (archiveData || []).find(x => !x.live); if (!k) return false; const r = await (await __T.P('/api/replay', { action: 'start', key: k.key, speed: 30 })).json(); if (r.ok) await __T.go('replay'); return !!r.ok; })()",
+    js: "(async () => { const k = (archiveData || []).find(x => !x.live && !x.demo); if (!k) return false; const r = await (await __T.P('/api/replay', { action: 'start', key: k.key, speed: 30 })).json(); if (r.ok) await __T.go('replay'); return !!r.ok; })()",
     until: "!document.querySelector('#vcr').hidden && typeof replayFrame !== 'undefined' && replayFrame", timeout: 20000, settle: 4000,
     close: "(async () => { await __T.P('/api/replay', { action: 'stop' }); await new Promise(r => setTimeout(r, 800)); await __T.go(null); return true; })()" },
   { name: 'widget', group: 'panels', what: 'mini mode (widget strip)', js: '(() => { __T.clean(); toggleWidget(true); return true; })()', until: "document.body.classList.contains('widget')",

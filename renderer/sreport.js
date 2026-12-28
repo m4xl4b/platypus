@@ -191,6 +191,7 @@
       [tr('Regole per sempre'), String(s.standingRules || 0)],
       [tr('Risposte dall\'ufficio in meno di un secondo'), String(s.fastOffice || 0)],
       [tr('Messaggi di Platypus agli agenti'), String(s.platypus || 0)],
+      [tr('Domande dell\'interruzione a te'), String(s.questions || 0)],
     ]));
     body.append(sec(tr('CHE COSA NON SA')));
     body.append(h('ul', { class: 'lim' }, (r.limits || []).map(x => h('li', { text: x }))));
@@ -216,6 +217,10 @@
     else body.append(h('ul', { class: 'evs' }, o.stops.map(e => h('li', null, h('button', { type: 'button', class: 'go', onclick: () => goEvent(e.id) }, time(e.t)), ' ', h('span', { class: 'ag', text: agentLabel(e.agent) }), ' ', e.shutdown ? tr('fermata da Claude Code (chiusura)') : tr('fermata da te')))));
     const t = o.turns || {};
     body.append(sec(tr('CHI HA COMINCIATO I TURNI')), h('p', { text: tr('Tu: {h} · il capo squadra: {l}', { h: t.human || 0, l: t.lead || 0 }) }));
+    body.append(sec(tr('DOMANDE DELL\'INTERRUZIONE'), (o.questions || []).length), h('p', { class: 'dim', text: tr('Le volte in cui Platypus ha fatto chiedere conferma a te, prima di un\'azione irreversibile.') }));
+    if (!(o.questions || []).length) body.append(none(tr('Nessuna.')));
+    else body.append(h('ul', { class: 'evs' }, o.questions.map(e => h('li', null,
+      h('button', { type: 'button', class: 'go', onclick: () => goEvent(e.about || e.id) }, time(e.t)), ' ', h('span', { class: 'ag', text: agentLabel(e.agent) }), e.note ? h('div', { class: 'note', text: e.note }) : null))));
     body.append(sec(tr('MESSAGGI DI PLATYPUS'), (o.platypus || []).length));
     if (!(o.platypus || []).length) body.append(none(tr('Platypus non ha scritto agli agenti in questa sessione.')));
     else body.append(h('ul', { class: 'evs' }, o.platypus.map(e => h('li', null,
@@ -278,7 +283,7 @@
         h('td', { class: 't', text: time(e.t) }),
         h('td', { class: 'ag', text: agentLabel(e.agent) }),
         h('td', { class: 'k', text: K[e.kind] || e.kind }),
-        h('td', { class: 'w' }, e.kind === 'interruption' ? h('span', { text: e.shutdown ? tr('fermata da Claude Code (chiusura)') : tr('fermata da te') }) : e.kind === 'prompt' ? h('span', { class: 'dim', text: tr('da {who}', { who: actorLabel(e.actor) }) + (e.textSha256 ? ' · sha256 ' + e.textSha256.slice(0, 12) + '…' : '') }) : h('code', { text: e.what || '' }),
+        h('td', { class: 'w' }, e.kind === 'interruption' ? h('span', { text: e.shutdown ? tr('fermata da Claude Code (chiusura)') : tr('fermata da te') }) : e.kind === 'prompt' ? h('span', { class: 'dim', text: tr('da {who}', { who: actorLabel(e.actor) }) + (e.textSha256 ? ' · sha256 ' + e.textSha256.slice(0, 12) + '…' : '') }) : h('code', { text: e.what || '' }), e.unsent ? h('small', { class: 'dim', text: ' (' + tr('non mandato') + ')' }) : null,
           e.damage ? h('b', { class: 'bad', title: tr('Un\'azione che Platypus conosce come pericolosa'), text: ' ⚠' }) : null,
           e.note ? h('div', { class: 'note', text: e.note }) : null),
         h('td', null, whoBadge(e)),

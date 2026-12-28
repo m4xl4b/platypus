@@ -1,6 +1,6 @@
 'use strict';
 // La DEMO del confronto (2.21, K10 di docs/plans/2.21-session-comparison.md): tre mesi di sessioni finte in due progetti
-// della demo (portale-clienti e mes-clone, gli stessi di demo-history.js), con le loro impronte, due tipi di lavoro e due
+// della demo (portale-clienti e officina-web, gli stessi di demo-history.js), con le loro impronte, due tipi di lavoro e due
 // esperimenti, perché CONFRONTA, SCHEMI, ESPERIMENTI, la carta d'identità, il segno HARNESS CAMBIATO nell'archivio, la
 // scheda ESPERIMENTI del Libro e le righe del report giornaliero abbiano qualcosa da mostrare senza Claude Code.
 //
@@ -21,11 +21,11 @@
 //     le altre righe sono rumore, e la correzione per i molti confronti le lascia come "potrebbe essere il caso" o
 //     "nessuna differenza chiara";
 //   - nel tempo: portale-clienti aggiunge il server MCP jira (8 settimane fa) e passa da opus a sonnet per il capo
-//     (4 settimane fa), mes-clone aggiunge un hook Stop (6 settimane fa): righe "prima e dopo", e il segno HARNESS
+//     (4 settimane fa), officina-web aggiunge un hook Stop (6 settimane fa): righe "prima e dopo", e il segno HARNESS
 //     CAMBIATO sulla prima sessione dopo ogni cambio; più due sessioni isolate (un modo dei permessi, un effort) che
 //     accendono il segno due volte ciascuna. Il CLAUDE.md di portale-clienti cambia una volta (+38 righe);
 //   - due tipi di lavoro: «Login e sessioni» (un'etichetta messa dalla persona, portale-clienti) e "stessa prima richiesta" in
-//     mes-clone (virtuale, senza nome);
+//     officina-web (virtuale, senza nome);
 //   - l'esperimento 1, PULITO: «CLAUDE.md con i comandi di test», controllo A e variante B che cambia il contesto (il
 //     CLAUDE.md), 10 corse previste per variante dichiarate e raggiunte, messe con il marcatore, alternate; l'esito
 //     principale (chiusa con prove) 3 su 10 contro 9 su 10: l'esperimento sostiene una differenza;
@@ -53,7 +53,7 @@ const SEED = 20261214;
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY, WEEKS = 13;
 const PROJECTS = {
   a: { cwd: 'C:/Progetti/portale-clienti', name: 'portale-clienti' },
-  b: { cwd: 'D:/dev/mes-clone', name: 'mes-clone' },
+  b: { cwd: 'C:/Progetti/officina-web', name: 'officina-web' },
 };
 const PLANNED = 10;
 const SID_PREFIX = 'demo-cmp-';
@@ -232,7 +232,7 @@ function plan(now) {
   };
   const freePrompt = (tag, lang) => ({ typed: int(2, 9), chars: int(300, 2400), headings: int(0, 3), lists: int(0, 8), fences: int(0, 2), refs: int(0, 4), criteria: chance(0.55) ? int(1, 4) : 0,
     lang: lang || (chance(0.8) ? 'it' : 'en'), corrections: int(0, 2), asked: chance(0.3) ? 1 : 0, interruptions: chance(0.15) ? 1 : 0, task: tag });
-  // la prima richiesta ripetuta di mes-clone (lo stesso testo: le stesse parti P2–P5, lo stesso P9)
+  // la prima richiesta ripetuta di officina-web (lo stesso testo: le stesse parti P2–P5, lo stesso P9)
   const specPrompt = () => ({ typed: int(2, 7), chars: 1180, headings: 2, lists: 6, fences: 0, refs: 3, criteria: 2, lang: 'it', corrections: int(0, 2), asked: chance(0.3) ? 1 : 0, interruptions: chance(0.15) ? 1 : 0, task: 'mes-spec-review' });
   let n = 0;
   const sid = code => SID_PREFIX + code + '-' + String(++n).padStart(4, '0');
@@ -250,7 +250,7 @@ function plan(now) {
       const s = session('a', t, freePrompt(chance(0.85) ? 'a-' + n : null), h, { claudeLines: lines, claudeVersion: lines === 120 ? 1 : 2 });
       out.push({ sid: sid('pc'), project: 'a', t, end: t + Math.round(s.outcomes.activeMin * 1.6 * 60000), title: pick(login ? TITLES.login() : TITLES.a()), kind: login ? 'label' : null, s });
     }
-    // mes-clone: 3–5 a settimana, sei su dieci con la stessa prima richiesta (un tipo automatico, senza nome)
+    // officina-web: 3–5 a settimana, sei su dieci con la stessa prima richiesta (un tipo automatico, senza nome)
     for (let k = int(3, 5); k > 0; k--) {
       const t = now - w * WEEK - int(2, 6 * 24) * HOUR;
       if (t > now - HOUR || t < t0) continue;
@@ -275,7 +275,7 @@ function plan(now) {
     s.outcomes.verified = yes1[v][k] ? 'yes' : 'no';
     out.push({ sid: sid('pc'), project: 'a', t, end: t + Math.round(s.outcomes.activeMin * 1.6 * 60000), title: TITLES.exp1(), kind: null, exp: 1, variant: v, s });
   });
-  // l'esperimento 2 (mes-clone, ultimi 20 giorni): la variante "criteri" cambia la prima richiesta (criteri di
+  // l'esperimento 2 (officina-web, ultimi 20 giorni): la variante "criteri" cambia la prima richiesta (criteri di
   // accettazione), ma le sue corse hanno anche sonnet per il capo invece di opus: non pulito
   const order2 = [];
   for (let i = 0; i < PLANNED; i++) order2.push(...(i % 2 ? ['criteri', 'base'] : ['base', 'criteri']));

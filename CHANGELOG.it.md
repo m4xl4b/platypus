@@ -4,6 +4,16 @@ Le versioni di Platypus (fino alla 2.7 si chiamava Agent Office), dalla più rec
 
 *English version: [CHANGELOG.md](CHANGELOG.md).*
 
+## 2.21.1: chi ha deciso, detto meglio
+
+Una versione di rinforzo prima della presentazione del 22 dicembre. Nessuna funzione nuova.
+
+- **Chi ha deciso, nel report di sessione.** Una risposta data dal fumetto dell'ufficio ora conta come una tua decisione, non di un hook; si abbina all'azione solo se l'impronta dell'input è la stessa, così l'approvazione di un altro hook non diventa mai tua. Anche un No o un annullamento nel terminale contano come tuoi, e quando Claude Code scrive due fonti è il tipo di rifiuto a dire chi ha rifiutato. «Sempre» scelto solo per la sessione non è più elencato come una regola che resta.
+- **I messaggi mai mandati.** I messaggi in ombra e quelli scartati perché in ritardo non si contano più come mandati, e la cronologia (finestra, HTML e Markdown) dice che non sono mai partiti. La domanda dell'interruzione è per te, quindi non si conta più tra i messaggi agli agenti; una domanda arrivata tardi non si conta come fatta.
+- **Nell'ufficio.** Il fumetto rosso dice prima come si torna indietro e poi cosa manca; il messaggio in ombra si legge (era rosso scuro su rosso); la lettera che torna indietro dice il suo vero mittente e destinatario; il verdetto di un esperimento che sostiene una differenza si distingue da «nessuna differenza chiara».
+- **La demo integrata è nascosta.** Il tasto D, il pulsante DEMO, «prova la demo» nell'atrio vuoto e la voce nel menu della tray non ci sono più; `npm run start:demo` la apre ancora per chi sviluppa. Sarà tolta in una versione successiva.
+- **Sicurezza e solidità.** Due espressioni il cui tempo cresceva con il quadrato dell'input (una lunga fila di cifre in un comando, una lunga riga di spazi in un file Markdown) ora hanno tempo lineare. Il launcher dice che Platypus è già aperto solo se la porta è davvero occupata, non quando un messaggio d'errore contiene la parola «port».
+
 ## 2.21.0: confrontare le sessioni
 
 Quando una sessione di Claude Code va meglio di un'altra, ora Platypus aiuta a vedere da dove può venire la differenza: il prompt, il contesto, l'harness o il loop. Legge solo quello che c'è sul tuo computer, tiene numeri, nomi e hash, mai testo, e dice sempre che una differenza osservata è un'associazione, non una causa.

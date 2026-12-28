@@ -3,9 +3,9 @@
 // uno store in memoria tutto suo. La demo non scrive mai nello storico vero; questo serve solo a far vedere qualcosa
 // nella scheda STORIA del Libro, nell'esperimento della scheda FEEDBACK, nella ricerca e nel report.
 //   portale-clienti  migliora: i giri in tondo e le sorprese calano, le lezioni del Libro arrivano agli agenti
-//   mes-clone        peggiora: più giri in tondo, più fasi bloccate, più affermazioni senza prove
+//   officina-web     peggiora: più giri in tondo, più fasi bloccate, più affermazioni senza prove
 //   isms-docs        stabile
-// Dalla 2.14 anche la paura: azioni rischiose, paure mancate (in calo su portale-clienti, in aumento su mes-clone) e
+// Dalla 2.14 anche la paura: azioni rischiose, paure mancate (in calo su portale-clienti, in aumento su officina-web) e
 // cicatrici, più il messaggio "fear" in esperimento (con il messaggio l'agente aggiunge prudenza più spesso).
 // Dalla 2.19 i numeri del pacco per sessione (quote, affitto, compattazioni per ora), senza documenti `parcels`.
 // e il "giro in tondo" è in esperimento, con un effetto visibile (probabilmente utile più spesso con i messaggi).
@@ -25,7 +25,7 @@ const RISKS = [
 const NAMES = ['CLAUDE', 'EXPLORE', 'ARCHITECT', 'TEST-RUNNER', 'PULIZIA'];
 const PROJECTS = [
   { cwd: 'C:/Progetti/portale-clienti', name: 'portale-clienti', shape: 'better' },
-  { cwd: 'D:/dev/mes-clone', name: 'mes-clone', shape: 'worse' },
+  { cwd: 'C:/Progetti/officina-web', name: 'officina-web', shape: 'worse' },
   { cwd: 'C:/Progetti/isms-docs', name: 'isms-docs', shape: 'steady' },
 ];
 
@@ -113,7 +113,7 @@ function seedDemoHistory(store, now = Date.now()) {
           }
           // qualche passo, per la ricerca
           if (w < 6) {
-            const targets = p.name === 'portale-clienti' ? ['src/auth/login.ts', 'src/auth/session.ts', 'src/api/orders.ts', 'tests/e2e/login.spec.ts'] : p.name === 'mes-clone' ? ['specs/ordini.md', 'src/plc/scheduler.py', 'src/plc/alarms.py'] : ['policy/accessi.md', 'policy/backup.md'];
+            const targets = p.name === 'portale-clienti' ? ['src/auth/login.ts', 'src/auth/session.ts', 'src/api/orders.ts', 'tests/e2e/login.spec.ts'] : p.name === 'officina-web' ? ['specs/ordini.md', 'src/plc/scheduler.py', 'src/plc/alarms.py'] : ['policy/accessi.md', 'policy/backup.md'];
             for (let i = 0; i < 6; i++) {
               const verify = r() < 0.4, fail = verify && r() < 0.5;
               steps.put({ _id: `${sid}:s${i}`, project: key, t: t + i * 120000, session: sid, agent: 'main', action: verify ? 'verify' : pick(['read', 'edit', 'read']), tool: verify ? 'Bash' : pick(['Read', 'Edit']),

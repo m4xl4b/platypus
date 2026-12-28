@@ -14,7 +14,7 @@
 //     risultato vuol dire che è partita (chi l'ha permesso: unknown);
 //   - via: 'office' quando la risposta è passata dall'ufficio (stessa impronta dell'input: misurato), con il tempo di
 //     risposta; una richiesta tenuta dall'ufficio e risolta nel terminale è 'elsewhere' (derivato: stesso strumento,
-//     nello stesso momento);
+//     nello stesso momento). Claude Code la scrive come "hook": con una risposta dell'ufficio che dice lo stesso e la stessa impronta, human;
 //   - la regola: quella delle regole in vigore che copre l'azione (derivato; "probable" se più d'una, o se le regole sono
 //     state viste solo dopo).
 // La conseguenza (consequence, stimata): una delle cinque classi di risk.js (consequenceOf), dal rischio che il registro
@@ -36,6 +36,9 @@ function approvalOf(d) {
     let who;
     if (d.by === 'user_temporary') who = d.decision === 'reject' ? 'human' : d.scope === 'session' ? 'human-session' : 'human-once';
     else if (d.by === 'user_permanent') who = d.decision === 'reject' ? 'human' : 'human-always';
+    // un No nel terminale, o la domanda chiusa (Esc), come li scrive Claude Code (R22-PERM-2)
+    // senza terminale (-p) anche una regola può scriverlo: decide il tipo di rifiuto, se c'è
+    else if ((d.by === 'user_reject' || d.by === 'user_abort') && d.decision === 'reject' && (d.denial === 'user-rejected' || (d.reason !== 'rule' && d.denial !== 'permission-rule'))) who = 'human';
     else if (d.by === 'hook' || d.reason === 'hook') who = 'hook';
     else if (d.reason === 'rule' || d.reason === 'subcommandResults') who = 'rule';
     else if (d.reason === 'mode') who = 'mode';
@@ -169,6 +172,13 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
       hit.office = { answer: o.answer, latency: o.latency };
       hit.source.office = how;
       if (/^(allow|always|deny)$/.test(o.answer)) hit.via = 'office';
+      // Claude Code scrive "hook" per una risposta data dall'ufficio (è il nostro hook a portarla): se le due dicono la
+      // stessa cosa, ha deciso una persona. La risposta di un altro hook resta "hook" (R22-PERM-1). Solo con la stessa
+      // impronta: appaiata per strumento e momento, la risposta potrebbe essere di un'altra azione (R22-SEC-6)
+      if (how !== 'measured') continue;
+      if (hit.approvedBy === 'hook' && o.answer === 'allow') hit.approvedBy = 'human-once';
+      else if (hit.approvedBy === 'hook' && o.answer === 'always') hit.approvedBy = o.scope === 'session' ? 'human-session' : 'human-always'; // R22-PERM-6
+      else if (hit.refusedBy === 'hook' && o.answer === 'deny') hit.refusedBy = 'human';
     } else rows.push({ id: o._id, t: o.t || 0, seq: 0, agent: o.agent || 'main', kind: 'office', tool: o.tool, office: { answer: o.answer, latency: o.latency } });
   }
   // i messaggi di Platypus agli agenti: anche Platypus ha parlato all'agente, e la ricostruzione deve dirlo
@@ -189,14 +199,21 @@ function build({ sid, events = [], ledger = [], feedback = [], risks = [], class
   return { session: sid, rows, counts: countsOf(rows), rules: snaps.map(s => ({ t: s.t, rules: s.rules, mode: s.mode || null })) };
 }
 
+// un messaggio di Platypus arrivato davvero: non solo stimato (in ombra) e non scartato perché calcolato tardi (R22-BOOK-2)
+const wasSent = r => r.kind === 'platypus' && r.featureMode !== 'shadow' && r.outcome !== 'late';
+const isQuestion = r => wasSent(r) && r.feature === 'guard';
+const isMessage = r => wasSent(r) && r.feature !== 'guard';
+
 function countsOf(rows) {
-  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, errors: 0, damage: 0, consequences: {} };
+  const c = { prompts: 0, actions: 0, approved: {}, refused: {}, office: {}, fastOffice: 0, standingRules: 0, interruptions: 0, compactions: 0, platypus: 0, questions: 0, errors: 0, damage: 0, consequences: {} };
   const inc = (o, k) => { o[k] = (o[k] || 0) + 1; };
   for (const r of rows) {
     if (r.kind === 'prompt') c.prompts++;
     else if (r.kind === 'interruption') c.interruptions++;
     else if (r.kind === 'compaction') c.compactions++;
-    else if (r.kind === 'platypus') c.platypus++;
+    // la domanda dell'interruzione è per la persona, non un messaggio agli agenti: si conta a parte (R22-BOOK-1)
+    else if (isQuestion(r)) c.questions++;
+    else if (isMessage(r)) c.platypus++;
     if (r.office) { inc(c.office, r.office.answer); if (/^(allow|always)$/.test(r.office.answer) && r.office.latency < 1000) c.fastOffice++; }
     if (r.kind !== 'action') continue;
     c.actions++;
@@ -233,4 +250,4 @@ function load(sid, { files = null, store = null, classify = consequenceOf, maxFi
   return { from, ...build({ sid, events, ledger, feedback, risks, classify }) };
 }
 
-module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf };
+module.exports = { build, load, approvalOf, parseRule, ruleCovers, ruleFor, rulesAt, countsOf, isQuestion, isMessage, wasSent };

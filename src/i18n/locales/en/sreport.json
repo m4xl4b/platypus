@@ -1,4 +1,5 @@
 {
+  "non mandato": "not sent",
   "Il report della sessione: chi ha approvato che cosa, in ordine, e quanto si può disfare": "The session report: who approved what, in order, and how much can be undone",
   "REPORT": "REPORT",
   "RICHIESTA": "PROMPT",
@@ -110,6 +111,9 @@
   "fermata da te": "stopped by you",
   "CHI HA COMINCIATO I TURNI": "WHO STARTED THE TURNS",
   "Tu: {h} · il capo squadra: {l}": "You: {h} · the team lead: {l}",
+  "Domande dell'interruzione a te": "Questions the interruption asked you",
+  "DOMANDE DELL'INTERRUZIONE": "QUESTIONS FROM THE INTERRUPTION",
+  "Le volte in cui Platypus ha fatto chiedere conferma a te, prima di un'azione irreversibile.": "The times Platypus had you asked to confirm, before an irreversible action.",
   "MESSAGGI DI PLATYPUS": "PLATYPUS MESSAGES",
   "Platypus non ha scritto agli agenti in questa sessione.": "Platypus did not write to the agents in this session.",
   "LE REGOLE DEI PERMESSI": "THE PERMISSION RULES",

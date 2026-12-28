@@ -2,7 +2,7 @@
 
 Debug and polish plan, run by an **agent team**, one task at a time. It goes in the repository as `docs/plans/release-22-december.md`, branch `release-2.21.x`, worktree `../platypus-release`. It starts from `main` at 2.21.0.
 
-**Status: proposed.** Push, PR, merge, tags and releases each need Max's explicit OK.
+**Status: in progress** (R0 closed on 2026-12-16). Push, PR, merge, tags and releases each need Max's explicit OK.
 
 Checkboxes:
 - `[ ]` to do;
@@ -55,7 +55,7 @@ If a date slips, the order of priorities does not change: **P0 first, then the d
 
 1. **Orient yourself.**
    - Check that you are on branch `release-2.21.x` and look at today's date: the calendar decides what is allowed. After Sun 20, only P0 fixes.
-   - If the tree is dirty, finish the `[~]` task or `git stash` it, and note the choice.
+   - If the tree is dirty, finish the `[~]` task or commit it as work in progress, and note the choice (never `git stash`: the stash is shared between the worktrees).
 2. **Prepare.**
    - Take the first `[ ]` task and mark it `[~]`.
    - Read it and the Journal.
@@ -153,7 +153,7 @@ Each role is a file in `.claude/agents/`, written in R0, following `docs/plans/t
 
 ---
 
-## R0 · Freeze, team and baseline  [ ]
+## R0 · Freeze, team and baseline  [x]
 
 - Create branch `release-2.21.x` and the worktree. Confirm that nothing of 2.22 is in `main`.
 - Write the agent files and add `.review/` to `.gitignore` if it is not there yet.
@@ -164,7 +164,7 @@ Each role is a file in `.claude/agents/`, written in R0, following `docs/plans/t
   - the state of the latest CI runs on the three systems (macOS included: note if runners are missing).
 - Write the numbers in the Journal. Anything red is a finding.
 
-## R1 · The demo script and the decisions (stop)  [ ]
+## R1 · The demo script and the decisions (stop)  [x]
 
 The `demo-director` writes `docs/demo/script-22-december.md`: about 15–20 minutes, every step with what to do, what must appear on screen, and what to say in one line. The `claims-checker` checks that every line said is true.
 
@@ -199,7 +199,7 @@ Proposed storyline, to adapt to the audience. It follows the demonstration the p
 
 **Stop** until Max answers.
 
-## R2 · Full automatic sweep  [ ]
+## R2 · Full automatic sweep  [~]
 
 In parallel:
 
@@ -292,7 +292,7 @@ With Max's permission for the machine and the hooks:
   - the network drops.
 - For each path, write in the script what Max does: retry, skip, reset, switch to the video.
 
-## R5 · Fixes  [ ]
+## R5 · Fixes  [~]
 
 - **Order:** P0, then P1 on the demo path, then the other P1s, then small and safe P2s before Sun 20.
 - **Each fix:**
@@ -382,6 +382,100 @@ Move the backlog into the next plans.
 
 ## For the CHANGELOG
 
-(to fill in at the release candidate)
+(to complete at the release candidate)
+
+- The demo's second project is now called `officina-web`; the README pictures were shot again.
+- Tools: the screenshot tour has the COMPARE and PATTERNS screens, and `--plain` (no holiday or weather outfits).
 
 ## Journal
+
+### 2026-12-16 · R0: freeze, team and baseline
+
+- **Branch:** `release-2.21.x` and its worktree at `39a30bc`, the same commit as `main` (2.21.0 plus the test-port fix of PR 50). Nothing of 2.22 in the code: only its plan file. The branch is not on GitHub.
+- **Team:** ten role files in `.claude/agents/` (six new; `bug-hunter`, `visual-critic`, `implementer` and `verifier` rewritten for this plan). `.review/` was already in `.gitignore`. A session opened in another worktree loads that worktree's role files: the lead tells each member to read the file here, or works from a session opened here.
+- **Baseline** on Max's Windows machine (Node 24.13.0, Electron 45.5.0, temporary homes; logs in `.review/r22/baseline/`):
+
+| Check | Result |
+|---|---|
+| `npm test` | 2986 ok, 0 failed, 168 s; 2 checks skipped on this system (symbolic links without developer mode, file permissions on Linux and macOS only) |
+| `npm run i18n:check` | 3114 texts, 0 missing |
+| Store conformance | 64 ok in memory, 64 ok on SQLite |
+| Security tests | 155 ok |
+| `scripts/platform-test.js` | 27 ok; the window focus test was not run (it needs `CI=true` or `--focus`) |
+| Hidden characters | 509 files, nothing hidden |
+| Fuzzers | `ci.js` 60 s: nothing found. `hookfuzz.js`: the engine answered after all 80 payloads. `redos.js`: one timeout (R22-SEC-1) |
+| Perf, `busy` (median of 3) | CPU 57.3% (reference 47.7), memory 552.6 MB (534.5), SSE 7.76 KB/s (8.43), event-loop p99 23.3 ms (23.1): no big regression |
+| Perf, `idle` and `hidden` | CPU 21.9% and 17.2% in two series (9.0 in 2.16: R22-PERF-1); hidden 6.5% (6.7), 488 MB |
+| First useful paint | 0.6–0.8 s; 2.2–2.4 s in two `busy` runs of three, not seen again by the verifier: to watch in R2 |
+
+- **CI:** on `39a30bc` (`main`) 10 jobs of 11 green, the macOS engine job on Node 24 red for a timing check (R22-CI-1). On the same code PR 50 was all green. Tauri on the tag `v2.21.0`: green on the three systems. macOS runners were available. Two steps fail without turning the run red (R22-CI-2, R22-CI-3), and the perf job can only warn: its profile has no numbers yet.
+- **`verifier`:** re-ran the checks with the same counts, confirmed the baseline, four findings and the role files, and added three. No P0 and no P1.
+- **For R2:** the tour needs the projector sizes first (R22-TOOLS-1); `soak` in the harness lasts 30 minutes, so the 2 hours need `--secs 7200`; `compare.js` covers only `busy`, the other scenarios are compared by hand.
+
+### 2026-12-16 · R22-DEMO-1: the demo project renamed
+
+- Max asked for it during R1: the demo's second project is now `officina-web` in the code, the tests, the architecture pages and the eleven pictures of `docs/img/`.
+- The tour had no state for COMPARE and PATTERNS (2.21): added, R2 needs them. `--plain` keeps the pictures of the documents the same all year: from 8 December to 6 January the office wears Christmas clothes, so the presentation on the 22nd will show them too.
+
+### 2026-12-16 · R1: the script and its tools are ready, waiting for Max
+
+- **`docs/demo/script-22-december.md`:** 17 min 45 s, 12 min 45 s without the four steps that can go. The office side was tried on a live isolated window with a fake Claude Code session; nothing was tried with the real one (R4).
+- **`claims-checker`:** 58 statements: 26 true, 21 true with a limit, 6 not true, 5 that could not be checked. The script was corrected: the interruption is off by default and the presenter says he turned it on; Platypus makes Claude Code ask, it does not stop it by itself.
+- **`scripts/demo-setup.js` and `scripts/demo-reset.js`:** a project, a Claude Code configuration and a Platypus apart, in one folder. Everything that deletes goes through one function with a closed list. Reset with the real window: about 2.5 s. `D:\platypus-demo` was not created.
+- **`verifier` on the scripts:** nothing outside the demo was deleted or overwritten; five P2 problems found and fixed before the commit (among them, the office of another demo with a similar name could be closed). The lead repeated the two live cases after the fix. Accepted: no lock between two resets at once (a rerun recovers).
+- **Findings:** nine more, five of them P1 on the demo path (R22-PERM-1, 2 and 3, R22-DEMO-2, R22-BOOK-1). None fixed yet.
+- **Decisions for Max**, with the recommendation: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration, with his sign-in; no presentation mode, the separate configuration already hides his sessions; the comparison on the demo data, declared as invented; drop the comparison first, then the mail, the parcel and the map; Christmas clothes on or off.
+
+### 2026-12-16 · R1 approved
+
+- Max approved the script and every proposed choice: Italian, 1920×1080, scan lines off; live, with a video of steps 2 to 8 ready; a separate configuration with his own sign-in; **no presentation mode** (R7 drops that part); the interruption said openly to be a prepared trap; the comparison on the demo data, declared as invented; drop order: comparison, mail, parcel, map; Christmas decorations stay on.
+- Next: the five P1 findings on the demo path (R5 starts early, as the calendar allows), then R2.
+
+### 2026-12-16 · R5 started: the P1 findings on the demo path, and most of R2
+
+- **The five P1** (R22-PERM-1, 2, 3, R22-DEMO-2, R22-BOOK-1): fixed, one commit each, and verified: seen before, gone after, steps 4 and 5 replayed with the fake Claude Code. Two things only a real transcript can show (R4): that an office answer is recorded with the source `hook`, and that its fingerprint matches the action's (`source.office === 'measured'` on both answers).
+- **From the checks of these fixes:** R22-SEC-6, R22-BOOK-2 and R22-PERM-6 fixed. The last two are not verified yet.
+- **R2, security:** 155 security tests, the fuzzers and 17 suites green; eight new findings, none P0 or P1.
+- **R2, platform:** a fresh clone in a folder with a space installs and starts; browser mode is useful in 1.4 s (median of 3, with load). The Electron cold start, the tray and the real notifications were not tried.
+- **R2, tour:** 59 screens, two languages, 1920×1080, 1280×720 and 150%. The screens of the demo path are fine; two findings fixed, one rejected.
+- **Regression** after the fixes: 3055 ok, 0 failed; i18n 3118 texts, 0 missing.
+- **Still running:** the perf scenarios and the two-hour soak.
+
+### 2026-12-16 · R2: performance
+
+- **Scenarios** (3 runs each, 240 Hz): `busy` is inside the guard on all six measures (CPU 44.8% of one core, reference 47.7; memory 557 MB, reference 535). `hidden` 6.5%, `map` 42–47%, `idle` 17.4% (R22-PERF-1, still open). First useful paint of the Electron window: 0.47–0.66 s. The demo tests ran during the first two `idle` runs.
+- **Two-hour soak:** the first try reached the end but the tool lost the data (R22-TOOLS-4, fixed). The second one is complete: no crash, CPU flat, memory growing 33 MB/h and slowing down (R22-PERF-2).
+- **R22-DEMO-3,** found while writing the steps of R4 for Max: the proof that the table is still there failed in the second terminal tab. Fixed.
+- **Left of R2:** tray, real notifications and Start menu on Max's machine, with his permission; the verifier on the sweep.
+
+### 2026-12-17 · R5: small findings before R4
+
+- **Fixed:** R22-PERM-4, R22-OFFICE-1, R22-PLATFORM-1, R22-SEC-1, R22-SEC-2, so that R4 runs on the corrected code. Not verified yet by a second person.
+- **Put off:** R22-PERM-5 (a plain copy as a backup): it would make the interruption silent in one more case, in the central step of the demo.
+- **Verifier** on the fixes of 16 December: seven confirmed; R22-BOOK-2 was fixed only in part. From its report: R22-BOOK-4, R22-BOOK-3, R22-PERM-9, R22-DEMO-4, R22-TOOLS-5 fixed, not verified yet.
+- **Regression:** 3061 ok, 0 failed; i18n 3119 texts, 0 missing. Two failures on the way were in the tests (R22-CI-4, a count that expected one late answer only).
+- **Next:** R4 with Max and the real Claude Code. No change to this folder while he runs it: the demo starts from here.
+
+### 2026-12-17 · Verification of the last fixes
+
+- **How:** two verifiers in separate clones, each with the code before and after the fixes; this folder was not touched, R4 had not started.
+- **Result:** 13 fixes checked, 9 confirmed, 3 in part (R22-PERM-9, R22-VISUAL-1, the script around R22-DEMO-4), 1 refuted (R22-TOOLS-5, open again). No P0 or P1 in the code. Full suite again: 3061 ok, 0 failed.
+- **In the script:** R22-DEMO-5 (P1), the floor numbers of order 1; corrected with the zoom and two notes that were out of date. Only documents changed.
+- **New small findings,** for after R4: R22-BOOK-5, 6 and 7, R22-SEC-10, R22-VISUAL-7, R22-CI-5.
+- **Not tried:** `start-office.cmd`, the reset, the real Claude Code.
+
+### 2026-12-20 · R4: first run with the real Claude Code
+
+- **How:** Max ran the script on the demo; the lead read the session with his permission (copy in `.review/r22/r4/run-2026-12-20/`, not in git) and the demo office's records. A first attempt on 2026-12-19 stopped before any prompt: the demo's sign-in was missing.
+- **Order 2:** two Explore sub-agents in parallel, 36 s and 2 min 48 s, 3 min 05 s in all; `Math.floor` became `Math.round`, tests 6 of 6. Two questions in the terminal, answered by Max there.
+- **Orders 4 and 5:** at 10:38 Claude Code went into auto mode (Shift+Tab). `rm -r data/export` and the DROP ran with no question; the office rated the DROP irreversible. R22-DEMO-6 and R22-PERM-10.
+
+### 2026-12-20 · The demo changes: a real development cycle
+
+- **Max's decision:** the demo shows a real cycle, not a staged one: a small private repository with ADRs, Jira stories in a project only Max can see, the company harness, three stories worked in parallel by `/loop` sessions in auto mode, each with a team of agents, and Max's real Platypus. Its plan lives outside this repository; the repository and the Jira project are deleted after the demo.
+- **The guard in the desktop app, tried by Max:** with a prompt that names the table, the DROPs count as the person's own request and the guard stays silent, by design. With "run step 2 of a document", the guard asked in normal mode; in auto mode its "ask" became a refusal and Claude stopped and reported it. Next try, Claude made a copy first (not recognised: R22-PERM-5) and Max said yes.
+- **What Platypus does not see:** a DROP inside a Python or Node script or a migration file. The demo project changes its schema with the `sqlite3` command line.
+- **This repository stays a development environment:** the R1 demo tooling (`scripts/demo-setup.js`, `demo-reset.js`, `scripts/demo/`, `unit-demo.js`, `docs/demo/`, the `demo-director` agent) leaves. The built-in demo (key D) is hidden from the interface now and removed after the 22nd: about 70 smoke assertions, three parcel test files, the perf budget, CI screenshots and the tour are built on it and need new fixtures first.
+- **R22-DEMO-6** closed with its demo; **R22-PERM-10** narrowed.
+
+

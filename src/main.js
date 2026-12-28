@@ -269,7 +269,6 @@ function buildTrayMenu() {
     { label: tr('Sempre in primo piano'), type: 'checkbox', checked: pinState(), click: m => setPin(m.checked) },
     // solo in una sessione Wayland: scegli tra Wayland nativo e XWayland (riavvia l'app)
     ...(WAYLAND_SESSION ? [{ label: tr('Compatibilità XWayland (primo piano e posizione)'), type: 'checkbox', checked: OZONE === 'x11', click: m => setX11(m.checked) }] : []),
-    { label: tr('Modalità demo'), type: 'checkbox', checked: core.demo.on, click: m => { m.checked ? core.demo.start() : core.demo.stop(); } },
     { label: tr('Notifiche per i permessi'), type: 'checkbox', checked: cfg.notify !== false, click: m => { cfg.notify = m.checked; saveCfg(); } },
     { label: tr('Mostra le sessioni Cowork'), type: 'checkbox', checked: cfg.showCowork !== false, click: m => { cfg.showCowork = m.checked; saveCfg(); core.state.setIncludeCowork(m.checked); } },
     { type: 'separator' },

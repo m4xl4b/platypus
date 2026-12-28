@@ -61,11 +61,11 @@ const sha = s => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
 // un comando come "firma" leggibile: spazi compattati, niente percorsi assoluti
 const cmdOf = sig => String(sig || '').replace(/^run:/, '').replace(/\s+/g, ' ').trim().slice(0, 120).trimEnd();
 // il cuore di un comando, per riconoscerlo quando torna: senza "cd …", variabili d'ambiente,
-// redirezioni e pipe ("cd app && CI=1 npm test 2>&1 | tail -20" è "npm test")
+// redirezioni e pipe; il numero di una redirezione ha al più 9 cifre, o su una fila lunga il tempo è quadratico ("cd app && CI=1 npm test 2>&1 | tail -20" è "npm test")
 function cmdCore(cmd) {
   const parts = String(cmd || '').replace(/^run:/, '').split(/&&|\|\||;|\n/).map(x => x.trim()).filter(Boolean);
   const seg = parts.find(x => !/^(cd|pushd|popd|set|export|source|\.)\b/.test(x)) || parts[0] || '';
-  return seg.split('|')[0].replace(/\d*>&\d|\d*>>?\s*\S+|<\s*\S+/g, ' ').split(/\s+/)
+  return seg.split('|')[0].replace(/\d{0,9}>&\d|\d{0,9}>>?\s*\S+|<\s*\S+/g, ' ').split(/\s+/)
     .filter(w => w && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && !/^(sudo|time|nohup|exec)$/.test(w)).join(' ');
 }
 const sameCmd = (lesson, cur) => { const a = cmdCore(lesson), b = cmdCore(cur); return !!a && (a === b || b.startsWith(a + ' ')); };

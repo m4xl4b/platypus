@@ -282,7 +282,7 @@ function demoHistory(days) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const wd = d.getDay();
     const f = wd === 0 || wd === 6 ? 0.2 : 1;
-    const projects = { 'portale-clienti': +(f * (2 + Math.random() * 5)).toFixed(2), 'mes-clone': +(f * (4 + Math.random() * 12)).toFixed(2), 'isms-docs': +(f * Math.random() * 3).toFixed(2), [tr('Report trimestrale per il cliente')]: +(f * Math.random() * 2).toFixed(2) };
+    const projects = { 'portale-clienti': +(f * (2 + Math.random() * 5)).toFixed(2), 'officina-web': +(f * (4 + Math.random() * 12)).toFixed(2), 'isms-docs': +(f * Math.random() * 3).toFixed(2), [tr('Report trimestrale per il cliente')]: +(f * Math.random() * 2).toFixed(2) };
     const total = Object.values(projects).reduce((a, b) => a + b, 0);
     out.push({ day: dayKey(d.getTime()), total, tokens: Math.round(total * 250000), completed: Math.round(total * 4), projects });
   }

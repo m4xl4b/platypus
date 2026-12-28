@@ -6,7 +6,9 @@
 //   node scripts/tour.js [opzioni]
 //     --out DIR        dove scrivere (predefinito .review/tour-<data>-<ora>)
 //     --langs it,en    lingue (predefinito it,en): un avvio di Electron per lingua
-//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito queste quattro) e doc (1280×760, per i documenti):
+//     --sizes LIST     dimensioni fra small, mid, big, hidpi (predefinito queste quattro) e, solo se chieste, doc (1280×760,
+//                      per i documenti) e quelle da proiettore: hd 1280×720, s125 e s150 lo schermo 1920×1080 di Windows
+//                      con la scala al 125% e al 150% (1536×864 a 1,25× e 1280×720 a 1,5×):
 //                      small 800×500, mid 980×620, big 1920×1080, hidpi 980×620 a 2×
 //     --only A,B       solo questi stati (nomi o prefissi, es. --only map,book-history)
 //     --list           elenca gli stati e esce
@@ -14,6 +16,7 @@
 //                      i dati vanno in .platypus-dev/tour-<porta>, svuotata a ogni avvio
 //     --root DIR       la cartella dell'app da fotografare (predefinito questa): per un altro worktree, con l'Electron di questo
 //     --day            luci di giorno a qualunque ora (nightAuto spento): per confrontare foto fatte in ore diverse
+//     --plain          niente vestiti per feste e meteo (outfits spento): per le immagini dei documenti, uguali tutto l'anno
 //     --keep           lascia la cartella dei dati alla fine (per guardarci dentro)
 //     --verbose        una riga per ogni foto
 //
@@ -37,15 +40,19 @@ const SIZES = {
   mid: { w: 980, h: 620, dpr: 1, label: '980×620' },
   big: { w: 1920, h: 1080, dpr: 1, label: '1920×1080' },
   hidpi: { w: 980, h: 620, dpr: 2, label: '980×620 @2×' },
-  doc: { w: 1280, h: 760, dpr: 1, label: '1280×760 (immagini dei documenti)' }, // solo se chiesta con --sizes doc
+  doc: { w: 1280, h: 760, dpr: 1, label: '1280×760 (immagini dei documenti)' },
+  hd: { w: 1280, h: 720, dpr: 1, label: '1280×720' },
+  s125: { w: 1536, h: 864, dpr: 1.25, label: '1920×1080 al 125%' },
+  s150: { w: 1280, h: 720, dpr: 1.5, label: '1920×1080 al 150%' },
 };
+const DEFAULT_SIZES = ['small', 'mid', 'big', 'hidpi']; // le altre solo se chieste con --sizes
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- argomenti
 function parseArgs(argv) {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: Object.keys(SIZES).filter(k => k !== 'doc'), only: null, port: 47900, root: ROOT };
+  const o = { out: path.join(ROOT, '.review', `tour-${stamp}`), langs: ['it', 'en'], sizes: [...DEFAULT_SIZES], only: null, port: 47900, root: ROOT };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === '--out') o.out = path.resolve(next());
@@ -55,6 +62,7 @@ function parseArgs(argv) {
     else if (a === '--port') o.port = Number(next());
     else if (a === '--root') o.root = path.resolve(next());
     else if (a === '--day') o.day = true;
+    else if (a === '--plain') o.plain = true;
     else if (a === '--keep') o.keep = true;
     else if (a === '--list') o.list = true;
     else if (a === '--verbose') o.verbose = true;
@@ -97,11 +105,11 @@ function isolatedEnv(home, dataDir, port) {
 }
 
 // finestra sempre uguale, niente domanda sugli hook, niente notifiche, non in primo piano, meteo spento, la lingua scelta
-function prepareDataDir(dataDir, lang, day) {
-  fs.rmSync(dataDir, { recursive: true, force: true });
+function prepareDataDir(dataDir, lang, day, plain) {
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows: l'Electron appena chiuso tiene i file ancora per un attimo
   fs.mkdirSync(path.join(dataDir, 'electron'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'electron', 'config.json'), JSON.stringify({ pin: false, bounds: { x: 40, y: 40, width: 1280, height: 760 }, askedHooks: true, notify: false, showCowork: true }));
-  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ lang, weatherCity: '', energySaving: 'off', ...(day ? { nightAuto: false } : {}) }, null, 2));
+  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ lang, weatherCity: '', energySaving: 'off', ...(day ? { nightAuto: false } : {}), ...(plain ? { outfits: false } : {}) }, null, 2));
 }
 
 // una sessione di Claude Code finita tre ore fa, per l'archivio e il replay (solo nella casa temporanea)
@@ -176,7 +184,7 @@ async function runLang(lang, states, o, shots) {
   const cdpPort = o.port + 100;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-tour-'));
   const dataDir = path.join(ROOT, '.platypus-dev', `tour-${o.port}`);
-  prepareDataDir(dataDir, lang, o.day);
+  prepareDataDir(dataDir, lang, o.day, o.plain);
   const env = isolatedEnv(home, dataDir, o.port);
   archiveFixture(env.CLAUDE_CONFIG_DIR);
   const electron = require(path.join(ROOT, 'node_modules', 'electron'));
@@ -213,7 +221,10 @@ async function runLang(lang, states, o, shots) {
           const v = await evalJs(cdp, st.js);
           // la pagina ha preparato un hook finto (tour-states.js, permJs): al motore lo manda il giro, su TLS e con la chiave
           // degli hook della cartella dei dati di prova (SEC-HOOK-1), come farebbe il comando installato
-          if (typeof v === 'string' && v.startsWith('{"session_id"')) await require(path.join(ROOT, 'src', 'core', 'secret')).postHook(o.port, '/platypus-hook', v, dataDir);
+          // (il modulo si ricarica: tiene in memoria la chiave letta, e ogni lingua ha una cartella dei dati nuova, R22-TOOLS-3)
+          const secret = path.join(ROOT, 'src', 'core', 'secret.js');
+          delete require.cache[secret];
+          if (typeof v === 'string' && v.startsWith('{"session_id"')) await require(secret).postHook(o.port, '/platypus-hook', v, dataDir);
         }
         if (st.until) await waitJs(cdp, st.until, st.timeout || 15000, st.name);
         await sleep(st.settle ?? 1200);

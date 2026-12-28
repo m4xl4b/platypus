@@ -23,7 +23,8 @@ const ROLES = ['verifier', 'review', 'implement', 'explore', 'other'];
 const MAX_TEXT = 2 * 1024 * 1024, MAX_FILES = 50;
 
 // un'etichetta di caselle di Markdown: "- [ ] x", "* [x] y", "1. [ ] z", anche con il prefisso di numero di riga di Read
-const BOX = /^[ \t]*(?:\d+[→\t])?[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\]/;
+// (gli spazi dopo il numero stanno nel suo gruppo: due file di spazi una dopo l'altra sarebbero quadratiche)
+const BOX = /^[ \t]*(?:\d+[→\t][ \t]*)?(?:[-*+]|\d+[.)])[ \t]+\[( |x|X)\]/;
 function boxes(text) {
   let open = 0, done = 0;
   for (const l of String(text || '').split(/\r?\n/)) {

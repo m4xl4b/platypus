@@ -43,6 +43,41 @@ function rulesTests(ok) {
     'le regole in vigore in quel momento; più regole o regole viste solo dopo: probabile; nessuna fotografia: non registrate');
 }
 
+function approvalTests(ok) {
+  console.log('timeline: chi ha deciso');
+  const a = d => { const x = TL.approvalOf(d); return (x.approvedBy || '-') + '/' + (x.refusedBy || '-') + '/' + x.source; };
+  ok(a({ decision: 'reject', by: 'user_reject' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_abort' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'other' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'rule' }) === '-/rule/measured',
+    'un No nel terminale o la domanda chiusa (user_reject, user_abort): di una persona, non della macchina (R22-PERM-2)');
+  ok(a({ decision: 'reject', by: 'user_reject', reason: 'rule', denial: 'user-rejected' }) === '-/human/measured' && a({ decision: 'reject', by: 'user_reject', reason: 'subcommandResults', denial: 'permission-rule' }) === '-/rule/measured', 'se Claude Code scrive il tipo di rifiuto, decide quello (R22-PERM-9)');
+  ok(a({ decision: 'reject', by: 'config', reason: 'rule' }) === '-/rule/measured' && a({ decision: 'reject', by: 'hook' }) === '-/hook/measured' && a({ decision: 'reject', by: 'nuovo' }) === '-/config/measured' && a({ decision: 'accept', by: 'user_reject' }) === 'config/-/measured',
+    'un no di una regola, di un hook o di una fonte sconosciuta resta della macchina');
+}
+
+// una risposta dall'ufficio passa dal nostro hook: Claude Code la scrive con la fonte "hook" (R22-PERM-1)
+function officeAnswerTests(ok) {
+  console.log('timeline: le risposte dall\'ufficio');
+  const T = 1700000000000;
+  const act = (n, decision, extra) => ({ _id: `s:main:t${n}`, session: 's', agent: 'main', kind: 'action', t: T + n * 1000, at: T + n * 1000 + 900, seq: n, tool: 'Bash', act: 'run', cmd: 'rm', sha: 'h' + n, result: decision === 'reject' ? 'denied' : 'ok', decision, by: 'hook', ...extra });
+  const off = (n, answer, extra) => ({ _id: `s:main:o:a${n}`, session: 's', agent: 'main', kind: 'office', t: T + n * 1000 + 100, at: T + n * 1000 + 800, tool: 'Bash', answer, latency: 700, sha: 'h' + n, ...extra });
+  const B = TL.build({ sid: 's', events: [act(1, 'accept'), act(2, 'accept'), act(3, 'reject'), act(4, 'accept'), act(5, 'reject'), act(6, 'accept'), act(7, 'accept', { by: 'config', reason: 'rule' }), act(8, 'accept'), act(20, 'accept')],
+    ledger: [off(1, 'allow'), off(2, 'always'), off(3, 'deny'), off(5, 'elsewhere'), off(6, 'deny'), off(7, 'allow'), off(8, 'allow', { sha: 'altra' }), off(20, 'always', { scope: 'session' })] });
+  const who = n => { const r = B.rows.find(x => x.id === `s:main:t${n}`); return (r.approvedBy || '-') + '/' + (r.refusedBy || '-') + '/' + (r.via || '-'); };
+  ok(who(1) === 'human-once/-/office' && who(2) === 'human-always/-/office' && who(3) === '-/human/office', `sì, sempre e no dall'ufficio: di una persona, via ufficio (${[1, 2, 3].map(who).join(' ')})`);
+  ok(who(4) === 'hook/-/-' && who(5) === '-/hook/-' && who(6) === 'hook/-/office' && who(7) === 'rule/-/office', `un hook senza risposta dell'ufficio, risolto altrove o in disaccordo resta "hook"; un'altra fonte non cambia (${[4, 5, 6, 7].map(who).join(' ')})`);
+  ok(who(20) === 'human-session/-/office', `SEMPRE per la sola sessione: non è una regola che resta (R22-PERM-6) (${who(20)})`);
+  ok(who(8) === 'hook/-/office' && B.rows.find(x => x.id === 's:main:t8').source.office === 'derived', `una risposta con un'altra impronta, appaiata solo per strumento e momento: resta "hook" (R22-SEC-6) (${who(8)})`);
+  ok(B.counts.approved['human-once'] === 1 && B.counts.approved['human-always'] === 1 && B.counts.refused.human === 1 && B.counts.standingRules === 1, 'i conteggi seguono');
+}
+
+// la domanda dell'interruzione è per la persona: non si conta tra i messaggi agli agenti (R22-BOOK-1)
+function questionTests(ok) {
+  const f = (n, feature, mode, extra) => ({ _id: 'f' + n, sid: 's', agent: 'main', t: 1700000000000 + n, feature, mode, event: 'PreToolUse', toolUseId: 't' + n, text: 'x', ...extra });
+  const c = TL.build({ sid: 's', feedback: [f(1, 'guard', 'on'), f(2, 'guard', 'shadow'), f(3, 'fear', 'on')] }).counts;
+  const late = TL.build({ sid: 's', feedback: [f(1, 'guard', 'on', { outcome: 'late' }), f(2, 'fear', 'shadow'), f(3, 'fear', 'on', { outcome: 'late' }), f(4, 'elder', 'on')] });
+  ok(late.counts.platypus === 1 && late.counts.questions === 0 && late.rows.length === 4, `in ombra o in ritardo non è arrivato a nessuno: non si conta, resta nella timeline (R22-BOOK-2) (${late.counts.platypus}, ${late.counts.questions})`);
+  ok(c.platypus === 1 && c.questions === 1, `una domanda dell'interruzione, una solo stimata (non fatta) e un messaggio: 1 domanda e 1 messaggio (${c.questions}, ${c.platypus})`);
+}
+
 function scenarioTests(ok) {
   console.log('timeline: la sessione finta');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'platypus-timeline-'));
@@ -132,6 +167,9 @@ function consequenceTests(ok) {
 function run(ok) {
   rulesTests(ok);
   consequenceTests(ok);
+  approvalTests(ok);
+  officeAnswerTests(ok);
+  questionTests(ok);
   scenarioTests(ok);
 }
 

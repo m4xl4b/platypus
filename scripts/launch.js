@@ -124,6 +124,8 @@ function startElectron(extra, background) {
 }
 function logText() { return readSince(LOG, LOG_START); }
 
+// solo i messaggi della porta occupata: "port" da solo sta anche in "report" e "support", e nasconderebbe un errore vero
+const PORT_BUSY = /EADDRINUSE|address already in use|porta( \d+)? è già occupata|port( \d+)? is already in use|già aperto/i;
 async function runDesktop() {
   if (!canShowWindow()) { say('Nessuno schermo grafico (DISPLAY/WAYLAND_DISPLAY): passo alla modalità browser.'); return runWeb(); }
   if (!depsOk() && !installDeps()) { say('Senza le dipendenze apro la modalità browser, che non ne ha bisogno.'); return runWeb(); }
@@ -140,7 +142,7 @@ async function runDesktop() {
   }
   if (r.exited && r.code !== 0) {
     const log = logText().trim().split('\n').slice(-8).join('\n');
-    if (/porta|port|EADDRINUSE|già aperto/i.test(log)) { say('Platypus è già aperto.'); process.exit(0); }
+    if (PORT_BUSY.test(log)) { say('Platypus è già aperto.'); process.exit(0); }
     say('La finestra desktop non è partita:\n' + log);
     say('Apro la modalità browser al suo posto.');
     return runWeb();

@@ -524,7 +524,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
   // La chiamano l'hook vero e la demo, che recita i suoi scenari senza passare dalla rete.
   function feedbackAnswer(j) {
     const t0 = Date.now();
-    let out = null, entry = null, cwd = '', log = feedbackLog;
+    let out = null, entry = null, asked = null, cwd = '', log = feedbackLog;
     feedbackStats.calls++;
     try {
       const ev = j && j.hook_event_name;
@@ -566,9 +566,10 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
           if (g.ask) out = guard.answer(g, ctxText);
           // nel registro dei messaggi: "on" se ha chiesto, "shadow" se in automatico ha stimato che nessuno può rispondere
           try {
-            log.append(cwd, { t: Date.now(), sid: j.session_id, agent: j.agent_id || 'main', name: a ? displayName(a) : '', feature: 'guard', mode: g.ask ? 'on' : 'shadow', event: 'PreToolUse',
+            const row = log.append(cwd, { t: Date.now(), sid: j.session_id, agent: j.agent_id || 'main', name: a ? displayName(a) : '', feature: 'guard', mode: g.ask ? 'on' : 'shadow', event: 'PreToolUse',
               tag: g.risk.ruleIds[0] + '/' + g.mode, text: g.reason, local: g.estimate ? g.estimate.why : '', about: { kind: 'guard', cmd: g.risk.shape, pat: g.risk.ruleIds[0] },
               toolUseId: typeof j.tool_use_id === 'string' ? j.tool_use_id.slice(0, 80) : undefined });
+            if (g.ask) asked = row.id;
           } catch {}
           if (g.ask) feedbackStats.guard = (feedbackStats.guard || 0) + 1;
         }
@@ -580,6 +581,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
     if (out && Date.now() - t0 > FEEDBACK_MS) {
       feedbackStats.late++; out = null;
       try { if (entry && entry.id) log.setOutcome(cwd, entry.id, 'late'); } catch {} // nel registro risultava mandata: non lo è stata
+      try { if (asked) { log.setOutcome(cwd, asked, 'late'); feedbackStats.guard--; } } catch {} // e la domanda della guardia non l'ha vista nessuno
       try { if (entry && entry.lessonId) feedbackGate.untell(j, entry.lessonId); } catch {}
     }
     if (out) feedbackStats.said++;
@@ -1051,7 +1053,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sui tipi veri con la demo accesa
         const r = K.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...K.listing({ fresh: false }), result: { id: r.id, rev: r.rev } });
+        return json(res, 200, { ...K.listing({ fresh: false }), ...(w ? { demo: true } : {}), result: { id: r.id, rev: r.rev } });
       }
       // gli ESPERIMENTI (2.21, K6): ogni ingresso si controlla in compare/experiments.js; gli errori sono codici, mai
       // l'ingresso; la risposta porta il listato nuovo
@@ -1063,7 +1065,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
         if (dc && !w) return json(res, 409, { ok: false, reason: 'demo' }); // mai sugli esperimenti veri con la demo accesa
         const r = X.apply(j);
         if (!r.ok) return json(res, r.status || 400, { ok: false, reason: r.reason });
-        return json(res, 200, { ...X.listing(), result: { id: r.id } });
+        return json(res, 200, { ...X.listing(), ...(w ? { demo: true } : {}), result: { id: r.id } });
       }
       default:
         res.writeHead(404); return res.end();
@@ -1401,12 +1403,12 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       if (!v.ok) return json(res, 400, { ok: false, reason: v.reason });
       try { history.flush(); } catch {}
       const dc = demoCompare(); // con la demo accesa, gli SCHEMI della sua demo del confronto (K10)
-      (dc ? dc.then(w => (w ? w.patterns : patterns)) : Promise.resolve(patterns)).then(P => P.view(v.q)).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
+      (dc ? dc.then(w => (w ? w.patterns : patterns)) : Promise.resolve(patterns)).then(P => P.view(v.q).then(r => (P === patterns || !r.body.ok ? r : { ...r, body: { ...r.body, demo: true } }))).then(r => json(res, r.status, r.body), () => json(res, 500, { ok: false, reason: 'store' }));
       return;
     }
     if (url.pathname === '/api/kinds') {
-      const dc = demoCompare(); // con la demo accesa, i tipi della sua demo del confronto (K10)
-      if (dc) { dc.then(w => json(res, 200, (w ? w.kinds : kinds).listing()), () => json(res, 500, { ok: false, reason: 'store' })); return; }
+      const dc = demoCompare(); // con la demo accesa, i tipi della sua demo del confronto (K10), segnati demo: true (R22-DEMO-2)
+      if (dc) { dc.then(w => json(res, 200, w ? { ...w.kinds.listing(), demo: true } : kinds.listing()), () => json(res, 500, { ok: false, reason: 'store' })); return; }
       try { history.flush(); return json(res, 200, kinds.listing()); } catch (e) { return json(res, 500, { ok: false, reason: 'store' }); }
     }
     // gli ESPERIMENTI (2.21, K6): senza id il listato (definizioni e corse), con id i risultati di uno. Con la demo accesa,
@@ -1416,7 +1418,7 @@ function startCore({ port = DEFAULT_PORT, base, includeCowork = true, settingsPa
       const id = url.searchParams.get('id');
       const dc = demoCompare();
       (dc ? dc.then(w => (w ? w.experiments : cmpExperiments)) : Promise.resolve(cmpExperiments)).then(X => {
-        if (id === null) return json(res, 200, X.listing());
+        if (id === null) return json(res, 200, X === cmpExperiments ? X.listing() : { ...X.listing(), demo: true }); // R22-DEMO-2
         return X.results(id).then(r => (r.ok ? json(res, 200, r) : json(res, r.status || 400, { ok: false, reason: r.reason })));
       }).catch(() => json(res, 500, { ok: false, reason: 'store' }));
       return;

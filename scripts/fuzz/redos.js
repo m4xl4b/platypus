@@ -2,6 +2,7 @@
 // ReDoS harness (2.18 security review): engine functions on adversarial inputs of growing length.
 // Each case runs in a child process with an 8 s timeout. Only lines slower than 100 ms, failures or timeouts are printed.
 //   node scripts/fuzz/redos.js
+// Exits 1 when a case fails or times out.
 // It never listens on a port; home and data folders are fresh temporary folders, removed at the end.
 const path = require('path'), fs = require('fs'), os = require('os');
 const root = path.resolve(__dirname, '..', '..');
@@ -69,6 +70,7 @@ const T = {
   classifyMcp: (s) => core('risk.js').classify({ tool: 'mcp__db__query', input: { query: s }, cwd: '/proj' }),
   classifyWrite: (s) => core('risk.js').classify({ tool: 'Write', input: { file_path: s }, cwd: '/proj', root: '/proj', home: '/home/u' }),
   sameCmd: (s) => { const b = core('bottega.js'); b.cmdCore && b.cmdCore(s); b.sameCmd(s, s + 'x'); },
+  boxes: (s) => core('compare/loop.js').boxes(s),
 };
 const t = process.argv[3] && process.argv[4];
 // required by scripts/fuzz/ci.js (the short run in CI): only the generators and the functions
@@ -89,6 +91,7 @@ if (require.main !== module) {
       if (ms > 1500) slow = true;
     }
     const interesting = row.some(x => /TIMEOUT|ERR/.test(x) || parseFloat(x) > 100);
+    if (row.some(x => /TIMEOUT|ERR/.test(x))) process.exitCode = 1;
     if (interesting) console.log(tn.padEnd(16), g.padEnd(10), row.join('  '));
   }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}

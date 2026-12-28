@@ -154,6 +154,7 @@ exports.attach = function attach() {
     }
     const secs = (Date.now() - t0) / 1000;
     await profileStop(prof, ph.name);
+    result.series[ph.name] = compact(samples); // prima dei conti: se falliscono, i campioni restano
     const sum = summarizePhase({ name: ph.name, secs, base: base.procs, samples, frames, eld: { mean: eld.mean / 1e6, p99: eld.percentile(99) / 1e6, max: eld.max / 1e6, elu: null } }); // l'utilizzo dell'event loop in Electron vale sempre 0 (libuv gira dentro il ciclo di Chromium): conta la CPU del processo principale
     if (ph.page) sum.actionOk = ph.ok;
     if (ph.win === 'minimize' && !win.isMinimized()) { sum.warning = 'the window was not minimised: the run does not measure the hidden state'; sum.invalid = true; }
@@ -161,7 +162,6 @@ exports.attach = function attach() {
     // era coperta: lo dicono i fotogrammi chiesti e arrivati dopo più di 250 ms (con uno schermo a 30 Hz o più arrivano in 33 ms)
     else if (ph.win !== 'minimize' && sum.lateRafPerMin > 2) sum.warning = `animation frames delayed over 250 ms ${sum.lateRafPerMin} times per minute: covered window or slow frames`;
     result.phases.push(sum);
-    result.series[ph.name] = compact(samples);
   }
 
   // l'API vuole una sessione (SEC-HTTP-1): il motore è in questo processo ma la sonda non lo vede, quindi la chiede

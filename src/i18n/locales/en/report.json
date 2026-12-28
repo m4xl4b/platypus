@@ -1,4 +1,5 @@
 {
+  "non mandato": "not sent",
   "Serve un percorso completo per la cartella.": "A full path to the folder is needed.",
   "La cartella deve stare su questo computer, non in rete.": "The folder must be on this computer, not on the network.",
   "Non sono riuscito a controllare la cartella: {error}": "I could not check the folder: {error}",
@@ -50,6 +51,7 @@
   "Danni visti dopo": "Damage seen later",
   "Sottoagenti": "Subagents",
   "Messaggi di Platypus agli agenti": "Platypus's messages to the agents",
+  "Domande dell'interruzione a una persona": "Questions the interruption asked a person",
   "Costo indicativo": "Indicative cost",
   "Supervisione umana": "Human oversight",
   "Chiesto a una persona": "Asked to a person",

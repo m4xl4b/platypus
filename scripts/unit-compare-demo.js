@@ -236,12 +236,17 @@ async function apiTests(ok, { port, get, core, settingsPath }) {
   ok(mk.status === 200 && mk.body.experiments.length === 3 && nm.status === 200 && fs.readFileSync(settingsPath, 'utf8') === settingsBefore && core.history.store.collection('fingerprints').count({}) === realFp &&
     rp.body.lines && Array.isArray(rp.body.lines.items),
     'API con la demo accesa: creare un esperimento o rinominare un tipo resta in memoria (opzioni e storico veri come prima); il report ha le righe della demo');
+  // i dati inventati si dichiarano: il segno nelle risposte, anche dopo una modifica, e nei titoli (R22-DEMO-2)
+  const page = f => fs.readFileSync(path.join(ROOT, 'renderer', f), 'utf8');
+  ok([kn, xp, pt, mk, nm].every(r => r.body.demo === true) && /K\.data\.demo \? ' \[DEMO\]'/.test(page('kinds.js')) && /E\.data\.demo \? ' \[DEMO\]'/.test(page('experiments.js')) && /P\.data\.demo \? ' \[DEMO\]'/.test(page('patterns.js')) && /x\.demo \? ' \[DEMO\]'/.test(page('game.js')) && /\.demo \? ' \[DEMO\]'/.test(page('compare.js')),
+    'API con la demo accesa: tipi, SCHEMI ed esperimenti dicono demo: true, e le schermate scrivono [DEMO]');
   return { sid };
 }
 // a demo spenta: niente della demo del confronto
 async function afterStop(ok, { port, get, core }, { sid } = {}) {
   const J = async u => { const r = await get(port, u); return { status: r.status, body: r.body ? JSON.parse(r.body) : null }; };
-  const ar = await J('/api/archive'), xp = await J('/api/experiments'), sg = await J('/api/compare?signs=1'), card = await J('/api/compare?card=' + sid);
+  const ar = await J('/api/archive'), xp = await J('/api/experiments'), kn = await J('/api/kinds'), sg = await J('/api/compare?signs=1'), card = await J('/api/compare?card=' + sid);
+  ok(!xp.body.demo && !kn.body.demo, 'demo spenta: tipi ed esperimenti non dicono più demo');
   ok(!ar.body.some(r => r.demo || String(r.id).startsWith(DEMO.SID_PREFIX)) && !xp.body.experiments.some(e => /prova demo|CLAUDE\.md/.test(e.name)) &&
     !Object.keys(sg.body.signs).some(s => s.startsWith(DEMO.SID_PREFIX)) && card.status !== 200,
     'demo spenta: archivio, esperimenti, segni e carta non hanno più niente della demo del confronto');
